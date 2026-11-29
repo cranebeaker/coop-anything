@@ -15773,3 +15773,33 @@
   - https://steamdb.info/app/1104390/patchnotes/
   - https://ravenfieldcommunity.github.io/docs/en/Projects/ravenm.html
   checked: '2026-11-18'
+- game: Call of Duty 2
+  year: 2005
+  engine: IW 2.0 (Call of Duty)
+  project: CoD2SP-coop
+  url: https://github.com/CreativeNa/CoD2SP-coop
+  other_urls: []
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: yes
+    story: partial
+    enemies: partial
+    world_state: partial
+    items: unknown
+  players: '2'
+  networking: direct-ip
+  open_source: yes
+  last_activity: 2026-11
+  qa: none
+  notes: Two-player co-op for the single-player campaign on the Steam build (appid 2630) or the retail 1.3 exe, through
+    an injected bridge DLL and a GSC mod built on the player's PC from their own files. Checkpoints are host-authoritative
+    and mission flags are mirrored; named enemies, tanks and flak guns are synced by key, but the guest does not see the
+    host's NPC crowds. Author says missions were finished on two PCs over Radmin VPN (host address typed in the in-game
+    CO-OP menu or found by LAN beacon) and puts about a third of the campaign as played through. MIT licence. Latest
+    release v0.7.9 (2026-11-21).
+  sources:
+  - https://github.com/CreativeNa/CoD2SP-coop
+  - https://github.com/CreativeNa/CoD2SP-coop/blob/main/STATUS.md
+  - https://github.com/CreativeNa/CoD2SP-coop/releases/tag/v0.7.9
+  checked: 2026-11-28
