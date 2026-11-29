@@ -15480,12 +15480,13 @@
     d3d8.dll engine layer. Players host and join from the book menu (LAN search, direct address, UPnP) and play the story
     levels in the host's world with shared checkpoints and inventory. Each guest plays a level's opening in his own game
     while the host waits paused. Enemies, traps and pickups see every player. Guests cannot use potions, shops or posters.
-    Tested only with bots and up to four copies on one PC; no full playthrough and no public release yet. Write-up in
-    games/shrek-2.
+    Tested with a play-test bot that plays host and guest from the main menu (13 levels toured, up to four copies on one
+    PC) and in one real two-player session over a VPN. No full playthrough and no public release yet (sources at commit
+    1ef07c5, 2026-11-22). Write-up in games/shrek-2.
   sources:
   - https://github.com/stxlvn/shrek2-enhanced
   - https://github.com/cranebeaker/coop-anything/tree/main/games/shrek-2
-  checked: '2026-11-20'
+  checked: '2026-11-29'
   made_with_coop_anything: true
 - game: Shrek 2
   year: 2004
