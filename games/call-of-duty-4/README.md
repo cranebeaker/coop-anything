@@ -43,8 +43,8 @@ in automated tests with two copies on one PC; nobody has played it yet between t
   of KisakCOD at the pinned commit (inferred from the script, not tried).
 - **KisakCOD** (`github.com/SwagSoftware/KisakCOD`), the source reconstruction of CoD4: **blocked on GitHub since 2026-11-13**
   by an Activision DMCA notice ([github/dmca 2026-11-12](https://github.com/github/dmca/blob/master/2026/11/2026-11-12-activision-publishing.md)).
-  cod4_enhanced used it only as a reference for reading the engine (function names, PM_LASTSTAND in MP's pmove, the cgame's
-  entity drawing); its code is its own.
+  cod4_enhanced names it as a reference used while reading the engine (function names, PM_LASTSTAND in MP's pmove, the cgame's
+  entity drawing); its repo mentions KisakCOD only in the credits and in three code comments.
 - **IW3SP-MOD** ([gitea.com/JerryALT/iw3sp_mod](https://gitea.com/JerryALT/iw3sp_mod), GPL-3.0): a single-player client mod
   (raised asset limits, gamepad, mods menu, GSC extensions, ImGui), no co-op. It ships its own `iw3sp_mod.exe` plus
   `game.dll`; its in-game updater would replace a forked `game.dll`, so cod4_enhanced does not register it.
@@ -150,9 +150,10 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
 
 - **Harness**: the mod's `CoopQA` module runs a script of console lines in the game (`wait`, `waitlevel`, `waitdvar`, `waitmenu`,
   `logdvar`, `coopqaset` = a dvar set on both PCs through the frames, bot modes for player 2, teleports and probes per mission).
-  A PowerShell runner starts one or two test copies side by side (windowed, ports 28960 and 28961), collects `coop.log` and
-  `console.log`, prints every `SCRIPT ERROR` line, checks that the real install was not written to and lists the save files
-  per copy. The runner and the test scripts are kept with the owner's notes for now (they hold local paths), not in the repo.
+  A PowerShell runner (`tools/qa/` in the repo) makes the test copies from the Steam install, starts one or two of them side by
+  side (windowed, ports 28960 and 28961), collects `coop.log` and `console.log`, prints every `SCRIPT ERROR` line, checks that
+  the real install was not written to and lists the save files per copy. The step files of every test are in `qa/`
+  (282 files); [qa/README.md](https://github.com/stxlvn/cod4_enhanced/blob/main/qa/README.md) says how to set it up and run it.
 - **Survey of all 21 missions** (each from its start on two copies, frames and player distances at 5, 20 and 45 s), last run
   2026-11-30 on commit 5217b73 (`game.dll` SHA-256 `f0b2aae9...8fc6`): 21 of 21 loaded and ran, no script errors on either PC,
   state hash bad 0 in every run (893 to 935 ticks compared), the real install untouched, the profile's single-player saves
@@ -168,7 +169,7 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
 
 ## How to play
 
-No release yet. Testers: install IW3SP-MOD v4.1.5 into a copy of the Steam game, build cod4_enhanced (`tools\premake5.exe vs2022`,
+No download yet (0.2.0-alpha is not published). Testers: install IW3SP-MOD v4.1.5 into a copy of the Steam game, build cod4_enhanced (`tools\premake5.exe vs2022`,
 then MSBuild `build\iw3sp_dev.sln` Release|Win32), copy `game.dll` and the `cod4coop` folder over it, start `iw3sp_mod.exe` on
 both PCs. Host: main menu, "Two-player online", pick the mission. Partner: "Join a game", pick the host's game or type the
 address (UDP 28960).
@@ -187,5 +188,4 @@ address (UDP 28960).
 - A session between two real PCs.
 - The rest of the scene plan, next Hunted's intro (the ride, the crash, the wake-up for both).
 - Ambient sound per PC; per-player hints.
-- Put the QA runner and test scripts into the mod's repo without local paths, so the next agent can rerun the survey.
 - Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 and 103.
