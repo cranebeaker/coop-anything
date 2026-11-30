@@ -15773,3 +15773,79 @@
   - https://steamdb.info/app/1104390/patchnotes/
   - https://ravenfieldcommunity.github.io/docs/en/Projects/ravenm.html
   checked: '2026-11-18'
+- game: 'Call of Duty 4: Modern Warfare'
+  year: 2007
+  engine: IW 3.0 (Call of Duty)
+  project: 'Call of Duty 4: Modern Warfare Enhanced (cod4_enhanced)'
+  url: https://github.com/stxlvn/cod4_enhanced
+  other_urls:
+  - https://gitea.com/JerryALT/iw3sp_mod
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: partial
+    enemies: 'yes'
+    world_state: 'yes'
+    items: per-player
+  players: 2
+  networking: direct-ip
+  open_source: 'yes'
+  last_activity: 2026-11
+  qa: automated
+  notes: Early alpha, no public release yet (build from source). GPL-3.0 fork of IW3SP-MOD's game.dll for the Steam game with IW3SP-MOD 4.1.5. Adds a second client to the single-player server and runs both PCs in lockstep (the MW2 Spec Ops design), hosted and joined from the game's menus (lobby, LAN list, address, UDP 28960). Bodies, last stand and revive, checkpoints for two kept apart from single-player saves, continue from the last co-op checkpoint, resync by loading it. Scenes reworked for two in 13 missions (F.N.G., Crew Expendable, The Coup, Blackout, Charlie Don't Surf, The Bog, Hunted, Death from Above, Shock and Awe, All Ghillied Up, Ultimatum, All In, Game Over); elsewhere scripted scenes follow player 1. QA is automated with bot pairs on two copies on one PC (all 21 missions from their start, hash equal on every tick, scene, checkpoint, reload and resync tests); never played between two real PCs. Write-up in games/call-of-duty-4.
+  sources:
+  - https://github.com/stxlvn/cod4_enhanced
+  - https://github.com/cranebeaker/coop-anything/tree/main/games/call-of-duty-4
+  checked: '2026-11-30'
+  made_with_coop_anything: true
+- game: 'Call of Duty 4: Modern Warfare'
+  year: 2007
+  engine: IW 3.0 (Call of Duty)
+  project: CoD4 Coop Campaign (cod4-coop-campaign)
+  url: https://github.com/simowment/cod4-coop-campaign
+  other_urls:
+  - https://github.com/simowment/cod4-coop-campaign/releases/tag/v0.2.11
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: 'yes'
+    enemies: partial
+    world_state: partial
+    items: unknown
+  players: 2-4
+  networking: direct-ip
+  open_source: partial
+  last_activity: 2026-11
+  qa: none
+  notes: Source public but no licence. Dual simulation for the retail 1.0 iw3sp.exe; each PC runs the whole campaign, a d3d9.dll proxy syncs events and poses over UDP 28970 (join codes, UPnP, Tailscale or ZeroTier optional), one GSC module per mission; down and revive, checkpoints from the host, AI bots, custom skins. The author reports tests with two instances and automated scene tests; per its README the AI runs separately on each PC (positions drift) and remote gunfire is cosmetic. Not re-tested here. Details in games/call-of-duty-4.
+  sources:
+  - https://github.com/simowment/cod4-coop-campaign
+  - https://github.com/simowment/cod4-coop-campaign/releases/tag/v0.2.11
+  checked: '2026-11-30'
+- game: 'Call of Duty 4: Modern Warfare'
+  year: 2007
+  engine: IW 3.0 (Call of Duty)
+  project: CudCampaign
+  url: https://github.com/vicking20/cudcampaign
+  other_urls:
+  - https://github.com/vicking20/cudcampaign/releases/tag/0.3.4
+  kind: decomp-port
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: unknown
+    enemies: unknown
+    world_state: unknown
+    items: unknown
+  players: 2-32
+  networking: lan
+  open_source: 'yes'
+  last_activity: 2026-10
+  qa: none
+  notes: GPL-3.0 patch to KisakCOD's single-player exe (the CoD4 source reconstruction); needs the player's own game files. The host runs the campaign and every guest replays the host's inputs; LAN, virtual LAN or a small self-run relay. Its README calls it an early test build that can desync or disconnect, most reliable on a LAN. KisakCOD's GitHub repo has been blocked since 2026-11-13 by an Activision DMCA notice, and this project's build script clones it. Not re-tested here.
+  sources:
+  - https://github.com/vicking20/cudcampaign
+  - https://github.com/github/dmca/blob/master/2026/11/2026-11-12-activision-publishing.md
+  checked: '2026-11-30'

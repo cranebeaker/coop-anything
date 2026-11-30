@@ -253,3 +253,19 @@ now waits until no jump is armed or running and no event dialog is open. Reloadi
 mod's screen code (a stale pointer to the previous game's ship) that the normal quit-to-menu path never hits; clear
 such pointers before loading. Version restarts with an epoch number so messages from the old run are dropped, and test
 that the drop is needed: without it, hashes from before the restart were compared with the new run (games/faster-than-light).
+
+102. **Reset every per-sequence counter where the engine restarts that sequence.** CoD4's single-player client numbers its
+reliable commands from the start again at every level load (a death reload, a resync, the next mission), but the co-op
+mod's "newest command already run" mark for each player was reset only when a session started. After each load the new
+commands looked old and were dropped, so weapon switches, grenades and the key presses that drive scripted scenes did
+nothing for as long as the previous level had sent commands, then started working again. Nothing desynced, because both
+PCs dropped the same commands. A test that sends commands right after a reload and a level change, and checks each one
+ran, found it (seq 13 after 95 in the log); the fix resets the mark at every level start (games/call-of-duty-4).
+
+103. **Keep co-op saves away from the save the main menu resumes.** Writing co-op checkpoints into the game's normal save
+folder overwrites the player's own saves, and the engine's "last save" pointer (CoD4: the archived dvar `sv_lastSaveGame`,
+loaded by the main menu's Resume) then points at a co-op save. Patch the save path so co-op saves go to their own folder,
+keep single player's last-save value aside when a session starts and put it back when it ends (also on the next start,
+after a crash). Test it: a single-player save, a co-op session that takes checkpoints, then Resume alone must load the
+single-player game and the player's save files must be unchanged. MW2 had the same bug before CoD4 (games/call-of-duty-4,
+games/modern-warfare-2).
