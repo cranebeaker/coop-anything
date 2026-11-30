@@ -15780,6 +15780,7 @@
   url: https://github.com/stxlvn/cod4_enhanced
   other_urls:
   - https://gitea.com/JerryALT/iw3sp_mod
+  - https://github.com/stxlvn/cod4_enhanced/releases/tag/nightly
   kind: mod
   status: alpha
   coop_scope:
@@ -15793,7 +15794,7 @@
   open_source: 'yes'
   last_activity: 2026-11
   qa: automated
-  notes: Early alpha, no public release yet (build from source). GPL-3.0 fork of IW3SP-MOD's game.dll for the Steam game with IW3SP-MOD 4.1.5. Adds a second client to the single-player server and runs both PCs in lockstep (the MW2 Spec Ops design), hosted and joined from the game's menus (lobby, LAN list, address, UDP 28960). Bodies, last stand and revive, checkpoints for two kept apart from single-player saves, continue from the last co-op checkpoint, resync by loading it. Scenes reworked for two in 13 missions (F.N.G., Crew Expendable, The Coup, Blackout, Charlie Don't Surf, The Bog, Hunted, Death from Above, Shock and Awe, All Ghillied Up, Ultimatum, All In, Game Over); elsewhere scripted scenes follow player 1. QA is automated with bot pairs on two copies on one PC (all 21 missions from their start, hash equal on every tick, scene, checkpoint, reload and resync tests); never played between two real PCs. Write-up in games/call-of-duty-4.
+  notes: Early alpha, no release yet; test builds are the rolling nightly pre-release (GitHub Actions, tested only by compiling) or a build from source. GPL-3.0 fork of IW3SP-MOD's game.dll for the Steam game with IW3SP-MOD 4.1.5. Adds a second client to the single-player server and runs both PCs in lockstep (the MW2 Spec Ops design), hosted and joined from the game's menus (lobby, LAN list, address, UDP 28960). Bodies, last stand and revive, checkpoints for two kept apart from single-player saves, continue from the last co-op checkpoint, resync by loading it. Scenes reworked for two in 13 missions (F.N.G., Crew Expendable, The Coup, Blackout, Charlie Don't Surf, The Bog, Hunted, Death from Above, Shock and Awe, All Ghillied Up, Ultimatum, All In, Game Over); elsewhere scripted scenes follow player 1. QA is automated with bot pairs on two copies on one PC (all 21 missions from their start, hash equal on every tick, scene, checkpoint, reload and resync tests); never played between two real PCs. Write-up in games/call-of-duty-4.
   sources:
   - https://github.com/stxlvn/cod4_enhanced
   - https://github.com/cranebeaker/coop-anything/tree/main/games/call-of-duty-4

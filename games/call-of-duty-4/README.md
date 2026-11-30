@@ -10,7 +10,7 @@
 
 ## Where things stand
 
-**Early alpha, no public release yet** (build from source, see the project's README). Two players play the campaign together
+**Early alpha, no release yet; test builds of the newest code are the rolling [nightly](https://github.com/stxlvn/cod4_enhanced/releases/tag/nightly) pre-release** (built by GitHub Actions on every code change, tested only by compiling it), or build from source. Two players play the campaign together
 in lockstep: both PCs run the whole level and only the players' input crosses the network, the way MW2's Spec Ops co-op
 works, so the world, the AI and the scripted scenes are the same on both screens. Hosting and joining go through the game's
 menus (a lobby, a list of games on the network, an address). Every mission loads and runs for two with the state hash equal on
@@ -169,7 +169,7 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
 
 ## How to play
 
-No download yet (0.2.0-alpha is not published). Testers: install IW3SP-MOD v4.1.5 into a copy of the Steam game, build cod4_enhanced (`tools\premake5.exe vs2022`,
+Testers: take the [nightly](https://github.com/stxlvn/cod4_enhanced/releases/tag/nightly) archive (the mod alone, or `-full` with IW3SP-MOD 4.1.5) and copy it into a copy of the Steam game, or install IW3SP-MOD v4.1.5 into a copy of the Steam game, build cod4_enhanced (`tools\premake5.exe vs2022`,
 then MSBuild `build\iw3sp_dev.sln` Release|Win32), copy `game.dll` and the `cod4coop` folder over it, start `iw3sp_mod.exe` on
 both PCs. Host: main menu, "Two-player online", pick the mission. Partner: "Join a game", pick the host's game or type the
 address (UDP 28960).
