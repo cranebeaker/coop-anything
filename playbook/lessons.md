@@ -269,3 +269,20 @@ keep single player's last-save value aside when a session starts and put it back
 after a crash). Test it: a single-player save, a co-op session that takes checkpoints, then Resume alone must load the
 single-player game and the player's save files must be unchanged. MW2 had the same bug before CoD4 (games/call-of-duty-4,
 games/modern-warfare-2).
+
+104. **Keep script patches as data, and prove a rework of them by comparing what the game compiles.** CoD4's co-op mod
+first kept its 185 load-time GSC patches as text inside C++ string literals: hard to read and review, and checked only at
+run time. They now sit in one patch file per game script (`@find` / `@with` / `@end`), with the logic moved into the
+mod's own script modules, so most patches are a one-line call. Two checks made the move safe. A dump of every script the
+game compiled, old build against new, over a test run that loads every level: 90 of 90 patched scripts byte-identical,
+so the move changed nothing. And an offline checker run on the game's original scripts dumped by the same run: every anchor
+found exactly once, every co-op function a patch calls exists. CI runs the half that needs no game files; a mutation test
+(a missing `@end`, a misspelt call, a misspelt function name) must be caught (games/call-of-duty-4).
+
+105. **A function replacement registered from a level's script `main()` is gone after a savegame load into a new
+level.** Loading a save in CoD4 restores the compiled scripts from the save and runs no level `main()`, so a GSC
+`ReplaceFunc` made there survives a death reload but not "continue from the checkpoint" in a new session. Register
+replacements from native code after every script compile, the savegame path included, by looking the functions up by name.
+Also load the module that holds the replacement: once a text patch that called it became a replacement, nothing in One
+Shot, One Kill loaded the co-op radiation module, and its replacement did not happen; only a log line said so. The regression
+run's check for that line found it (games/call-of-duty-4).

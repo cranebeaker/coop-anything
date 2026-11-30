@@ -72,12 +72,18 @@ Observed on IW3SP-MOD 4.1.5's `iw3sp_mod.exe` unless marked otherwise.
   client reads client 0's reliable buffer whatever player it shows: player 2 never got weapon switches, offhand changes, prints
   or menu notifications, and the partner's client ran player 1's. Fixed by routing the marked senders per PC; configstrings and
   the level's sound commands stay on client 0.
-- **Scripts.** GSC text loaded from the fastfiles; a hook on the asset lookup in the script loader patches the text before it
-  compiles (anchors on one line: the text has CRLF line ends, and a patch that does not apply must show in the mod's log). Many
-  scripts assume `level.player` and `getent("player","classname")`; most fixes are per-player versions of the level's own
-  functions. The script variable pools are fixed (child pool 65536 entries, `ushort` indices): One Shot, One Kill ran out while
-  compiling with the co-op modules until the debug, createfx menu and arcade mode scripts were replaced by empty stubs in
-  co-op.
+- **Scripts.** GSC text loaded from the fastfiles; a hook on the asset lookup in the script loader changes the text before it
+  compiles, in a co-op session only (the text has CRLF line ends). Many scripts assume `level.player` and
+  `getent("player","classname")`; most fixes are per-player versions of the level's own functions. The script variable pools
+  are fixed (child pool 65536 entries, `ushort` indices): One Shot, One Kill ran out while compiling with the co-op modules
+  until the debug, createfx menu and arcade mode scripts were replaced by empty stubs in co-op.
+- **Replacing whole functions.** IW3SP-MOD has a GSC builtin `ReplaceFunc(<function>, <function>)` (IW4x style: the VM
+  runs the second wherever the first is entered) and replaces 17 game functions with it in its own `scripts/<map>/*.gsc`
+  `main()`. A replacement made from a GSC `main()` survives a death reload (observed), but a savegame loaded into a new level
+  runs no `main()`: the compiled scripts come back with the save, and not one script is read from the fastfiles (observed:
+  `coop_resume` read 0 scripts through the script loader hook and the co-op scripts ran). cod4_enhanced therefore registers
+  its replacements from native code by name (`Scr_GetFunctionHandle` + `scrVarPub->programBuffer`) after every compile of a
+  level's scripts, the savegame path included.
 - **Saves.** `G_WriteGame` builds `save\<name>.svg` under `players/profiles/<profile>/` (one format string, one caller);
   autosaves go to `save\autosave\`. The last save's name is the archived dvar `sv_lastSaveGame`, which the main menu's "Resume
   game" (`loadgame_continue`) loads. The save list in the menus is not recursive, so a `save\coop` folder never shows in single
@@ -145,6 +151,16 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
   - The per-player checkpoint check divided by player 2's `maxhealth` 0 on a dev start that saves at once.
   - One Shot, One Kill never loaded in co-op (script variables, above).
   - A crash on a level change while the partner's name tag was shown.
+- **Script patches as data** (reviewers found GSC inside C++ string literals hard to read): the text patches moved from a C++
+  table into one file per game script, `cod4coop/patches/<script>.patch` (`@find` / `@find all` / `@with` / `@end`, format in
+  the repo's [patches README](https://github.com/stxlvn/cod4_enhanced/blob/main/cod4coop/patches/README.md)). The logic of
+  the long patches moved into the co-op modules, so most patches are one line calling a module function. Six patches that
+  took over a whole game function became `@replace <function> <maps\module::function>` (above). Four rules still run in code
+  on every script: the player lookup, attacker checks, threat bias groups and the developer script stubs.
+  `tools/qa/check_patches.py` checks the patch files without the game: the format, and that every co-op function a patch
+  calls exists (CI runs this). Given the game's scripts dumped by a test run, it also checks every anchor. The session
+  handshake compares a hash of the co-op scripts and patch files (line ends left out: a Windows git checkout has CRLF, the
+  archives LF), so a partner with other files is refused with a message.
 
 ## QA
 
@@ -164,6 +180,21 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
   Start closed), `resync` and `resync2` (two forced desyncs in one session, two loads of the last common checkpoint),
   `reload_cmds` and `level_cmds` (client commands after a reload and a level change), `solo_save1/2` (single player's last
   save survives a co-op session, "Resume game" loads it), The Bog's `bog_rush`, `bog_zpu`, `bog_bldg`, `bog_end`. All PASS.
+- **The script patch rework** (2026-11-30, commit c0ee253, patches as data and `@replace`, above). The 85-pair run used the
+  build before the last three fixes. The tests those fixes touch were re-run on the final code: `rf_*`, `rad_se`,
+  `sniper_load`, the One Shot, One Kill survey, `save_down`, and `wrong_files` with CRLF line ends on one PC.
+  - Before and after the move, every script the game compiled was dumped over the 21-mission survey, old build against
+    new: 90 of 90 patched scripts byte-identical.
+  - Then the full regression ran: the survey and every scene test, 85 pairs. All exited 0 on both PCs, with no script
+    errors and state hash bad 0.
+  - It found one real regression. One Shot, One Kill's co-op radiation module was no longer loaded once its patch became an
+    `@replace`. Fixed, and re-run with a new test, `rad_se`.
+  - New tests, all PASS:
+    - `rf_native`: an `@replace` holds in a new level and after a death reload.
+    - `rf_resume`: it holds after "continue from the checkpoint" into a new level.
+    - `wrong_files`: a partner whose copy has one patch file changed is refused with a message.
+  - The lobby tests passed again.
+  - `check_patches.py` on the game's 594 scripts: 179 of 179 anchors found exactly once, 7 replacements, PASS.
 - Not covered: two real PCs over a real network (only loopback on one PC), a full campaign played through, the per-player hints
   in The Bog.
 
@@ -182,10 +213,12 @@ address (UDP 28960).
 - The ambient sound follows player 1 on both PCs.
 - In The Bog the grenade launcher and C4 hints show to player 1 only.
 - Arcade mode is not available in co-op.
+- An update that changes the co-op scripts or patches makes the older co-op checkpoints unloadable: the game refuses a save
+  "saved with different script files". Single-player saves are not affected.
 
 ## Next steps
 
 - A session between two real PCs.
 - The rest of the scene plan, next Hunted's intro (the ride, the crash, the wake-up for both).
 - Ambient sound per PC; per-player hints.
-- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 and 103.
+- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 105.
