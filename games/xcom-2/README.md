@@ -169,9 +169,8 @@ every test run: [NOTES.md](NOTES.md).
 **Modes, main menu and lobby (2026-11-24/25):**
 
 - **Main menu.** "Co-op Campaign", "Balanced Co-op Campaign" and "Scenario Mode" sit in the game's own menu row after
-  New Campaign (the shell rebuilds its row at times of its own, so the mod checks twice a second). Soldiers from the
-  character pool (random ones when it is empty) stand in the menu's 3D scene, placed by a floor trace in front of the
-  camera. On backdrops without collision near the camera none are placed (`menushow` records the count).
+  New Campaign (the shell rebuilds its row at times of its own, so the mod checks twice a second). The menu's 3D scene
+  is the game's own: a version that placed character-pool soldiers in it was removed on 2026-11-30.
 - **Lobby.** Each entry opens a lobby: host or join, a row per player with its connection state, and buttons for the
   host to make a friend player 2, 3 or 4 (a swap of slots, sent to both guests). Starting a campaign goes through the
   game's own difficulty or load screen with the friends still connected; the host then leaves for the first mission
@@ -263,7 +262,7 @@ every test run: [NOTES.md](NOTES.md).
   | `squadshow` | 2 | guests watch the host pick the squad | 7/7 | 11-25 |
   | `gatelaunch` | 2 | a mission launch with the mod check on | 7/7 | 11-25 |
   | `controltest` | 2 | control on the Avenger: ask (no, then yes), the host takes it back, a guest edits its own soldier, Barracks owner tags | 17/17 | 11-25 |
-  | `menushow` | 1 | the main menu row and the soldiers in the menu scene | 5/5 | 11-25 |
+  | `menushow` | 1 | the main menu row; the menu scene is the game's own (no soldiers placed) | 5/5 | 11-30 |
   | `lobbycamp`, `lobbyscen3` | 2, 3 | the lobby: friends join, the host starts a new balanced campaign or a scenario, the friends follow | 12/12, 27/27 | 11-25 |
   | `lobbyleave` | 2 | a friend leaves the lobby and joins again; the host closes the lobby | 9/9 | 11-25 |
   | `lobbyload` | 2 | the lobby's Load: the friends in the lobby get the loaded campaign; the host quits, the friend does not crash | 8/8 | 11-25 |
@@ -334,7 +333,6 @@ and test instructions are in the mod repo README.
   inside a mission is not handled.
 - A new co-op campaign starts without the tutorial: with the tutorial the game loads the tutorial's own save and
   builds the campaign only after that mission, so it could not become co-op. The mod unticks and locks the box.
-- The main menu's 3D scene shows no soldiers on some of the game's menu backdrops (seen, cause not looked into).
 - The host crashed once in the game's sound engine (the same Wwise race the guest fix covers) when
   the test bot launched a mission straight from the Avenger; the bot now pauses for a second first.
   Whether a player's normal launch, after the Skyranger flight, can hit it is unknown.
