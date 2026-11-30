@@ -84,7 +84,11 @@ you a log, a script channel and native commands in one step. Worked out on Far C
   The `lua_State*` is usually in a global; the engine's own registration helper reads it, so
   follow that. Run your string on the **main thread** from a hook that fires when no
   script is running (the message loop), balance the stack with `lua_settop`, and read the
-  result back from a Lua global; `print` and `_ALERT` may produce nothing.
+  result back from a Lua global; `print` and `_ALERT` may produce nothing. When the scripts
+  ship as bytecode inside an engine archive rather than as loose files, the archive format is
+  the first thing to solve: see [sds-archive-format.md](sds-archive-format.md) for the Illusion
+  Engine case, where the whole story layer lives in SDS v19 archives and no existing tool
+  writes them.
 - **Learn the API by asking.** `foreach(globals(), ...)` lists every function and table;
   the game's own Domino or quest scripts show the call shapes. Check argument shapes in the
   native wrapper (type checks per argument) instead of guessing.

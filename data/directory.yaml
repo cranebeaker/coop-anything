@@ -1486,6 +1486,33 @@
   sources:
   - https://github.com/mafia2online/m2o-reborn
   checked: '2026-10-16'
+- game: 'Mafia II: Definitive Edition'
+  year: 2020
+  engine: Illusion Engine
+  project: (none found)
+  url: ''
+  other_urls: []
+  kind: gap
+  status: none
+  coop_scope: {}
+  players: unknown
+  networking: unknown
+  open_source: unknown
+  last_activity: unknown
+  qa: none
+  notes: No co-op mod found for the 2020 remake. The Mafia II (2010) mods target a different build and do not run
+    on it. The engine keeps the whole story layer as Lua 5.1 bytecode inside SDS v19 archives and the install
+    ships no loose .lua files, so a mod has to rewrite archives to change the scripts. Format, reader, writer
+    and script patcher are in games/mafia-ii-definitive-edition and tools/mafia2de.
+  searched:
+  - 'WebSearch: Mafia II Definitive Edition co-op mod multiplayer, restricted to github.com moddb.com
+    nexusmods.com steamcommunity.com (nothing for the 2020 remake)'
+  - 'NexusMods category for Mafia 2 Definitive Edition, 2026-11-30: only Friends For Life, a single-player
+    story and epilogue mod, no multiplayer or co-op project listed'
+  - 'coop-anything hub issues and pull requests, 2026-11-30: no project and no claim issue for this game'
+  - 'Not checked: Reddit and Discord (not accessible to the search tool)'
+  sources: []
+  checked: '2026-11-30'
 - game: 'Grand Theft Auto: San Andreas'
   year: 2004
   engine: RenderWare

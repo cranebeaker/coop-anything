@@ -58,7 +58,8 @@ programming. Check for one first.
 From the directory's gap list: 4A Engine (Metro 2033, Exodus), Decima (Horizon, Death
 Stranding), id Tech 5 (Wolfenstein The New Order), Frostbite (Dead Space remake),
 Northlight (Alan Wake 2, Control), Visceral (Dead Space), Glacier (Hitman Blood Money),
-and console-exclusive engines ported to PC (God of War, Ghost of Tsushima, The Last of Us).
+Illusion Engine (Mafia II: Definitive Edition), and console-exclusive engines ported to PC
+(God of War, Ghost of Tsushima, The Last of Us).
 These need a team; start with research and a design doc, and claim the game with an issue.
 
 **Visceral Engine caveat (The Godfather II, 2009):** This is a gap in reusable mod/port
@@ -68,6 +69,17 @@ co-op campaign. No shared framework or reusable campaign-replication layer has b
 confirmed. See [the Godfather II research notes](../games/the-godfather-ii/NOTES.md),
 [PCGamingWiki: The Godfather II](https://www.pcgamingwiki.com/wiki/The_Godfather_II), and
 [PCGamingWiki: Dead Space 3](https://www.pcgamingwiki.com/wiki/Dead_Space_3).
+
+**Illusion Engine caveat (Mafia II: Definitive Edition, 2020):** The engine keeps its story
+layer as Lua bytecode inside SDS archives, and the install ships no loose `.lua` files, so a
+mod has to rewrite archives to change the scripts. The Mafia II (2010) mods (M2-MP, m2o-reborn)
+target a different build and do not run on the remake. The engine initialises the legacy
+`ISteamNetworking` interface (`SteamNetworking005`), which is the classic Spacewar P2P relay,
+so a co-op mod can use Steam relay without adding a Steam dependency; no game-level netcode
+was found. The archive format is written up in [sds-archive-format.md](sds-archive-format.md),
+with a reader, a writer and a script patcher in
+[tools/mafia2de](../tools/mafia2de). See
+[the Mafia II DE research notes](../games/mafia-ii-definitive-edition/NOTES.md).
 
 **Snowdrop caveat (Star Wars Outlaws, 2024):** "Single-player" Snowdrop games can still link
 the engine's online framework. Outlaws' exe carries a reliable-UDP transport, hot-join and
