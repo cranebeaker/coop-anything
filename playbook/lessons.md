@@ -286,3 +286,19 @@ replacements from native code after every script compile, the savegame path incl
 Also load the module that holds the replacement: once a text patch that called it became a replacement, nothing in One
 Shot, One Kill loaded the co-op radiation module, and its replacement did not happen; only a log line said so. The regression
 run's check for that line found it (games/call-of-duty-4).
+
+106. **Values the mod's scripts hand to its native code are not in a savegame: derive them again every frame.** CoD4's
+co-op scripts spawn a body for each player and tell the mod's DLL its entity through a dvar, so the DLL can hide each player's
+own body on that player's screen. A save restores the scripts' variables and threads but not dvars a script set. After "continue
+from the checkpoint" in a fresh game process those dvars were unset on one level, and each player saw their own body's model
+around the camera. On another level they happened to be set; why is unknown. The body's loop now compares each value with
+its own state every frame and sets the ones that differ. A test that logs the values right after a load, and a frame of each
+screen, found it (games/call-of-duty-4).
+
+107. **List every save the engine writes before you hook one.** The co-op checkpoint record in CoD4 hung on the game script's
+level-start save function, which turned out to have no caller. The engine writes its own start-of-level save
+(`sv_saveOnStartMap`), and on many levels a second "levelstart" autosave follows a few seconds later; neither was recorded. A
+session that went on to the next mission and stopped before that mission's first numbered autosave therefore continued in the
+previous mission. The engine's log names every write (CoD4: `G_WriteGame '<name>' '<description>'`). After a fix, check that a
+save restored from disk does not run the "record this save" code again: here a thread waiting for the start save came back with
+the save and tried to record it a second time (games/call-of-duty-4).

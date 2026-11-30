@@ -140,6 +140,14 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
   tag (`<map>_<time>`) in `save\coop\progress.txt`; "From the checkpoint: <mission>" in the host's menu (console `coop_resume`)
   makes both PCs load their own copy when the tags match, and Start stays closed when they do not. A desync makes both PCs load
   the last common checkpoint (same tag, at most twice per checkpoint, 15 s apart).
+- **Checkpoints, second pass** (2026-11-30, commit f5f1020):
+  - The saves at a level's start count as checkpoints now. One is the engine's own, `sv_saveOnStartMap`, which `G_WriteGame`
+    logs as "Start Level Save". The other is a "levelstart" autosave that many levels make a few seconds in. Neither was
+    recorded before, so after a level change "continue" led back into the previous mission.
+  - Each checkpoint records the hash of the co-op scripts it was taken with. The game refuses a save made with other
+    scripts, so after a mod update the host's menu offers "Mission from the start: <mission>" instead.
+  - The scripts hand each player's body to `game.dll` through dvars, and those are not in a save. The body's loop now sets
+    them again every frame (below).
 - **Bugs the tests found** (all fixed and re-tested):
   - After every death reload, resync or level change no client command of either PC ran (weapon switches, grenades, key
     presses for scenes) until the new level's command numbers passed the old ones: the client's reliable numbers start again
@@ -151,6 +159,10 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
   - The per-player checkpoint check divided by player 2's `maxhealth` 0 on a dev start that saves at once.
   - One Shot, One Kill never loaded in co-op (script variables, above).
   - A crash on a level change while the partner's name tag was shown.
+  - After "continue from the checkpoint" in a new game process, each player saw their own body's model around the camera and no
+    nickname over the partner (Shock and Awe): the body dvars were unset after the load. In The Bog they were set; why is unknown.
+  - The level's start saves were never recorded as checkpoints (above). The script function patched for it, `_autosave.gsc`
+    `beginningOfLevelSave`, has no caller.
 - **Script patches as data** (reviewers found GSC inside C++ string literals hard to read): the text patches moved from a C++
   table into one file per game script, `cod4coop/patches/<script>.patch` (`@find` / `@find all` / `@with` / `@end`, format in
   the repo's [patches README](https://github.com/stxlvn/cod4_enhanced/blob/main/cod4coop/patches/README.md)). The logic of
@@ -195,6 +207,15 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
     - `wrong_files`: a partner whose copy has one patch file changed is refused with a message.
   - The lobby tests passed again.
   - `check_patches.py` on the game's 594 scripts: 179 of 179 anchors found exactly once, 7 replacements, PASS.
+- **Checkpoints, second pass** (2026-11-30, commit f5f1020; all exit 0 on both PCs, state hash bad 0):
+  - `resume_view` logs the body dvars right after a load and takes a frame on each PC. Before the fix, on Shock and Awe the
+    dvars were unset and both frames showed the player's own body. After it they are set from the first simulated frame
+    and the frames are clean.
+  - `lobby_old` and `coop_resume` with a checkpoint from older scripts start that mission from its beginning, with no load
+    error. `lobby_resume` and `lobby_nocp` still work.
+  - Surveys record both start saves, with the same tags on both PCs. `level_cmds` moves the checkpoint to Crew Expendable's
+    start, and continuing from that save works.
+  - Also re-run: five more surveys, `cs_rope`, `save_down`, `arm_reload`, `rf_resume`.
 - Not covered: two real PCs over a real network (only loopback on one PC), a full campaign played through, the per-player hints
   in The Bog.
 
@@ -213,12 +234,13 @@ address (UDP 28960).
 - The ambient sound follows player 1 on both PCs.
 - In The Bog the grenade launcher and C4 hints show to player 1 only.
 - Arcade mode is not available in co-op.
-- An update that changes the co-op scripts or patches makes the older co-op checkpoints unloadable: the game refuses a save
-  "saved with different script files". Single-player saves are not affected.
+- An update that changes the co-op scripts or patches makes the older co-op checkpoints unloadable (the game refuses a save
+  "saved with different script files"): the host's menu then offers that mission from its start. Single-player saves are not
+  affected.
 
 ## Next steps
 
 - A session between two real PCs.
 - The rest of the scene plan, next Hunted's intro (the ride, the crash, the wake-up for both).
 - Ambient sound per PC; per-player hints.
-- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 105.
+- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 107.
