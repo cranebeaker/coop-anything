@@ -148,6 +148,20 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
     scripts, so after a mod update the host's menu offers "Mission from the start: <mission>" instead.
   - The scripts hand each player's body to `game.dll` through dvars, and those are not in a save. The body's loop now sets
     them again every frame (below).
+- **A save for each playthrough** (2026-11-30, commit 938338c; MW2 Enhanced's design):
+  - Each playthrough keeps its own folder, `save\coop\<key>`: its saves, autosaves and `progress.txt`. The key is 8 random hex
+    digits the host makes at Start, and `coopLaunch` carries it, so both PCs keep their copies under the same name. Playing
+    with another partner never overwrites a playthrough. `progress.txt` also lists the partners who played it.
+  - The game has no player ids (no Steam here). The partner's lobby ping lists the playthroughs it holds, each as the key and
+    the tag of its last checkpoint. The host continues a playthrough from its checkpoint only when both PCs hold the same key
+    and tag; otherwise Start reads "your partner did not play this save" (or "has another checkpoint").
+  - Host menu: "From the checkpoint: <mission>" is the newest playthrough. When the partner's list shows that the partner never
+    played it, the lobby moves to the newest playthrough the partner holds. "Pick a save..." lists the newest four as
+    "<mission> - <partners>", and a pick stays. New campaign, Continue and Mission select start a new playthrough.
+  - After a session ends (lost connection, a player who left), the host's lobby stays on that playthrough, from its last
+    checkpoint.
+  - Checkpoints from before this change sit in `save\coop` itself and show up as one more playthrough. A console `coop_host`
+    without a key saves there too.
 - **Bugs the tests found** (all fixed and re-tested):
   - After every death reload, resync or level change no client command of either PC ran (weapon switches, grenades, key
     presses for scenes) until the new level's command numbers passed the old ones: the client's reliable numbers start again
@@ -216,6 +230,24 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
   - Surveys record both start saves, with the same tags on both PCs. `level_cmds` moves the checkpoint to Crew Expendable's
     start, and continuing from that save works.
   - Also re-run: five more surveys, `cs_rope`, `save_down`, `arm_reload`, `rf_resume`.
+- **Playthroughs** (2026-11-30; every pair exit 0 on both PCs, state hash bad 0, no script errors). The runner moves the
+  partner's save folders aside to stand in for another partner.
+  - `pt_new`: New campaign makes a key that both PCs use. The level-start checkpoints are recorded in it on both PCs, each
+    naming the other player as a member.
+  - `pt_other`: the partner has no co-op saves at all. Start is closed with "your partner did not play this save". A new
+    campaign then makes a second playthrough. The first playthrough's files on the host are byte-identical afterwards.
+  - `pt_back`: the first partner again. The lobby moves from the newest playthrough, which this partner does not hold, to
+    the one it does, and both PCs load it.
+  - `pt_pick`: a pick from the list stays after the partner joins, and both PCs load it. The first run picked the checkpoint
+    from before playthroughs, in `save\coop` itself.
+  - `pt_pick` again with 10 newer playthroughs on the partner's PC: the picked one is older than the 8 the ping lists, and
+    Start still opens.
+  - `back_cut` and `back_hquit`: after each session end the lobby stays on the session's playthrough, and the next Start
+    loads its checkpoint on both PCs.
+  - `lobby_old` with the newest playthrough's checkpoint from older scripts: "Mission from the start", and the lobby stays
+    on that playthrough because the partner has played it. The first run moved to another playthrough that could be loaded,
+    so the rule became "move only when the partner never played it".
+  - `lobby`, `lobby_pw`, `lobby_resume`, `resume_view`, `save_down` and `rf_resume` passed again.
 - Not covered: two real PCs over a real network (only loopback on one PC), a full campaign played through, the per-player hints
   in The Bog.
 
@@ -237,10 +269,12 @@ address (UDP 28960).
 - An update that changes the co-op scripts or patches makes the older co-op checkpoints unloadable (the game refuses a save
   "saved with different script files"): the host's menu then offers that mission from its start. Single-player saves are not
   affected.
+- Old playthroughs are never deleted by the mod (each holds a few MB of saves per mission played); "Pick a save..." shows the
+  newest four.
 
 ## Next steps
 
 - A session between two real PCs.
 - The rest of the scene plan, next Hunted's intro (the ride, the crash, the wake-up for both).
 - Ambient sound per PC; per-player hints.
-- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 107.
+- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 109.

@@ -302,3 +302,17 @@ session that went on to the next mission and stopped before that mission's first
 previous mission. The engine's log names every write (CoD4: `G_WriteGame '<name>' '<description>'`). After a fix, check that a
 save restored from disk does not run the "record this save" code again: here a thread waiting for the start save came back with
 the save and tried to record it a second time (games/call-of-duty-4).
+
+108. **To decide whether a partner can continue a save, compare what both PCs hold, not who the players are.** CoD4's co-op
+continues a playthrough by loading each PC's own copy of the same checkpoint, so only a partner who holds that copy can continue
+it. MW2 Enhanced kept members per save, by a player id and a Steam ID, and asked the host about a partner who was not one. CoD4
+runs without Steam and had no player ids. Instead, the partner's lobby ping lists the playthroughs it holds (a random key per
+playthrough and the tag of its last checkpoint), and the host starts one from its checkpoint only when both hold the same key
+and tag; the member names stored with each playthrough are only for the menu. A copied game folder or a changed nickname cannot
+match the wrong save, and a player whose saves are gone is never offered one the game cannot load (games/call-of-duty-4).
+
+109. **When a test fakes "another player", take away everything the two players share, and check that the log shows the path
+ran.** The first CoD4 test of a new partner moved away only the partner's copy of the newest playthrough. The partner still held
+an older checkpoint both copies shared, so the lobby, as designed, moved to that one, and the test never reached "your partner
+did not play this save". Both games exited cleanly; only the log line of the move showed what had happened. The rerun moved the
+partner's whole co-op save folder aside (games/call-of-duty-4).
