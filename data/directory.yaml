@@ -9853,6 +9853,42 @@
   - https://github.com/cranebeaker/coop-anything/blob/main/games/xcom-2/README.md
   checked: '2026-11-21'
   made_with_coop_anything: true
+- game: 'XCOM 2: War of the Chosen'
+  year: 2017
+  engine: Unreal Engine 3
+  project: WOTC Co-op Campaign (MagicCat3022 fork)
+  url: https://github.com/MagicCat3022/xcom2-wotc-coop-campaign
+  other_urls:
+  - https://github.com/MagicCat3022/xcom2-wotc-coop-campaign/releases/tag/v0.1.0
+  - https://magiccat3022.github.io/xcom2-wotc-coop-campaign/guide/
+  - https://github.com/Santonus-not-bot/xcom2-wotc-coop-campaign
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: partial
+    enemies: 'yes'
+    world_state: 'yes'
+    items: shared
+  players: 2-4
+  networking: direct-ip
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: Separately developed fork of Santonus-not-bot's WOTC Co-op Campaign (forked at its 2026-11-21 commit; the third
+    URL in other_urls). Pre-release v0.1.0 (2026-12) ships a PowerShell installer that finds the game in the Steam libraries,
+    installs the mod and turns it on, plus a player's guide with a screenshot of every co-op screen. Over the base it adds a
+    Steam invite for one friend (tested with one Steam account and two game copies), a roll call that gives a restarted
+    guest its slot back, Avenger control between guests with 3-4 players, a guest's mission report, Stop waiting on stuck
+    loading screens, and handling of the host exiting to the main menu or quitting. A lab of two to four game copies on one
+    PC (direct IP) runs the scripted scenarios; a 34-test batch passed on 2026-12-01. Not tested - two Steam accounts,
+    Steam between two PCs, a finished campaign. MIT.
+  sources:
+  - https://github.com/MagicCat3022/xcom2-wotc-coop-campaign
+  - https://github.com/MagicCat3022/xcom2-wotc-coop-campaign/blob/master/CONTRIBUTING.md
+  - https://github.com/MagicCat3022/xcom2-wotc-coop-campaign/releases/tag/v0.1.0
+  checked: '2026-12-01'
+  made_with_coop_anything: true
 - game: Cult of the Lamb
   year: 2022
   engine: Unity
