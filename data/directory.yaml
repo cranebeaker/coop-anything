@@ -15773,3 +15773,39 @@
   - https://steamdb.info/app/1104390/patchnotes/
   - https://ravenfieldcommunity.github.io/docs/en/Projects/ravenm.html
   checked: '2026-11-18'
+- game: 'James Bond 007: Everything or Nothing'
+  year: 2004
+  engine: EA in-house (EAGL era) on Xbox, static recompilation to PC (007eon-recomp)
+  project: Bond Co-op (on 007eon-recomp)
+  url: https://github.com/cranebeaker/coop-anything/tree/main/games/james-bond-007-everything-or-nothing
+  other_urls:
+  - https://github.com/hk21x/007eon-recomp
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: partial
+    enemies: 'yes'
+    world_state: 'yes'
+    items: per-player
+  players: '2'
+  networking: direct-ip
+  open_source: 'no'
+  last_activity: 2026-11
+  qa: automated
+  notes: Turns the game's own split-screen co-op into native online co-op over a direct connection, for the PC
+    recompilation of the Xbox game, as a version.dll add-on. Each PC drops the split; each player gets their own full
+    screen and full-size HUD. Deterministic
+    input lockstep (both PCs run the whole game and exchange only controller input, like the PS2 release's BondNet)
+    with a shared frame clock, adaptive input delay, host-save copy and BondNet-style pause/frontend cookies. Lobby
+    rebuilt from the game's own cut Online menu, fe_online.fng (host, LAN find, typed address, STUN hole punch; Radmin VPN as a
+    fallback). The game's Cooperative missions work well; one online session played all of chapter 1 with no
+    out-of-step moment or crash (owner's report). A Co-op Campaign mode for the story missions is unfinished; only
+    its first few on-foot missions have been tested, and driving missions are skipped while their lockstep is built.
+    Offline suite (22 programs, 27 unit tests) and a two-copy lobby harness pass. Closed source and not publicly
+    released yet (2.12.0, protocol 27).
+  sources:
+  - https://github.com/cranebeaker/coop-anything/tree/main/games/james-bond-007-everything-or-nothing
+  - https://github.com/hk21x/007eon-recomp
+  checked: '2026-12-01'
+  made_with_coop_anything: true

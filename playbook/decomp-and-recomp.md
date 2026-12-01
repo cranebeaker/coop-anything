@@ -325,8 +325,40 @@ Recompiled games can get co-op in code too, not just through hooks:
   decompilation, with two-player split-screen added to a game that never had it. It downloads and
   compiles the decompilation on the player's machine, so no game code is redistributed.
 
+- [Bond Co-op](../games/james-bond-007-everything-or-nothing/README.md): online co-op for James Bond 007:
+  Everything or Nothing on [007eon-recomp](https://github.com/hk21x/007eon-recomp) (Xbox). It uses input
+  lockstep from a `version.dll` add-on, with no source changes to the port.
+
 The two Mega Man projects use **recomp-net**, a shared netplay layer for these recompilations: sign-in, lobby and
 NAT traversal over ICE/STUN/TURN, plus LAN and direct IP
 ([netplay notes](https://github.com/mstan/MegaManXSNESRecomp/blob/main/docs/netplay.md)). Design
 points worth copying: both players supply their own ROM, the room adopts the host's mods and
 options and refuses mismatches, and Player 1 owns story progress while Player 2 joins.
+
+### Input lockstep on a static recompilation (learned on Everything or Nothing)
+
+A static recompilation runs the original game code with no emulator timing in between. That makes pad
+lockstep a good fit: both PCs run the whole game and exchange only controller input. It is also how the
+PS2 release's own netcode worked. Identical input was not enough by itself. These are the places where the
+two copies still differed:
+
+1. **Time.** The game asked the runtime's kernel exports for the time (`KeQueryPerformanceCounter` and
+   `KeQueryInterruptTime` here), so each PC stepped by its own real frame time and drifted from the first
+   step. Serve the game thread a clock that advances exactly one frame per lockstep frame. Other threads
+   can keep real time, moved to the same start.
+2. **Who reads the pad.** The runtime polled controllers from its own thread every 250 ms. Counting those
+   reads as frames desynced input at frame 5100. Advance the lockstep only from the game thread.
+3. **State that survives the menus.** The follow camera carried turn speed, height speed and swing from
+   the menus into the mission, and the game ignores the sticks for the first two seconds of a mission. Clear
+   carried-over motion on both PCs at a shared barrier, the mission count-in.
+4. **Draw order.** Some animation advances while drawing. In a two-view story level the two PCs drew the
+   views in different orders, and that split the simulation at frame 8028. Draw in the same order everywhere.
+5. **Cut netcode is a trap.** Shipped "peer" flags often swap player 1 and player 2 on the joining machine,
+   which makes the two copies run different code. Reuse the cut screens and strings, never the flags.
+6. **Program switches.** A recomp that splits a game into several programs (here a separate driving
+   program started through `XLaunchNewImage`) ends the process, along with everything your add-on holds in
+   memory. Write a hand-off file next to the port's launch page, without addresses, and read it only when
+   the new process was started by the old one.
+
+Log an in-step hash every few dozen frames on both PCs and compare the two logs. That finds the frame where
+the PCs part long before a player notices.
