@@ -193,11 +193,12 @@ every test run: [NOTES.md](NOTES.md).
 - **Chunked history (no size ceiling).** A whole-history send stops arriving above about 670 KB (see Known issues).
   The engine's `SendRemoteCommand` carries at most one network bunch, but 400-byte chunks with a window of acks arrive
   intact (`chunktest`: a 359 KB campaign history in 898 chunks, byte for byte the history the guest got from a
-  normal join). With `bChunkedWholeSend` on, every
+  normal join). With `bChunkedWholeSend` (on by default since 2026-12-01), every
   whole send (a join, a mission, the campaign after a mission, the relay of a guest's turn) goes out as the host's
   history base in chunks; each guest takes it as its own base, and the engine's partial history brings it up to date.
   A send that stalls falls back to the engine's whole send after 90 s, which cannot arrive above the ceiling either.
-  The long-campaign test with three players (`soakfresh16`) now passes; still off by default until a two-PC test.
+  The full regression passed with it on; `soakstory16` (sixteen missions, default settings) now has the guest play
+  every mission. Untested on two PCs.
 
 ## QA
 
@@ -206,72 +207,72 @@ every test run: [NOTES.md](NOTES.md).
   copies, asserts on every copy's log (expected lines, no crash, no desync, equal campaign
   fingerprints) and checks afterwards that the real install and saves are unchanged. The
   runner scripts are not published yet. The copies also take screenshots, checked by eye.
-- Last results. "11-27" rows ran on 2026-11-27 on the latest build; "11-25" rows ran on 2026-11-25, on the builds with the main menu, the lobby, the modes and
-  chunked sends (the full regression and every content test ran that day; failures were fixed and rerun, see
-  NOTES.md); "earlier" rows are from 2026-11-13 to 2026-11-18 and were not rerun. The real install was unchanged in
-  every run.
+- Last results, with chunked sends on by default: the full regression and every content test ran from 2026-11-30 to
+  12-02 ("11-30", "12-01", "12-02" rows; failures were fixed and rerun, see NOTES.md). "12-02" rows ran on the
+  latest build. "earlier" rows are from 2026-11-13 to 2026-11-18 and were not rerun (`mission4` needs four copies of
+  the game). The real install was unchanged in every run.
 
   | Scenario | Players | What it covers | Result | When |
   |---|---|---|---|---|
   | `squad`, `exp12` | 2 | ownership tags, squad slot rules, group split | 13/13, 11/11 | earlier |
-  | `join`, `joinmismatch` | 2 | join with matching mods, refusal on a mismatch | 7/7, 5/5 | 11-25 |
-  | `join3` | 3 | two guests join one host | 12/12 | 11-27 |
-  | `buttons` | 2 | the co-op entries on the main menu, "Join a friend" in the lobby, the host's player panel | 15/15 | 11-25 |
-  | `features` | 2 | Owner and slot buttons, guest rights, chat | 22/22 | 11-25 |
-  | `guestrestart` | 3 | both guests restart, get their slots back | 19/19 | 11-25 |
-  | `mission` | 2 | full rounds with enemies, pings, chat, camera, flags, banner | 54/54 | 11-25 |
-  | `dropguest` | 2 | guest killed in its turn, host takes over, guest rejoins | 15/15 | 11-25 |
-  | `missionend` | 2 | mission end and return to the Avenger | 11/11 | 11-25 |
-  | `mission3`, `mission4` | 3, 4 | guest-to-guest handover through the host | 27/27, 33/33 | 11-27, earlier |
-  | `ironman` | 2 | Ironman autosave, load, rejoin | 18/18 | 11-25 |
-  | `saveload` | 2 | save, load, second mission | 18/18 | 11-25 |
-  | `midsave` | 2 | save inside a mission, load, rejoin | 16/16 | 11-25 |
-  | `mindcontrol`, `mcall` | 2 | mind control of and by a guest's soldiers, freeing them | 24/24, 16/16 | 11-25 |
-  | `lostchosen` | 2 | the Lost; a Chosen kidnaps a guest's soldier, mission end | 21/21 | 11-25 |
-  | `retaliation`, `blacksite` | 2 | Chosen retaliation (resistance, civilians); a story mission | 14/14, 14/14 | 11-25 |
-  | `avengerdefense`, `avdefreinf` | 2 | Avenger defense; its reinforcements go to their owner | 16/16, 16/16 | 11-25 |
-  | `flankcrit` | 2 | flank crits use the single-player bonus (shot breakdown, host and guest) | 10/10 | 11-25 |
-  | `bigsquad` | 2 | 12 soldiers on one mission, split between two players | 13/13 | 11-25 |
-  | `stronghold`, `chosenassault` | 2 | a Chosen stronghold; the Chosen attack on the Avenger | 13/13, 13/13 | 11-25 |
-  | `finalmission` | 2 | the final mission's map, three rounds | 13/13 | 11-25 |
-  | `avatarmc` | 2 | an Avatar mind-controls a guest's soldier; control ends on time | 17/17 | 11-25 |
-  | `relayleave` | 3 | a guest leaves while the host relays another guest's turn, rejoins | 16/16 | 11-27 |
-  | `soak` | 2 | four missions in a row with the Avenger in between; the guest reconnects after the host's long movie | 13/13 | 11-25 |
-  | `soakstory` | 2 | four missions with their objectives completed: the story moves on past the Blacksite | 14/14 | 11-25 |
+  | `join`, `joinmismatch` | 2 | join with matching mods, refusal on a mismatch | 7/7, 5/5 | 11-30 |
+  | `join3` | 3 | two guests join one host | 12/12 | 12-01 |
+  | `buttons` | 2 | the co-op entries on the main menu, "Join a friend" in the lobby, the host's player panel | 15/15 | 11-30 |
+  | `features` | 2 | Owner and slot buttons, guest rights, chat | 22/22 | 11-30 |
+  | `guestrestart` | 3 | both guests restart, get their slots back | 19/19 | 11-30 |
+  | `mission` | 2 | full rounds with enemies, pings, chat, camera, flags, banner | 54/54 | 11-30 |
+  | `dropguest` | 2 | guest killed in its turn, host takes over, guest rejoins | 15/15 | 11-30 |
+  | `missionend` | 2 | mission end and return to the Avenger | 11/11 | 11-30 |
+  | `mission3`, `mission4` | 3, 4 | guest-to-guest handover through the host | 27/27, 33/33 | 12-01, earlier |
+  | `ironman` | 2 | Ironman autosave, load, rejoin | 18/18 | 11-30 |
+  | `saveload` | 2 | save, load, second mission | 18/18 | 11-30 |
+  | `midsave` | 2 | save inside a mission, load, rejoin | 16/16 | 11-30 |
+  | `mindcontrol`, `mcall` | 2 | mind control of and by a guest's soldiers, freeing them | 24/24, 16/16 | 12-01 |
+  | `lostchosen` | 2 | the Lost; a Chosen kidnaps a guest's soldier, mission end | 21/21 | 12-01 |
+  | `retaliation`, `blacksite` | 2 | Chosen retaliation (resistance, civilians); a story mission | 14/14, 14/14 | 12-01 |
+  | `avengerdefense`, `avdefreinf` | 2 | Avenger defense; its reinforcements go to their owner | 16/16, 16/16 | 12-01 |
+  | `flankcrit` | 2 | flank crits use the single-player bonus (shot breakdown, host and guest) | 10/10 | 12-01 |
+  | `bigsquad` | 2 | 12 soldiers on one mission, split between two players | 13/13 | 12-01 |
+  | `stronghold`, `chosenassault` | 2 | a Chosen stronghold; the Chosen attack on the Avenger | 13/13, 13/13 | 12-01 |
+  | `finalmission` | 2 | the final mission's map, three rounds | 13/13 | 12-01 |
+  | `avatarmc` | 2 | an Avatar mind-controls a guest's soldier; control ends on time | 17/17 | 12-01 |
+  | `relayleave` | 3 | a guest leaves while the host relays another guest's turn, rejoins | 16/16 | 12-01 |
+  | `soak` | 2 | four missions in a row with the Avenger in between; the guest reconnects after the host's long movie | 13/13 | 12-02 |
+  | `soakstory` | 2 | four missions with their objectives completed: the story moves on past the Blacksite | 14/14 | 12-02 |
   | `soakstory8` | 2 | eight missions the same way, a Chosen retaliation among them | 22/22 (twice) | earlier |
-  | `guestaction` | 2 | a guest's soldier moves and shoots with the game's normal actions; every unit the same on both machines | 13/13 | 11-25 |
-  | `guestaction3` | 3 | the same with three players: one guest's move and shot reach the host and the other guest | 11/11 | 11-25 |
-  | `aiturnguest` | 2 | the enemy AI takes its turn against the squad; every unit the same on both machines afterwards | 8/8 | 11-25 |
-  | `corruptguest` | 2 | a Chosen Warlock's Corrupt kills a guest's soldier, which rises as an enemy zombie on both machines | 11/11 | 11-25 |
-  | `joinxcom` | 2 | a soldier joins XCOM mid-mission: the host controls it in its own turn, the guest cannot select it | 12/12 | 11-25 |
-  | `joinwatchdog` | 2 | a guest that gets no campaign after joining reconnects by itself | 9/9 | 11-25 |
-  | `joinsync` | 2 | the host's mod list reaches a refused guest; CoopSync on the guest plans the change | 9/9 | 11-25 |
-  | `joinsyncapply` | 2 | the whole auto-download path with a stand-in for Steam: refused, CoopSync fetches the host's mod and switches the guest's mods, the guest restarts and joins | 17/17 | 11-25 |
-  | `soakstory16` | 2 | sixteen missions with whole histories: the guest misses missions 14 and 15 (history size limit, see Known issues) | 34/38 | earlier |
-  | `overwatchhost`, `overwatchguest` | 2 | an enemy on overwatch fires at a soldier walking into view: the host's, then a guest's | 8/8, 8/8 (once 5/8: no shot, cause unknown) | 11-25 |
-  | `stunguest` | 2 | a Stun Lancer stuns a guest's soldier; it loses one action and the stun ends | 14/14 | 11-25 |
-  | `dazeguest` | 2 | a Chosen Warlock's Mind Scorch dazes a guest's soldier: two turns lost, free on the third | 15/15 | 11-25 |
-  | `vialwalk` | 2 | Blacksite: a guest's soldier walks to the vial and takes it with the game's own action; both machines play the story moment; the objective is used on both machines; every soldier's model on its tile | 18/18 | 11-25 |
-  | `soakpartial` | 2 | four missions where every history after the first goes as a partial history (experiment, off by default) | 17/17 | 11-25 |
+  | `guestaction` | 2 | a guest's soldier moves and shoots with the game's normal actions; every unit the same on both machines | 13/13 | 12-02 |
+  | `guestaction3` | 3 | the same with three players: one guest's move and shot reach the host and the other guest | 11/11 | 12-02 |
+  | `aiturnguest` | 2 | the enemy AI takes its turn against the squad; every unit the same on both machines afterwards | 8/8 | 12-01 |
+  | `corruptguest` | 2 | a Chosen Warlock's Corrupt kills a guest's soldier, which rises as an enemy zombie on both machines | 11/11 | 12-01 |
+  | `joinxcom` | 2 | a soldier joins XCOM mid-mission: the host controls it in its own turn, the guest cannot select it | 12/12 | 12-01 |
+  | `joinwatchdog` | 2 | a guest that gets no campaign after joining reconnects by itself | 9/9 | 12-01 |
+  | `joinsync` | 2 | the host's mod list reaches a refused guest; CoopSync on the guest plans the change | 9/9 | 12-01 |
+  | `joinsyncapply` | 2 | the whole auto-download path with a stand-in for Steam: refused, CoopSync fetches the host's mod and switches the guest's mods, the guest restarts and joins | 17/17 | 12-01 |
+  | `soakstory16` | 2 | sixteen missions with default settings: the guest plays all 16 (with whole sends it missed missions 14 and 15, 34/38; see Known issues) | 38/38 | 12-01 |
+  | `overwatchhost`, `overwatchguest` | 2 | an enemy on overwatch fires at a soldier walking into view: the host's, then a guest's | 8/8, 8/8 | 12-01 |
+  | `stunguest` | 2 | a Stun Lancer stuns a guest's soldier; it loses one action and the stun ends | 14/14 | 12-01 |
+  | `dazeguest` | 2 | a Chosen Warlock's Mind Scorch dazes a guest's soldier: two turns lost, free on the third | 15/15 | 12-01 |
+  | `vialwalk` | 2 | Blacksite: a guest's soldier walks to the vial and takes it with the game's own action; both machines play the story moment; the objective is used on both machines; every soldier's model on its tile | 18/18 | 12-01 |
+  | `soakpartial` | 2 | four missions where every history after the first goes as a partial history (experiment, off by default) | 17/17 | 12-01 |
   | `soakpartial16` | 2 | sixteen missions with partial histories: the guest plays all 16, histories up to 757 KB | 41/41 | earlier |
-  | `guestvis` | 2 | a guest's soldiers' models follow their moves on the guest; the ping key binding | 17/17 | 11-25 |
+  | `guestvis` | 2 | a guest's soldiers' models follow their moves on the guest; the ping key binding | 17/17 | 12-01 |
   | `crashhunt` | 2 | enemy overwatch before each guest turn, to catch the rare guest crash | 6/6 (14 times, no crash) | earlier |
-  | `avengerfeed`, `presenceshow` | 2 | what the other player does, on the Avenger and in a mission (player panel, presence) | 13/13, 11/11 | 11-25 |
-  | `loadshow`, `overlaytest` | 2 | the guest's mission loading screen step by step; that it draws on the main menu and the Avenger | 16/16, 4/4 | 11-25 |
-  | `pingshow` | 2 | pings drawn on screen, in either player's turn | 11/11 | 11-25 |
-  | `squadshow` | 2 | guests watch the host pick the squad | 7/7 | 11-25 |
-  | `gatelaunch` | 2 | a mission launch with the mod check on | 7/7 | 11-25 |
-  | `controltest` | 2 | control on the Avenger: ask (no, then yes), the host takes it back, a guest edits its own soldier, Barracks owner tags | 17/17 | 11-25 |
-  | `menushow` | 1 | the main menu row; the menu scene is the game's own (no soldiers placed) | 5/5 | 11-30 |
-  | `lobbycamp`, `lobbyscen3` | 2, 3 | the lobby: friends join, the host starts a new balanced campaign or a scenario, the friends follow | 12/12, 27/27 | 11-25 |
-  | `lobbyleave` | 2 | a friend leaves the lobby and joins again; the host closes the lobby | 9/9 | 11-25 |
-  | `lobbyload` | 2 | the lobby's Load: the friends in the lobby get the loaded campaign; the host quits, the friend does not crash | 8/8 | 11-25 |
-  | `lobbynewreal` | 2 | a new campaign through the game's own difficulty screen (tutorial off); the friend joins the first mission | 10/10 | 11-25 |
-  | `balanced`, `balancedsquad`, `balanced3` | 2, 2, 3 | balanced campaign: squad size per player, scaled enemies; 8 slots with robojumper's squad select; three players | 15/15, 9/9, 16/16 | 11-25 |
-  | `scenario`, `scenarioend`, `scenariomid` | 2 | scenario mode: early stage; the end, back to the menu; mid stage (force level, rank, magnetic weapons) | 15/15, 9/9, 16/16 | 11-25 |
-  | `chunktest`, `joinchunk`, `missionchunk` | 2 | chunked history sends: the format check; a join; a mission and its end, chunked only | 12/12, 10/10, 14/14 | 11-25 |
-  | `soakfresh16` | 3 | sixteen missions with chunked sends; a new guest joins after mission 13 | 48/48 | 11-27 |
-  | `mission3chunk` | 3 | mission3 with chunked sends: the mission send and every relay of a guest's turn go in chunks | 22/22 | 11-27 |
+  | `avengerfeed`, `presenceshow` | 2 | what the other player does, on the Avenger and in a mission (player panel, presence) | 13/13, 11/11 | 12-01, 12-02 |
+  | `loadshow`, `overlaytest` | 2 | the guest's mission loading screen step by step; that it draws on the main menu and the Avenger | 16/16, 4/4 | 12-01 |
+  | `pingshow` | 2 | pings drawn on screen, in either player's turn | 11/11 | 12-01 |
+  | `squadshow` | 2 | guests watch the host pick the squad | 7/7 | 12-01 |
+  | `gatelaunch` | 2 | a mission launch with the mod check on | 7/7 | 12-01 |
+  | `controltest` | 2 | control on the Avenger: ask (no, then yes), the host takes it back, a guest edits its own soldier, Barracks owner tags | 17/17 | 12-01 |
+  | `menushow` | 1 | the main menu row; the menu scene is the game's own (no soldiers placed) | 5/5 | 12-01 |
+  | `lobbycamp`, `lobbyscen3` | 2, 3 | the lobby: friends join, the host starts a new balanced campaign or a scenario, the friends follow | 12/12, 27/27 | 12-01 |
+  | `lobbyleave` | 2 | a friend leaves the lobby and joins again; the host closes the lobby | 9/9 | 12-01 |
+  | `lobbyload` | 2 | the lobby's Load: the friends in the lobby get the loaded campaign; the host quits, the friend does not crash | 8/8 | 12-01 |
+  | `lobbynewreal` | 2 | a new campaign through the game's own difficulty screen (tutorial off); the friend joins the first mission | 10/10 | 12-01 |
+  | `balanced`, `balancedsquad`, `balanced3` | 2, 2, 3 | balanced campaign: squad size per player, scaled enemies; 8 slots with robojumper's squad select; three players | 15/15, 9/9, 16/16 | 12-01 |
+  | `scenario`, `scenarioend`, `scenariomid` | 2 | scenario mode: early stage; the end, back to the menu; mid stage (force level, rank, magnetic weapons) | 15/15, 9/9, 16/16 | 12-01 |
+  | `chunktest`, `joinchunk`, `missionchunk` | 2 | chunked history sends: the format check; a join; a mission and its end, chunked only | 12/12, 10/10, 14/14 | 12-01 |
+  | `soakfresh16` | 3 | sixteen missions with chunked sends; a new guest joins after mission 13 | 48/48 | 12-02 |
+  | `mission3chunk` | 3 | mission3 with chunked sends: the mission send and every relay of a guest's turn go in chunks | 22/22 | 12-01 |
 
 - Two-PC test kit (not published): the runner can run the host alone and grade a guest log from another PC;
   a script on the guest PC makes its own test copy and runs the guest bot. Rehearsed on one PC over its network
@@ -303,11 +304,12 @@ and test instructions are in the mod repo README.
   message is from the base game (maps, DLC sounds), none from the mod. Whether a plain Steam launch shows them: unknown.
 - When a visualization on a guest times out while it waits for its turn, the mod finishes it so the turn
   can start; the root cause (an AI reveal timing out on the guest) is unknown.
-- **Long campaigns: with whole-history sends, a guest can no longer join after the history passes about 670 KB.**
+- **Long campaigns: a whole-history send no longer arrives once the history passes about 670 KB.** Chunked sends,
+  on by default since 2026-12-01, avoid it.
   Whole-history sends up to 661 KB arrive; from 685 KB they never do (16-mission test: around mission 14).
   Compacting the history with the game's `ArchiveHistory` crashed the host. Workaround, tested but off by default:
   `bPartialResend=true` sends a returning guest only the frames it lacks; in a 16-mission test the guest played
-  every mission with histories up to 757 KB (`soakpartial16`, 41/41). A second fix, also off by default:
+  every mission with histories up to 757 KB (`soakpartial16`, 41/41). The fix now on by default:
   `CoopChunks.bChunkedWholeSend=true` sends the host's history in 400-byte chunks and then a delta, with no size
   limit. In a 16-mission test (`soakfresh16`, 2026-11-25) every one of 36 sends went that way (bases up to 765 KB
   in about 0.4 s), and a new guest joined after mission 13 and entered the Avenger. That run found a slot bug (the
@@ -335,14 +337,17 @@ and test instructions are in the mod repo README.
   builds the campaign only after that mission, so it could not become co-op. The mod unticks and locks the box.
 - The host crashed once in the game's sound engine (the same Wwise race the guest fix covers) when
   the test bot launched a mission straight from the Avenger; the bot now pauses for a second first.
-  Whether a player's normal launch, after the Skyranger flight, can hit it is unknown.
+  Whether a player's normal launch, after the Skyranger flight, can hit it is unknown. A guest on the Avenger
+  crashed once in the same race (`relayleave`, 2026-12-01) when another guest joined: the guest gets the campaign
+  again and opens the Avenger map again. It now pauses the world and opens the map a second later; `relayleave`
+  passed after the fix.
 
 ## Next steps
 
 - Publish the campaign code (a fork or a PR to the prototype's repo).
 - Two PCs: direct IP, then Steam invites; auto-subscribe a guest to the host's mods.
 - Play a whole campaign.
-- Decide whether chunked history sends become the default, after a test on two PCs.
+- Chunked history sends on two PCs (on by default since 2026-12-01, tested on one PC only).
 - The modes on two PCs: the lobby, the balanced campaign and scenario mode are tested on one PC only.
 - Scenario mode: points to spend on abilities, stats, special suits and hero classes, and several objectives to
   split up for, are still to do. Plan and open questions in

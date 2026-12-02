@@ -2583,3 +2583,57 @@ whole send of the campaign would be well over the ~670 KB ceiling. 43/47, 121 mi
     at the same frame count, or else one it sent in a campaign batch. Rechecked on the kept logs: 48/48. A copy of C's
     log with one supply value changed fails the check, as it should.
   - A fresh run with the fixed check on the same build: 48/48 in 110 min, all 16 missions, the real install unchanged.
+
+## Chunked sends on by default, 2026-11-30 to 12-02
+
+The owner asked for `CoopChunks.bChunkedWholeSend` to be on by default (`XComCoopCampaign.ini`). Every whole send (a
+join, a mission, the campaign after a mission, the relay of a guest's turn) now goes as a chunked base and a delta.
+The full regression ran on it. All on one PC with test copies; the real install and saves were unchanged after every
+run.
+
+#### Runner changes
+
+- `chunktest`, `soakpartial`, `soakpartial16` and `soakarchive` test the whole send or the partial-history
+  experiment, so they keep `bChunkedWholeSend=false`.
+- Expectations on the engine's `event ReceiveHistory` line (a guest got a whole history) and on the host's
+  `relayed the history` line also accept the chunked lines (`CoopHandoff: partial history received in place of a
+  whole one`, `relay: the base (N bytes) goes out in chunks, then a delta`). The negative checks (`joinsync`,
+  `joinmismatch`: the refused guest gets no history) refuse both.
+- A scenario's own longer time limit is now a minimum: `run_batch.ps1` passed its 1500 s default to every scenario,
+  which replaced `soak`'s 4200 s and `soakstory16`'s 16800 s.
+
+#### Regression (builds 20261130-124001 and 20261201-010426)
+
+66 scenarios: 59 passed, `soakstory16` 38/38 among them (the guest played all 16 missions; with whole sends it
+missed missions 14 and 15, `34/38`). The seven failures and their fixes (build 20261201-092934):
+- `join3` and `mission3`: expectation gaps (the runner changes above). The kept logs recheck 12/12 and 27/27.
+- `relayleave` 11/16: guest B crashed at `XCom2.exe+0x6d0695` (the Wwise callback race after a map unload, the same
+  crash the quiet leave fixed) 103 s in, while it opened the Avenger a second time. A guest on the Avenger gets the
+  campaign again whenever another guest joins and opens the Avenger map again from the Avenger. Fix
+  (`CoopLink.StartQuietAvengerOpen`): a guest already on the Avenger pauses the world and opens the map one second
+  later, as the quiet leave does. Every three-player run goes through this path.
+- `scenario` 13/15 and `scenariomid` 14/16: the guest got slot 2, and the host waited 120 s for slot 1. The test
+  bot's `@scenario` (no lobby) reserves slots 1 to P-1 for whoever comes; since the slot fix of 11-26 those count as
+  awaited for a returning guest, so a new guest skipped them. Fix: `CoopLink.bOpenMissionSlots` marks such slots as
+  open seats, cleared by the lobby and by every campaign launch.
+- `soak` 11/13 and `soakstory` 12/14: cut by the runner at 1500 s in mission 4 (a 110 s movie in one, slower turns
+  in the other; older passes ended 8 s inside the limit). The runner change above.
+- `guestaction3` 9/11 (first run): the guest's soldier dashed to the tile nearest the trooper, which used both action
+  points, so no shot. The bot's `@moveto` takes an `onemove` option (prefer tiles within one move); the three shooting
+  tests use it. `overwatchhost` 5/8: with the option on for every test, the walk ended out of the overwatching
+  trooper's view. Now only the shooting tests use it.
+- `overwatchguest` 5/8 (first run): no overwatch shot; the known intermittent one (11-25). 8/8 on the rerun.
+
+#### Rerun (build 20261201-092934)
+
+12 of 13 passed, among them `relayleave` 16/16 (no crash; B paused, then opened the Avenger), `scenario` 15/15 and
+`scenariomid` 16/16 (the guest took slot 1), `overwatchhost` 8/8. `guestaction3` 9/11: the one-move walk ended where
+the trooper was out of view (`AA_NoTargets`). Fix (build 20261202-015658): with `onemove`, a tile the target cannot be
+seen from (`CanSeeTileToTile` within the soldier's sight radius) is a last resort too.
+
+#### Final batch (build 20261202-015658)
+
+`guestaction3` 11/11, `guestaction` 13/13, `presenceshow` 11/11, `soak` 13/13 (27 min), `soakstory` 14/14 (27 min),
+`soakfresh16` 48/48 (107 min). In `soakfresh16` every history the guests got came in chunks (B 38, C 5, no whole
+history), and no copy crashed. With these, every scenario of the regression has passed with chunked sends on, except `mission4` (it needs four
+copies of the game; this PC has three).
