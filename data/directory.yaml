@@ -14457,6 +14457,37 @@
   sources:
   - https://github.com/spardanviro/RaftLocalCoop
   checked: '2026-11-14'
+- game: Raft (prototype)
+  year: 2016
+  engine: Unity
+  project: Raft Prototype Co-op (Mac)
+  url: https://github.com/Manas-Taneja/raft-prototype-coop
+  other_urls:
+  - https://raft.itch.io/raft
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: yes
+    story: no
+    enemies: yes
+    world_state: yes
+    items: partial
+  players: '2'
+  networking: direct-ip
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: Online co-op for the free itch.io Raft prototype V1.04, Mac Universal only (Unity 5.5, Mono), not the 2022
+    Steam game. No mod loader; an installer hash-checks Assembly-CSharp.dll and injects hooks with Mono.Cecil into a
+    copy of the app. Two Macs host and join over TCP (LAN or VPN). Syncs avatars, raft building and block health,
+    floating items, chests, crops, cooking and one host-owned shark; inventory and saves are per player. Tested with
+    an in-game bot on two copies on one Mac, not yet on two Macs. MIT. Write-up in games/raft.
+  sources:
+  - https://raft.itch.io/raft
+  - https://github.com/Manas-Taneja/raft-prototype-coop
+  - https://github.com/cranebeaker/coop-anything/blob/main/games/raft/README.md
+  checked: '2026-12-04'
+  made_with_coop_anything: true
 - game: Rain World
   year: 2017
   engine: Unity
