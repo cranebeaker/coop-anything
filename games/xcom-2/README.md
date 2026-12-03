@@ -6,7 +6,7 @@
 | Versions tested | Steam, XCOM 2 buildid 8270065 (changelist 699444), War of the Chosen + all DLC, Windows x64 |
 | Projects | Team Dragonpunk "Tactical Co-Op" (2016-17, abandoned); WOTC Co-op Campaign: strategy prototype https://github.com/EvilMask587/xcom2-wotc-coop-campaign, extended to missions, up to 4 players and three co-op modes in a fork: https://github.com/Santonus-not-bot/xcom2-wotc-coop-campaign |
 | QA level | automated (two to four game copies on one PC, direct IP; three scenarios also on two PCs; see QA) |
-| Last updated | 2026-11-27 |
+| Last updated | 2026-12-03 |
 
 ## Where things stand
 
@@ -208,8 +208,9 @@ every test run: [NOTES.md](NOTES.md).
   fingerprints) and checks afterwards that the real install and saves are unchanged. The
   runner scripts are not published yet. The copies also take screenshots, checked by eye.
 - Last results, with chunked sends on by default: the full regression and every content test ran from 2026-11-30 to
-  12-02 ("11-30", "12-01", "12-02" rows; failures were fixed and rerun, see NOTES.md). "12-02" rows ran on the
-  latest build. "earlier" rows are from 2026-11-13 to 2026-11-18 and were not rerun (`mission4` needs four copies of
+  12-02 ("11-30", "12-01", "12-02" rows; failures were fixed and rerun, see NOTES.md). "12-03" rows: lobby loads,
+  story missions and the turn handoff tests rerun after the fix for a battle that ends on a guest's turn; they ran
+  on the latest build. "earlier" rows are from 2026-11-13 to 2026-11-18 and were not rerun (`mission4` needs four copies of
   the game). The real install was unchanged in every run.
 
   | Scenario | Players | What it covers | Result | When |
@@ -220,13 +221,13 @@ every test run: [NOTES.md](NOTES.md).
   | `buttons` | 2 | the co-op entries on the main menu, "Join a friend" in the lobby, the host's player panel | 15/15 | 11-30 |
   | `features` | 2 | Owner and slot buttons, guest rights, chat | 22/22 | 11-30 |
   | `guestrestart` | 3 | both guests restart, get their slots back | 19/19 | 11-30 |
-  | `mission` | 2 | full rounds with enemies, pings, chat, camera, flags, banner | 54/54 | 11-30 |
+  | `mission` | 2 | full rounds with enemies, pings, chat, camera, flags, banner | 54/54 | 12-03 |
   | `dropguest` | 2 | guest killed in its turn, host takes over, guest rejoins | 15/15 | 11-30 |
-  | `missionend` | 2 | mission end and return to the Avenger | 11/11 | 11-30 |
-  | `mission3`, `mission4` | 3, 4 | guest-to-guest handover through the host | 27/27, 33/33 | 12-01, earlier |
+  | `missionend` | 2 | mission end and return to the Avenger | 11/11 | 12-03 |
+  | `mission3`, `mission4` | 3, 4 | guest-to-guest handover through the host | 27/27, 33/33 | 12-03, earlier |
   | `ironman` | 2 | Ironman autosave, load, rejoin | 18/18 | 11-30 |
   | `saveload` | 2 | save, load, second mission | 18/18 | 11-30 |
-  | `midsave` | 2 | save inside a mission, load, rejoin | 16/16 | 11-30 |
+  | `midsave` | 2 | save inside a mission, load, rejoin | 16/16 | 12-03 |
   | `mindcontrol`, `mcall` | 2 | mind control of and by a guest's soldiers, freeing them | 24/24, 16/16 | 12-01 |
   | `lostchosen` | 2 | the Lost; a Chosen kidnaps a guest's soldier, mission end | 21/21 | 12-01 |
   | `retaliation`, `blacksite` | 2 | Chosen retaliation (resistance, civilians); a story mission | 14/14, 14/14 | 12-01 |
@@ -241,7 +242,7 @@ every test run: [NOTES.md](NOTES.md).
   | `soakstory` | 2 | four missions with their objectives completed: the story moves on past the Blacksite | 14/14 | 12-02 |
   | `soakstory8` | 2 | eight missions the same way, a Chosen retaliation among them | 22/22 (twice) | earlier |
   | `guestaction` | 2 | a guest's soldier moves and shoots with the game's normal actions; every unit the same on both machines | 13/13 | 12-02 |
-  | `guestaction3` | 3 | the same with three players: one guest's move and shot reach the host and the other guest | 11/11 | 12-02 |
+  | `guestaction3` | 3 | the same with three players: one guest's move and shot reach the host and the other guest | 11/11 | 12-03 |
   | `aiturnguest` | 2 | the enemy AI takes its turn against the squad; every unit the same on both machines afterwards | 8/8 | 12-01 |
   | `corruptguest` | 2 | a Chosen Warlock's Corrupt kills a guest's soldier, which rises as an enemy zombie on both machines | 11/11 | 12-01 |
   | `joinxcom` | 2 | a soldier joins XCOM mid-mission: the host controls it in its own turn, the guest cannot select it | 12/12 | 12-01 |
@@ -266,7 +267,8 @@ every test run: [NOTES.md](NOTES.md).
   | `menushow` | 1 | the main menu row; the menu scene is the game's own (no soldiers placed) | 5/5 | 12-01 |
   | `lobbycamp`, `lobbyscen3` | 2, 3 | the lobby: friends join, the host starts a new balanced campaign or a scenario, the friends follow | 12/12, 27/27 | 12-01 |
   | `lobbyleave` | 2 | a friend leaves the lobby and joins again; the host closes the lobby | 9/9 | 12-01 |
-  | `lobbyload` | 2 | the lobby's Load: the friends in the lobby get the loaded campaign; the host quits, the friend does not crash | 8/8 | 12-01 |
+  | `lobbyload`, `lobbymidload` | 2 | the lobby's Load: an Avenger save, then a mid-mission save; the friends in the lobby get it in chunks (the mission save: they rejoin the mission and both play turns) | 10/10, 19/19 | 12-03 |
+  | `storyforge`, `storypsigate`, `storybroadcast` | 2 | story missions started on a fresh campaign: the Forge (a guest's soldier takes the stasis suit), the Psi Gate, the Broadcast (a guest's soldier hacks the transmitter, which ends the battle on the guest's turn); the story step completes, the next starts and the item is on the Avenger, on both machines | 17/17, 14/14, 17/17 | 12-03 |
   | `lobbynewreal` | 2 | a new campaign through the game's own difficulty screen (tutorial off); the friend joins the first mission | 10/10 | 12-01 |
   | `balanced`, `balancedsquad`, `balanced3` | 2, 2, 3 | balanced campaign: squad size per player, scaled enemies; 8 slots with robojumper's squad select; three players | 15/15, 9/9, 16/16 | 12-01 |
   | `scenario`, `scenarioend`, `scenariomid` | 2 | scenario mode: early stage; the end, back to the menu; mid stage (force level, rank, magnetic weapons) | 15/15, 9/9, 16/16 | 12-01 |
@@ -284,8 +286,8 @@ every test run: [NOTES.md](NOTES.md).
 
 ## How to play
 
-Not playable yet: the campaign code has to be published first. Developers: the prototype's build
-and test instructions are in the mod repo README.
+No release yet (not on the Steam Workshop). Developers: build and install instructions are in the fork's
+README (linked above).
 
 ## Known issues
 
@@ -315,8 +317,11 @@ and test instructions are in the mod repo README.
   in about 0.4 s), and a new guest joined after mission 13 and entered the Avenger. That run found a slot bug (the
   new guest took the slot of a guest coming back), fixed; see QA for the rerun. Untested with either fix: more than
   sixteen missions, two PCs.
-- Story moments: one tested (a guest takes the Blacksite vial; both machines play the cinematic and agree).
-  Other story objectives and a whole campaign are untested.
+- Story moments: tested the Blacksite vial, the Forge stasis suit, the Psi Gate and the Broadcast (2026-12-03),
+  each started on a fresh campaign with the bot's story step command; a whole campaign is untested.
+- A battle that ended on a guest's turn (the guest's soldier hacks the Broadcast transmitter; by the same path, a
+  guest killing the last enemy) ended only on the guest, and the host watched forever (found by `storybroadcast`,
+  2026-12-03). Fixed: the guest hands its turn to the host marked "battle over" and the host ends the mission.
 - A rare guest crash as its turn begins (`XCom2.exe+0xb158a7`, 2 of many runs; not reproduced in 14 runs of the
   scenario built from its setup, nor in a 16-mission soak). From the crash dump and the disassembly: the game's
   visibility update read a unit's cached visibility interface and found it empty. The mod now logs any object whose
@@ -331,8 +336,9 @@ and test instructions are in the mod repo README.
   repair but are untested.
 - The host sends nothing while it plays a long movie (98 s after the first mission). Guests time out
   after 60 s and come back by themselves through the main menu (checked in `soak`).
-- The lobby's "Load" handles a save made on the Avenger (the friends in the lobby get the campaign); a save made
-  inside a mission is not handled.
+- The lobby's "Load" handles saves made on the Avenger and inside a mission (2026-12-03): the host closes the
+  friends' connection and reopens it, so the history goes to them in chunks. Without chunked sends the first
+  send is still the engine's whole send.
 - A new co-op campaign starts without the tutorial: with the tutorial the game loads the tutorial's own save and
   builds the campaign only after that mission, so it could not become co-op. The mod unticks and locks the box.
 - The host crashed once in the game's sound engine (the same Wwise race the guest fix covers) when
@@ -344,7 +350,6 @@ and test instructions are in the mod repo README.
 
 ## Next steps
 
-- Publish the campaign code (a fork or a PR to the prototype's repo).
 - Two PCs: direct IP, then Steam invites; auto-subscribe a guest to the host's mods.
 - Play a whole campaign.
 - Chunked history sends on two PCs (on by default since 2026-12-01, tested on one PC only).
@@ -352,4 +357,3 @@ and test instructions are in the mod repo README.
 - Scenario mode: points to spend on abilities, stats, special suits and hero classes, and several objectives to
   split up for, are still to do. Plan and open questions in
   [DESIGN-campaign-coop.md](DESIGN-campaign-coop.md#game-modes-decided-2026-11-13-scenario-mode-replaced-horde-defense-2026-11-16).
-- Loading a mid-mission save from the lobby.

@@ -2637,3 +2637,55 @@ seen from (`CanSeeTileToTile` within the soldier's sight radius) is a last resor
 `soakfresh16` 48/48 (107 min). In `soakfresh16` every history the guests got came in chunks (B 38, C 5, no whole
 history), and no copy crashed. With these, every scenario of the regression has passed with chunked sends on, except `mission4` (it needs four
 copies of the game; this PC has three).
+
+## Lobby loads and story missions, 2026-12-03
+
+All on one PC with test copies; the real install and saves were unchanged after every run.
+
+#### Loading a save from the lobby
+
+The lobby's server opens on the main menu, before there is a campaign, so no history base was primed and the first
+send to the friends was the engine's whole send (it stops arriving above about 670 KB). A mid-mission save loaded
+from the lobby was not handled at all (derived from the code; not run before the fix). Fix
+(`CoopLink.HostReopenAfterLobbyLoad`, with chunked sends on): after a lobby load the host sends the friends'
+loading screen, closes their connection and reopens it the way it does after a mission build (a mission save) or a
+mission's end (an Avenger save); the reopen primes the base, and the friends rejoin in chunks. `HostMissionReady`
+waits for that reopen instead of sending the mission over the lobby's connection.
+
+Build 20261203-020404: `lobbymidload` 19/19 (new: a mid-mission save loaded from the lobby; the friend rejoins the
+mission and both play turns), `lobbyload` 10/10, `midsave` 16/16. Both lobby tests logged the reopen and a chunked
+base.
+
+#### Story missions
+
+New bot steps (`CoopContentTests`): `@startobj` starts a story objective on a fresh campaign, `@objstate` and
+`@hqitem` read an objective's state and an item's count on the Avenger, `@bringnear` moves a player's soldiers next to
+the mission's objective object (the cheat manager's teleport), `@killaliens` kills every enemy, and `@waitturnhere`
+waits for this machine's turn or the end of the battle. Each test starts the story step, launches its mission, has
+the guest's soldier use the objective where the map has one, wins, and checks on both machines that the step is
+complete, the next one started and the item is on the Avenger.
+
+- First run (build 20261203-020404): all three failed on the bot. Rookies on endgame maps: a Sectopod's overwatch
+  killed the guest's soldier on a 100-tile walk (Forge), a Chryssalid another (Psi Gate). The Psi Gate's step stayed
+  in progress: `T4_M1`, `T2_M3` and `T5_M2` complete on `PostMissionDone`, which fires only after the rewards recap
+  screen, and the bot did not close it. Fixes: `@bringnear`, and `@afteraction` closes `UIRewardsRecap`.
+- Second run (build 20261203-053406): all three failed again. Psi Gate: the host's side passed (step complete,
+  `PsiGateArtifact` 1); the guest's script fell behind once its soldiers died (fix: `@waitturnhere`). Forge: the
+  teleport in sight of the aliens set off a reveal mid-turn, the visualizer timed out and the host's turn never ended
+  (fix: `@killaliens` first; a test artifact). Broadcast: a real co-op bug, below.
+- **Bug: a battle that ends on a guest's turn.** The guest's soldier hacked the Broadcast transmitter, which wins the
+  mission. `EndTacticalGame` ran on the guest only: the guest showed the mission summary, and the host, watching the
+  guest's turn as a replay, never learned the battle was over. The same path follows any win on a guest's turn (the
+  guest killing the last enemy). Fix (`CoopTacticalRuleset`): in `EndTacticalGame` a guest that did not get there by
+  replay hands its turn to the host as usual, with a new flag (4, battle over) on `SwitchTurn`; the host's
+  `TurnPhase_UnitActions` sees the flag, points `TacticalGameEndIndex` at the newest `eGameRule_TacticalGameEnd`
+  context and goes to `EndTacticalGame`, and both machines return to the Avenger the usual way. `@winmission` now
+  skips a battle that has already ended.
+- Third run (build 20261203-084157): `storybroadcast` 17/17 (the guest logged the handoff of the end, the host
+  "the host ends the mission (end frame 436)"), `storyforge` 17/17 (14 aliens killed, the guest's soldier took the
+  stasis tube), `storypsigate` 14/14. On both machines: `T5_M2`, `T2_M3`, `T4_M1` complete, the next step in
+  progress, `TheTruth`, `StasisSuitComponent`, `PsiGateArtifact` count 1. The fix touches the turn handoff, so the
+  same batch reran `mission` 54/54, `missionend` 11/11, `guestaction3` 11/11 and `mission3` 27/27.
+
+Not covered: these story missions played in a real campaign (the steps were started by the bot on a fresh one),
+the Psi Gate with a guest's soldier at the objective (the map has nothing a soldier uses), two PCs.
