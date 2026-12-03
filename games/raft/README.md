@@ -127,8 +127,8 @@ All of these are covered by the automated test:
     client spear damages the host shark; block damage and repair sync; disconnect, host edits
     alone, reconnect ends with matching signatures (blocks plus health); client death does not
     break the host; joiner save round-trips.
-- Last result: every check PASS on 3 consecutive full runs on 2026-12-04, the last one from a
-  clean, player-style install (installer builds the mod, hash-checks the game, patches a copy).
+- Last result: every check PASS on 3 consecutive full runs on 2026-12-04, the last ones from the
+  v0.1.0 release zip installed with its double-click installer.
 - Machines / network used: one Apple Silicon Mac, macOS 27, Rosetta 2, loopback TCP.
 - Not tested: two Macs over LAN or Tailscale, packet loss or latency, joining a loaded save with
   existing chests or crops (the snapshot code ran only with zero stations), the both-pick item
@@ -136,21 +136,29 @@ All of these are covered by the automated test:
 
 ## How to play
 
-Both players need macOS, the itch.io **V1.04 Mac Universal** zip, and the .NET SDK
-(`brew install dotnet`) for the installer's injector step.
+Both players need macOS and the free itch.io **V1.04 Mac Universal** zip.
 
 1. Download and unzip `V1.04_Raft_MacUniversal.zip` from https://raft.itch.io/raft.
-2. Get the co-op release from https://github.com/Manas-Taneja/raft-prototype-coop and run:
-   ```bash
-   ./install.sh "<game dir>/V1.04_Raft_MacUniversal.app"
-   ```
-   It checks the game build by SHA-256, makes a patched copy in `<game dir>/Raft-Coop`, and
-   leaves the original alone.
-3. Host: `./play.sh host` (optional port, default 7777).
-   Join: `./play.sh join <host IP> [port]`, using the host's LAN or Tailscale IP.
-4. Uninstall: `./install.sh --uninstall "<game dir>/Raft-Coop"`.
+2. Download `Raft-Coop-v0.1.0-mac.zip` (400 KB) from
+   https://github.com/Manas-Taneja/raft-prototype-coop/releases, unzip it, right-click
+   **Install Raft Co-op** and choose **Open**. It finds the game, checks its `Assembly-CSharp.dll`
+   by SHA-256, applies a 45 KB bsdiff patch with macOS's built-in `bspatch`, checks the result,
+   and makes a patched copy called *Raft Co-op* next to the original. No .NET needed.
+3. Double-click **Play Raft Co-op**. Host: click **Host** on the main menu (your IP is shown) and
+   start a game. Friend: type the host's IP (LAN or Tailscale) and click **Join**.
 
-Mod log: `<game dir>/Raft-Coop/coop.log`.
+Mod log: `coop.log` in the folder that holds *Raft Co-op*.
+
+## Performance
+
+Two copies on one Apple Silicon Mac, loopback, medians over 10-second windows
+(`bench/bench.sh` in the code repo):
+
+| Scenario | FPS (cap 120) | Host → friend / back | In-game round trip p50 |
+|---|---:|---|---:|
+| Solo (mod loaded) | 114 | – | – |
+| Co-op, idle | 112–116 | 1.3 / 0.7 KB/s | 16 ms |
+| Co-op, bots active | 113–117 | 1.4 / 0.4 KB/s | 8 ms |
 
 ## Known issues
 
@@ -158,7 +166,7 @@ Mod log: `<game dir>/Raft-Coop/coop.log`.
 - Two players grabbing the same floating item within one round trip both get it.
 - The hook's line and bobber are not shown to the other player; barrel contents roll per player.
 - Shark meat from a kill by the joiner goes to the host's inventory.
-- The avatar is a simple placeholder figure with no animation.
+- The friend is an animated character (Quaternius *Animated Human*, CC0) with idle, walk, run and jump; it does not show the held tool or the hook rope.
 - Mac V1.04 only. No Windows support and no v1.05b support (the Windows itch builds are v1.05b).
 - No relay: if the joiner cannot reach the host's IP, use a VPN such as Tailscale.
 - The game is not code-signed; macOS may refuse to open it if the zip was extracted with a
@@ -168,5 +176,5 @@ Mod log: `<game dir>/Raft-Coop/coop.log`.
 
 - Play-test on two Macs over LAN and over Tailscale; add latency and loss tests.
 - Test joining a loaded save with existing chests, crops and cooking stands.
-- Real player model with synced animation; show the other player's hook line.
+- Show the friend's held tool and hook line.
 - Host-confirmed item pickups to close the double-pickup race.
