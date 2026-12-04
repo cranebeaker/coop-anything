@@ -14460,8 +14460,8 @@
 - game: Raft (prototype)
   year: 2016
   engine: Unity
-  project: Raft Prototype Co-op (Mac)
-  url: https://github.com/Manas-Taneja/raft-prototype-coop
+  project: MacRaft
+  url: https://github.com/Manas-Taneja/MacRaft
   other_urls:
   - https://raft.itch.io/raft
   kind: mod
@@ -14484,7 +14484,7 @@
     an in-game bot on two copies on one Mac, not yet on two Macs. MIT. Write-up in games/raft.
   sources:
   - https://raft.itch.io/raft
-  - https://github.com/Manas-Taneja/raft-prototype-coop
+  - https://github.com/Manas-Taneja/MacRaft
   - https://github.com/cranebeaker/coop-anything/blob/main/games/raft/README.md
   checked: '2026-12-04'
   made_with_coop_anything: true

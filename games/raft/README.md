@@ -8,7 +8,7 @@ The directory entry `RaftLocalCoop` is for the Steam game and does not apply her
 |---|---|
 | Engine | Unity 5.5.0x1 (CollabPreview), Mono scripting backend (not IL2CPP) |
 | Versions tested | itch.io prototype V1.04, Mac Universal (`V1.04_Raft_MacUniversal.zip`), macOS on Apple Silicon (Rosetta 2) |
-| Projects | Raft Prototype Co-op (Mac): code repo https://github.com/Manas-Taneja/raft-prototype-coop; directory entry "Raft (prototype) / Raft Prototype Co-op (Mac)" |
+| Projects | MacRaft: code repo https://github.com/Manas-Taneja/MacRaft; directory entry "Raft (prototype) / MacRaft" |
 | QA level | automated (two real game clients on one Mac, in-game bot); not yet player-tested over LAN |
 | Last updated | 2026-12-03 |
 
@@ -111,7 +111,7 @@ All of these are covered by the automated test:
 
 ### QA results
 
-- Test command: `test_two_instances.sh <host copy> <client copy>` in https://github.com/Manas-Taneja/raft-prototype-coop. It launches two
+- Test command: `test_two_instances.sh <host copy> <client copy>` in https://github.com/Manas-Taneja/MacRaft. It launches two
   patched copies (host autostarts a new game, client joins over TCP) with `RAFT_COOP_TEST=1`,
   which runs an in-game bot on each side that drives the game's own code paths.
 - What it asserts (each side checks the other):
@@ -140,7 +140,7 @@ Both players need macOS and the free itch.io **V1.04 Mac Universal** zip.
 
 1. Download and unzip `V1.04_Raft_MacUniversal.zip` from https://raft.itch.io/raft.
 2. Download `Raft-Coop-v0.1.0-mac.zip` (400 KB) from
-   https://github.com/Manas-Taneja/raft-prototype-coop/releases, unzip it, right-click
+   https://github.com/Manas-Taneja/MacRaft/releases, unzip it, right-click
    **Install Raft Co-op** and choose **Open**. It finds the game, checks its `Assembly-CSharp.dll`
    by SHA-256, applies a 45 KB bsdiff patch with macOS's built-in `bspatch`, checks the result,
    and makes a patched copy called *Raft Co-op* next to the original. No .NET needed.
