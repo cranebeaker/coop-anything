@@ -269,10 +269,11 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
     a map-only class (KisakCOD `g_spawn.cpp`). Fixed in commit c3bac30 with a new script method, `coopclonebrushmodel`.
     The method does what the game's own `spawn()` does (`G_Spawn`, the class name, the spawn function
     `SP_script_brushmodel`), but gives the new entity the source's brush model index. The copy has the sheet's look and its
-    wood collision. It stands one station over and is raised with the original. Before that, 3640706 had used a wall of
-    crates; the owner asked for the original plywood instead.
-    - `kh_cover`: the copy is drawn like the original. Player 2's burst through it counts, and both PCs give it the same
-      entity number.
+    wood collision. It is made in the level's `main` before the level lays its sheet down, with the same `script_noteworthy`,
+    so the level's own lay-down, raise and lower functions move both sheets, as the original script moves its one. Before
+    that, 3640706 had used a wall of crates; the owner asked for the original plywood instead.
+    - `kh_cover`: the copy is drawn like the original, lying, raised and lying again. Player 2's burst through it counts.
+      Both PCs give it the same entity number, and both sheets are back after a checkpoint load.
     - `kh_range` runs the whole range again.
   - After F.N.G. the game was stuck on "Waiting for the other player". One cause found and fixed in fba5701. F.N.G.'s
     difficulty popup ran on the host's PC only. Cargoship's scripts then read 3 on the host and 1 on the partner. The
