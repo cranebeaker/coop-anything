@@ -334,3 +334,10 @@ entry in the client's command list points to `Cbuf_AddServerText_f`, which is a 
 marker to run the server's own entry (KisakCOD, `qcommon/cmd.cpp`). A hook that replaced the client entry broke the marker.
 The command then silently did nothing everywhere, single player included. The hook now sits on the server list's entry. A test
 of the command outside a session caught it (games/call-of-duty-4).
+
+113. **To give a second player a copy of a map's movable brush, clone the entity in native code; do not look for a model.**
+F.N.G. has one plywood sheet, a `script_brushmodel` of the map, and the second station needed its own. A script cannot spawn
+that class, and the level's wooden models did not look like plywood. The models were a green chalkboard with no back face,
+pallets and a fence with gaps, and crates. A script model also collides as an unrotated box with no surface type. The game's
+`spawn()` (`G_Spawn`, the class name, the class's spawn function) with the source's brush model index gave an entity with the
+sheet's look and its wood collision. In lockstep both PCs give it the same entity number (games/call-of-duty-4).

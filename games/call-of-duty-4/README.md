@@ -264,11 +264,16 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
   - Every mission was greyed out in the co-op mission select. The pages kept single player's unlocks, and the test profiles
     had Act I unlocked. Fixed in commit fba5701; `levels_open_one` sets the progress to zero first, and every act and
     mission is open.
-  - The partner's targets were not covered with plywood: the map has one plywood sheet, at the first station. Fixed in commit
-    3640706: a wall of four wooden crates rises in front of the second station with the sheet. The crate model is one the level
-    loads for its static props; its name and size were read from the level's fastfile. The crates are not solid: CoD4 collides a
-    script model as an unrotated box with no surface type, which would stop the bullets. `kh_cover`: player 2 aims at each of
-    its targets and fires through the crates, and the hit counts; `kh_range` runs the whole range again.
+  - The partner's targets were not covered with plywood. The map has one plywood sheet, at the first station, and it is a
+    brush model of the map (`*105`), not a model a script can place. A script cannot spawn a `script_brushmodel`, which is
+    a map-only class (KisakCOD `g_spawn.cpp`). Fixed in commit c3bac30 with a new script method, `coopclonebrushmodel`.
+    The method does what the game's own `spawn()` does (`G_Spawn`, the class name, the spawn function
+    `SP_script_brushmodel`), but gives the new entity the source's brush model index. The copy has the sheet's look and its
+    wood collision. It stands one station over and is raised with the original. Before that, 3640706 had used a wall of
+    crates; the owner asked for the original plywood instead.
+    - `kh_cover`: the copy is drawn like the original. Player 2's burst through it counts, and both PCs give it the same
+      entity number.
+    - `kh_range` runs the whole range again.
   - After F.N.G. the game was stuck on "Waiting for the other player". One cause found and fixed in fba5701. F.N.G.'s
     difficulty popup ran on the host's PC only. Cargoship's scripts then read 3 on the host and 1 on the partner. The
     partner got the host's difficulty only from the resent launch message, 1.5 s after the level's scripts had read it.
@@ -306,4 +311,4 @@ address (UDP 28960).
 - A session between two real PCs.
 - The rest of the scene plan, next Death from Above's remaining parts (counters, fails, radio per player).
 - Ambient sound per PC; per-player hints.
-- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 112.
+- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 113.
