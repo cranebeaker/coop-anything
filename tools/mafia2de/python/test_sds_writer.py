@@ -27,14 +27,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sds_reader import read_archive            # noqa: E402
-from sds_writer import (find_script_records, rebuild,  # noqa: E402
-                        write_archive)
+from sds_writer import (check_sections, find_script_records,  # noqa: E402
+                        parse_script_sections, rebuild, section_table,
+                        write_archive, xml_script_slot_rams, _xml_sums)
+from patch_script import (_apply, _replace_chunks,  # noqa: E402
+                          script_type_index)
 
 # Point MAFIA2DE_TEST_COPY at an isolated copy of the game. The default is
 # the machine this was developed on; the real-archive tests are skipped
 # when it is not there.
 TEST_COPY = Path(os.environ.get('MAFIA2DE_TEST_COPY', 'D:/Mafia2DE_test'))
 SAMPLE = TEST_COPY / 'pc/sds/missionscript/m12_joe_henry.sds'
+# the archive with the most scripts; it also carries the Police script
+# that the M0 experiment patches
+INGAME = Path(os.environ.get('MAFIA2DE_INGAME',
+                             TEST_COPY / 'pc/sds/tables/ingame.sds'))
 
 FAILURES = []
 
@@ -144,10 +151,7 @@ def test_patch():
 
     # a syntactically valid Lua 5.1 chunk: the signature plus a stub body
     new_chunk = old_chunk + b'\x00' * 7
-    patched_stream = (arch.data[:target.chunk_offset - 4]
-                      + struct.pack('<I', len(new_chunk))
-                      + new_chunk
-                      + arch.data[target.end:])
+    patched_stream, _deltas = _replace_chunks(arch.data, [(target, new_chunk)])
 
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / 'patched.sds'
@@ -177,6 +181,176 @@ def test_patch():
     check('xml index untouched', back.xml == arch.xml)
 
 
+def test_patch_many():
+    """Replacing several scripts in one rebuild must leave the rest untouched."""
+    print('multiple script replacement')
+    if not SAMPLE.exists():
+        print(f'  skip  {SAMPLE} not found')
+        return
+    arch = read_archive(str(SAMPLE))
+    before = records_by_path(arch.data)
+    if len(before) < 2:
+        print('  skip  need at least two scripts in the sample')
+        return
+
+    targets = sorted(before)[:2]
+    jobs = []
+    for path in targets:
+        old_chunk = chunk_of(arch.data, before[path])
+        # a different stub for each one, so they cannot be swapped by accident
+        jobs.append((before[path], old_chunk + b'\x00' * (len(path) % 11 + 1)))
+
+    stream, _deltas = _replace_chunks(arch.data, jobs)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / 'patched_many.sds'
+        p.write_bytes(write_archive(stream, arch.types, arch.xml, 0))
+        back = read_archive(str(p))
+
+    after = records_by_path(back.data)
+    check('all scripts still present', set(before) == set(after))
+    for target, new_chunk in jobs:
+        path = target.path
+        if path not in after:
+            check(f'{path} replaced', False, 'missing')
+            continue
+        check(f'{path} replaced',
+              chunk_of(back.data, after[path]) == new_chunk)
+        check(f'{path} size field updated',
+              after[path].chunk_size == len(new_chunk))
+        check(f'{path} identifier preserved',
+              after[path].guid == target.guid)
+
+    others_ok = True
+    for path, rec in before.items():
+        if path in targets or path not in after:
+            continue
+        if chunk_of(back.data, after[path]) != chunk_of(arch.data, rec):
+            others_ok = False
+            break
+    check('other scripts untouched', others_ok)
+    check('xml index untouched', back.xml == arch.xml)
+
+
+def test_section_table():
+    """The section table has to stay consistent when a chunk changes size.
+
+    A section's size is the byte distance to the NEXT section, so a chunk
+    that grows moves every following section.  If the sizes are not
+    recomputed, the engine reads the wrong bytes for every script after the
+    patched one - and the game then loads garbage instead of the scripts.
+    """
+    print('section table survives a size change')
+    if not SAMPLE.exists():
+        print(f'  skip  {SAMPLE} not found')
+        return
+    arch = read_archive(str(SAMPLE))
+    before = records_by_path(arch.data)
+    if not before:
+        print('  skip  no scripts in the sample')
+        return
+
+    check('original sections are consistent',
+          check_sections(arch.data) == [],
+          str(check_sections(arch.data)))
+
+    target = before[sorted(before)[0]]
+    old_chunk = chunk_of(arch.data, target)
+
+    for delta in (-64, +1, +4096):
+        new_chunk = old_chunk + (b'\x00' * delta if delta > 0
+                                 else b'')[:max(delta, 0)]
+        if delta < 0:
+            new_chunk = old_chunk[:delta]
+        stream, _deltas = _replace_chunks(arch.data, [(target, new_chunk)])
+        problems = check_sections(stream)
+        check(f'sections consistent after {delta:+d}',
+              problems == [], str(problems))
+        try:
+            secs = section_table(stream)
+            check(f'section count unchanged after {delta:+d}',
+                  len(secs) == len(section_table(arch.data)))
+        except ValueError as e:
+            check(f'section table parseable after {delta:+d}', False, str(e))
+        after = records_by_path(stream)
+        check(f'script set unchanged after {delta:+d}',
+              set(after) == set(before))
+        others_ok = all(chunk_of(stream, after[p]) == chunk_of(arch.data, rec)
+                        for p, rec in before.items()
+                        if p in after and p != target.path)
+        check(f'other scripts untouched after {delta:+d}', others_ok)
+
+
+def test_ram_budget():
+    """A chunk that changes size has to change the RAM budget with it.
+
+    The RAM budget of a Script resource is stored twice: as fieldA in the
+    Script section of the resource stream and as SlotRamRequired in the
+    XML index, and the file header sums the XML up.  A patch that only
+    replaces the chunk leaves the two out of sync, and the engine then
+    reserves the wrong amount of memory for the resource.
+    """
+    print('RAM budget follows the chunk size')
+    if not INGAME.exists():
+        print(f'  skip  {INGAME} not found')
+        return
+    arch = read_archive(str(INGAME))
+    stype = script_type_index(arch)
+    sections = parse_script_sections(arch.data, stype)
+    rams = xml_script_slot_rams(arch.xml)
+    check('script sections found', len(sections) > 0, f'got {len(sections)}')
+    check('script resources found', len(rams) > 0, f'got {len(rams)}')
+    check('one XML resource per section', len(sections) == len(rams),
+          f'{len(sections)} sections, {len(rams)} resources')
+    if len(sections) == len(rams):
+        check('fieldA equals the XML RAM budget',
+              all(s.fieldA == r for s, r in zip(sections, rams)),
+              str([(s.fieldA, r) for s, r in zip(sections, rams)]))
+
+    before = records_by_path(arch.data)
+    target = before['/scripts/common/Police/PoliceMan.lua']
+    old_chunk = chunk_of(arch.data, target)
+    section = next((i for i, s in enumerate(sections)
+                    if any(f.path == target.path for f in s.files)), None)
+    if section is None:
+        check('target inside a script section', False, target.path)
+        return
+
+    rebuilt = _apply(arch, 0, [(target, old_chunk + b'\x00' * 11)])
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / 'patched.sds'
+        p.write_bytes(rebuilt)
+        back = read_archive(str(p))
+
+    check('sections consistent', check_sections(back.data) == [],
+          str(check_sections(back.data)))
+    new_sections = parse_script_sections(back.data, stype)
+    new_rams = xml_script_slot_rams(back.xml)
+    check('fieldA grew by the chunk size',
+          new_sections[section].fieldA == sections[section].fieldA + 11,
+          f'{sections[section].fieldA} -> {new_sections[section].fieldA}')
+    check('xml RAM budget grew by the chunk size',
+          new_rams[section] == rams[section] + 11,
+          f'{rams[section]} -> {new_rams[section]}')
+    check('fieldA still equals the XML RAM budget',
+          all(s.fieldA == r for s, r in zip(new_sections, new_rams)))
+    check('header RAM sum follows the XML',
+          back.slot_ram_required == _xml_sums(back.xml)[0],
+          f'{back.slot_ram_required} vs {_xml_sums(back.xml)[0]}')
+    check('header RAM sum grew by the chunk size',
+          back.slot_ram_required == arch.slot_ram_required + 11,
+          f'{arch.slot_ram_required} -> {back.slot_ram_required}')
+
+    after = records_by_path(back.data)
+    check('script set unchanged', set(after) == set(before))
+    check('target chunk replaced',
+          len(chunk_of(back.data, after[target.path])) == len(old_chunk) + 11)
+    check('other scripts untouched',
+          all(chunk_of(back.data, after[p]) == chunk_of(arch.data, rec)
+              for p, rec in before.items()
+              if p in after and p != target.path))
+
+
 def test_digest_stability():
     """A rebuilt archive must be stable: rebuilding it again gives the same bytes."""
     print('rebuild stability')
@@ -194,6 +368,9 @@ def main():
     test_synthetic()
     test_round_trip()
     test_patch()
+    test_patch_many()
+    test_section_table()
+    test_ram_budget()
     test_digest_stability()
 
     if FAILURES:
