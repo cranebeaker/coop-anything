@@ -15,10 +15,11 @@ in lockstep: both PCs run the whole level and only the players' input crosses th
 works, so the world, the AI and the scripted scenes are the same on both screens. Hosting and joining go through the game's
 menus (a lobby, a list of games on the network, an address). Every mission loads and runs for two with the state hash equal on
 every tick (21 of 21 in the last survey); missions with their scenes reworked for two so far: F.N.G., Crew Expendable,
-The Coup, Blackout, Charlie Don't Surf, The Bog, Hunted (two scenes), Death from Above, Shock and Awe, All Ghillied Up,
+The Coup, Blackout, Charlie Don't Surf, The Bog, Hunted, Death from Above, Shock and Awe, All Ghillied Up,
 Ultimatum, All In and Game Over (details below). In the other missions the scripted scenes still follow player 1. Checkpoints
 are taken for both players, live apart from single-player saves, and a session can continue from the last one. All of it ran
-in automated tests with two copies on one PC; nobody has played it yet between two real PCs.
+in automated tests with two copies on one PC; the first report from players on two real PCs came in on 2026-12-03
+(issue 1, see QA).
 
 ## Existing work
 
@@ -132,7 +133,10 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
   Charlie Don't Surf's ride and rope; The Bog (a Javelin each, the rush punishment hits whoever ran ahead, the ZPU's C4
   detonator is the planter's and does nothing while the other player is in the blast, the final building's guns pick the
   nearer player, the tank briefing waits for both, then brings the late one after 30 s); Blackout and All In with a rope each;
-  Hunted's cellar door and AC-130 strike zones; Shock and Awe's Sea Knight; Game Over's truck and bridge.
+  Hunted (the partner flies in on a seat of their own; after the crash Price pulls player 1 up and Gaz pulls player 2 up,
+  Price's animation on a second anim origin; a second G36C at the crash site; every "is the player seen?" test of the quiet
+  parts looks at both players; the enemies the game sends after player 1 go after the nearer player; the cellar door and the
+  AC-130 strike zones per player); Shock and Awe's Sea Knight; Game Over's truck and bridge.
 - **Checkpoints and saves for two** (MW2 Enhanced's design): the game's own checkpoint, taken on both PCs in the same frame, only
   when every player passes the health, ammo, threat and player checks and nobody is down; co-op saves in
   `save\coop\` (format string patched while a session loads), single player's `sv_lastSaveGame` kept aside and put back, so a
@@ -247,6 +251,27 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
   - `lobby_old` with the newest playthrough's checkpoint from older scripts: "Mission from the start", and the lobby stays
     on that playthrough because the partner has played it. The first run moved to another playthrough that could be loaded,
     so the rule became "move only when the partner never played it".
+- **Hunted** (2026-12-04, commit a144350; every pair exit 0 on both PCs, the partner's state hash bad 0, no script errors).
+  - `hunted_intro`: the partner rides the Blackhawk on a seat of their own. The seat was picked from frames of four
+    candidates: one was outside the cabin, one faced the door frame, one was inside Price. After the crash, Gaz reaches the
+    partner 3.5 s after Price reaches player 1 and pulls them up. The spot beside player 1 was moved to the flat side
+    after the first frames showed the partner lying in a bush. A second G36C lies at the crash site.
+  - `hunted_action`: a dev start puts the partner 56 units from player 1; the partner's single shot in a quiet part sets
+    the level's "player interruption" (the game listened to player 1 only).
+  - `hunted_spot`: the field helicopter's spotlight finds the partner standing under it while player 1 lies prone.
+  - `hunted_cellar`, `hunted_stinger` and `hunted_ac130` again: unchanged.
+- **The first report from two real PCs** (cod4_enhanced issue 1, 2026-12-03). Four problems were reported:
+  - Every mission was greyed out in the co-op mission select. The pages kept single player's unlocks, and the test profiles
+    had Act I unlocked. Fixed in commit fba5701; `levels_open_one` sets the progress to zero first, and every act and
+    mission is open.
+  - The partner's targets were not covered with plywood. Open: the map has one plywood sheet, at the first station.
+  - After F.N.G. the game was stuck on "Waiting for the other player". One cause found and fixed in fba5701. F.N.G.'s
+    difficulty popup ran on the host's PC only. Cargoship's scripts then read 3 on the host and 1 on the partner. The
+    partner got the host's difficulty only from the resent launch message, 1.5 s after the level's scripts had read it.
+    - `kh_end` plays both ship runs, the debrief and the popup, picks Veteran, and goes on to cargoship. g_gameskill and
+      level.gameskill are 3 on both PCs, and the hash stays equal.
+    - `skill_cmd` checks that the commands still work outside a session. The first hook broke them; the lesson is below.
+  - After re-hosting, the lobby was out of sync. Not reproduced; the reporter's logs are asked for.
   - `lobby`, `lobby_pw`, `lobby_resume`, `resume_view`, `save_down` and `rf_resume` passed again.
 - Not covered: two real PCs over a real network (only loopback on one PC), a full campaign played through, the per-player hints
   in The Bog.
@@ -260,11 +285,12 @@ address (UDP 28960).
 
 ## Known issues
 
-- Never played between two real PCs; NAT, latency and real packet loss are untested.
-- In the missions not yet reworked, scripted scenes follow player 1 (player 2 can be far away in some intros: 12072 units at 5 s
-  in Hunted's).
+- Played between two real PCs only by one pair of testers so far (issue 1); NAT, latency and real packet loss are not
+  tested by the bots.
+- In the missions not yet reworked, scripted scenes follow player 1.
 - The ambient sound follows player 1 on both PCs.
 - In The Bog the grenade launcher and C4 hints show to player 1 only.
+- In F.N.G.'s penetration step, player 2's targets have no plywood in front (the map has one sheet, at station one).
 - Arcade mode is not available in co-op.
 - An update that changes the co-op scripts or patches makes the older co-op checkpoints unloadable (the game refuses a save
   "saved with different script files"): the host's menu then offers that mission from its start. Single-player saves are not
@@ -275,6 +301,6 @@ address (UDP 28960).
 ## Next steps
 
 - A session between two real PCs.
-- The rest of the scene plan, next Hunted's intro (the ride, the crash, the wake-up for both).
+- The rest of the scene plan, next Death from Above's remaining parts (counters, fails, radio per player).
 - Ambient sound per PC; per-player hints.
-- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 109.
+- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 112.

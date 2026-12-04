@@ -316,3 +316,21 @@ ran.** The first CoD4 test of a new partner moved away only the partner's copy o
 an older checkpoint both copies shared, so the lobby, as designed, moved to that one, and the test never reached "your partner
 did not play this save". Both games exited cleanly; only the log line of the move showed what had happened. The rerun moved the
 partner's whole co-op save folder aside (games/call-of-duty-4).
+
+110. **Test the menus with a fresh profile, not only with the test copies' profile.** CoD4's co-op mission select reused the
+single-player act pages, where a mission opens only once the player's own profile has reached it in the campaign. The test
+copies carried a profile that had reached Act I, so every menu test could pick its mission. The first players with a fresh
+profile found every mission greyed out. The co-op pages now open every mission, and a test sets the progress to zero first
+(games/call-of-duty-4).
+
+111. **Find every menu a level opens during a session, and send what it changes through the lockstep.** At the end of CoD4's
+first mission the game opens a difficulty popup on player 1's screen, and its buttons run the difficulty commands on that PC
+only. The next mission then read a different difficulty on each PC. The tests had stopped one step before that popup, at the
+last briefing, so no test saw it. A real pair of players found it. Now the host's choice is sent as a command in the lockstep
+frames, and both PCs set it at the same tick (games/call-of-duty-4).
+
+112. **Before hooking a console command, read how the engine runs it.** CoD4's difficulty commands are server commands: their
+entry in the client's command list points to `Cbuf_AddServerText_f`, which is a marker, and the command executor checks for that
+marker to run the server's own entry (KisakCOD, `qcommon/cmd.cpp`). A hook that replaced the client entry broke the marker.
+The command then silently did nothing everywhere, single player included. The hook now sits on the server list's entry. A test
+of the command outside a session caught it (games/call-of-duty-4).
