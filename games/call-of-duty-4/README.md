@@ -264,7 +264,11 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
   - Every mission was greyed out in the co-op mission select. The pages kept single player's unlocks, and the test profiles
     had Act I unlocked. Fixed in commit fba5701; `levels_open_one` sets the progress to zero first, and every act and
     mission is open.
-  - The partner's targets were not covered with plywood. Open: the map has one plywood sheet, at the first station.
+  - The partner's targets were not covered with plywood: the map has one plywood sheet, at the first station. Fixed in commit
+    3640706: a wall of four wooden crates rises in front of the second station with the sheet. The crate model is one the level
+    loads for its static props; its name and size were read from the level's fastfile. The crates are not solid: CoD4 collides a
+    script model as an unrotated box with no surface type, which would stop the bullets. `kh_cover`: player 2 aims at each of
+    its targets and fires through the crates, and the hit counts; `kh_range` runs the whole range again.
   - After F.N.G. the game was stuck on "Waiting for the other player". One cause found and fixed in fba5701. F.N.G.'s
     difficulty popup ran on the host's PC only. Cargoship's scripts then read 3 on the host and 1 on the partner. The
     partner got the host's difficulty only from the resent launch message, 1.5 s after the level's scripts had read it.
@@ -290,7 +294,6 @@ address (UDP 28960).
 - In the missions not yet reworked, scripted scenes follow player 1.
 - The ambient sound follows player 1 on both PCs.
 - In The Bog the grenade launcher and C4 hints show to player 1 only.
-- In F.N.G.'s penetration step, player 2's targets have no plywood in front (the map has one sheet, at station one).
 - Arcade mode is not available in co-op.
 - An update that changes the co-op scripts or patches makes the older co-op checkpoints unloadable (the game refuses a save
   "saved with different script files"): the host's menu then offers that mission from its start. Single-player saves are not
