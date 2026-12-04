@@ -264,17 +264,22 @@ cod4_enhanced, in the order it was built (code in `src/Components/Modules/Coop/`
   - Every mission was greyed out in the co-op mission select. The pages kept single player's unlocks, and the test profiles
     had Act I unlocked. Fixed in commit fba5701; `levels_open_one` sets the progress to zero first, and every act and
     mission is open.
-  - The partner's targets were not covered with plywood. The map has one plywood sheet, at the first station, and it is a
-    brush model of the map (`*105`), not a model a script can place. A script cannot spawn a `script_brushmodel`, which is
-    a map-only class (KisakCOD `g_spawn.cpp`). Fixed in commit c3bac30 with a new script method, `coopclonebrushmodel`.
-    The method does what the game's own `spawn()` does (`G_Spawn`, the class name, the spawn function
-    `SP_script_brushmodel`), but gives the new entity the source's brush model index. The copy has the sheet's look and its
-    wood collision. It is made in the level's `main` before the level lays its sheet down, with the same `script_noteworthy`,
-    so the level's own lay-down, raise and lower functions move both sheets, as the original script moves its one. Before
-    that, 3640706 had used a wall of crates; the owner asked for the original plywood instead.
-    - `kh_cover`: the copy is drawn like the original, lying, raised and lying again. Player 2's burst through it counts.
-      Both PCs give it the same entity number, and both sheets are back after a checkpoint load.
-    - `kh_range` runs the whole range again.
+  - The partner's targets were not covered with plywood. The second station was built from other targets of the level, and
+    the map has its plywood and concrete target bases only at the first station. Fixed in commit ab61f63 (and the commits
+    before it): the second station is now a copy of the first.
+    - The targets, the plywood and the aim targets are brush models of the map. A script cannot spawn a
+      `script_brushmodel`, which is a map-only class (KisakCOD `g_spawn.cpp`). A new script method, `coopclonebrushmodel`,
+      does what the game's own `spawn()` does but gives the new entity the source's brush model index.
+    - The copies are made in the level's `main` before the level lays the originals down, and moved the way the level
+      moves the originals. The plywood copy keeps the original's `script_noteworthy`, so the level's own functions move
+      both sheets.
+    - The concrete bases are static models of the map, which no script sees. They were found by reading the world
+      asset in game (`coop_smodels`, layout from KisakCOD) and placed again as script models.
+    - The map's decorative bases in the second lane are hidden by setting their cull distance to 0, which affects
+      drawing only.
+    - `kh_cover` shows the targets raised on their bases at both stations and both sheets up. Player 2's burst through
+      the sheet counts, and the copies are back after a checkpoint load.
+    - `kh_range` and `kh_end` run again.
   - After F.N.G. the game was stuck on "Waiting for the other player". One cause found and fixed in fba5701. F.N.G.'s
     difficulty popup ran on the host's PC only. Cargoship's scripts then read 3 on the host and 1 on the partner. The
     partner got the host's difficulty only from the resent launch message, 1.5 s after the level's scripts had read it.
@@ -312,4 +317,4 @@ address (UDP 28960).
 - A session between two real PCs.
 - The rest of the scene plan, next Death from Above's remaining parts (counters, fails, radio per player).
 - Ambient sound per PC; per-player hints.
-- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 113.
+- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 102 to 114.

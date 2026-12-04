@@ -341,3 +341,11 @@ that class, and the level's wooden models did not look like plywood. The models 
 pallets and a fence with gaps, and crates. A script model also collides as an unrotated box with no surface type. The game's
 `spawn()` (`G_Spawn`, the class name, the class's spawn function) with the source's brush model index gave an entity with the
 sheet's look and its wood collision. In lockstep both PCs give it the same entity number (games/call-of-duty-4).
+
+114. **Static props are invisible to scripts: read them from the world asset in game, and never look an asset up every
+frame.** The concrete bases at F.N.G.'s first station are static models of the map, with no entity and no script name. A
+console command that walks the `GfxWorld` asset's static model list found them by position (layout from KisakCOD). The
+second station got them as script models, and the decorative ones in its way were hidden by setting their cull distance to
+0. The first build looked the world asset up from the per-frame network pump. At quit the game unloaded the map, the asset
+search waited for it, and the game hung until the test runner's timeout. It now runs only when a level life starts
+(games/call-of-duty-4).
