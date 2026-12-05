@@ -1,0 +1,8 @@
+{
+  "name": "Co-op Hunt",
+  "version": "1.3",
+  "author": "Doomguy",
+  "description": "H hosts a session for friends to join. L finds a friend already hosting on your own LAN and joins them automatically. J joins the host configured at the top of main.lua (for internet friends who can port-forward). I joins through the steam_relay helper tool instead - no port forwarding or IP sharing needed, just Steam running on both ends (run steam_relay first - it launches the game for you too, then press I once it's ready). Set SESSION_PASSWORD to keep randoms out. Once connected, creatures and hits sync automatically - pick the same map as your friend to hunt together.",
+  "games": ["dinohunter", "iceage"],
+  "api": 2
+}
