@@ -79,6 +79,16 @@ to the game).
   test caught them.)
 - **Lifecycle:** both sides call `LeaveLobby` and clear rich presence on exit, instead of relying on
   the process dying to clean that up implicitly (same playbook section).
+- **Launches the game for you:** the Lua mod sandbox explicitly blocks `os.execute`/`io.popen`/any
+  process launch (`modding/scripting.md`, `modding/api/globals.md` in the game's own modding-API
+  repo: "Mods cannot touch the computer outside the game: no `io`, no `os.execute`..."), so
+  `coop_hunt` cannot start `steam_relay` and `steam_relay` cannot be told to join from inside the
+  game either. The relay runs first and starts `carnivores.exe` itself instead (skipped if already
+  running, via the same process-snapshot check as the watchdog below), which is the only direction
+  the sandbox allows. The watchdog that exits the relay once the game closes had to change to match:
+  it previously exited immediately if the game wasn't running yet, which would have raced the game's
+  own startup time and killed the relay before the game it just launched ever appeared in a process
+  scan; it now only arms once it has actually observed the game running at least once.
 - **Packaging:** `steam_api64.dll` loaded dynamically via `ctypes.WinDLL` from Python (Steamworks
   flat C API, no Valve SDK headers needed) and the whole thing compiled with
   `PyInstaller --onefile` so a player doesn't need Python installed. The onefile build needed one
@@ -106,14 +116,19 @@ so far is manual, listed exactly so nobody overstates it:
 
 | What | How | Result |
 |---|---|---|
-| All 15 mods load (incl. `coop_hunt`) | Fresh launch, stdout/stderr captured | 0 Lua errors |
+| All 15 mods load (incl. `coop_hunt` 1.3) | Fresh launch, stdout/stderr captured | 0 Lua errors |
 | `steam_relay.py` against live Steam | Run directly, one real account | Init OK, real SteamID64, real lobby id |
 | `steam_relay.exe` (compiled) against live Steam | Run directly, same account | Same result as the `.py` - confirms the frozen-path fix |
+| `launch_game()` starts `carnivores.exe` when not running | Called directly (`carnivores.exe` confirmed not running first), checked via a process list | Game process appeared (new PID), 0 Lua errors on that launch |
+| `launch_game()` does not double-launch | Called again while the game from the row above was still running | Returned immediately, no second process, nothing logged |
 
 **Not run, at all:** a session with two Steam accounts; any UDP packet actually observed crossing
 the relay between two game copies; join/leave/rejoin; a host disappearing mid-session; lag or packet
 loss emulation (the playbook's own recommended profiles, §5.3, were not applied because there is
-nothing live yet to apply them to).
+nothing live yet to apply them to); `launch_game()` specifically through the compiled `.exe` with
+Steam running end-to-end (Steam wasn't running at the time this feature was added; the function was
+verified directly instead - see above - and the frozen-path machinery it shares with the rest of the
+relay was already proven against live Steam before this feature existed).
 
 ## 5. Open items
 

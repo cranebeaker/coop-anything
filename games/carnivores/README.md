@@ -72,7 +72,10 @@ Two additive mods, neither touching the game's own exe/data files:
   not, until this pass added it). Both sides call `LeaveLobby` and clear rich presence on
   exit instead of relying on the process dying to clean it up. Steamworks flat C API, loaded
   dynamically from `steam_api64.dll` (Steamworks.NET Standalone, verified by SHA-256 against
-  the release page) - no Valve SDK headers.
+  the release page) - no Valve SDK headers. Also launches `carnivores.exe` for you once Steam
+  is ready (skipped if it's already running) - the Lua side can't do this itself, since the
+  mod sandbox explicitly blocks `os.execute`/`io.popen` (`modding/scripting.md` in the game's
+  own modding-API repo), so the relay starts the game instead of the other way around.
 - No mock Steam DLL was built for one-PC testing (see
   [networking.md §5.2](../../playbook/networking.md#52-one-pc-two-players)) - it would need
   a C compiler toolchain and roughly the KeeperFX mock's scope (~400 lines of C), which
@@ -106,14 +109,17 @@ the real Steamworks redistributable, and verify its hash against the release pag
 trusting it, per this repo's own download-pinning rule). Run it with `python steam_relay.py
 host` / `join <lobbyid>`, or package it yourself with `pyinstaller --onefile steam_relay.py`
 for a no-Python-required exe (watch the frozen-path gotcha in the file's own comments if you
-do - `sys.executable`, not `__file__`, once frozen).
+do - `sys.executable`, not `__file__`, once frozen). Run the relay before the game - it
+launches `carnivores.exe` for you if it isn't already open (see "What we changed" for why
+that's the direction it has to go).
 
 - **Same network:** host presses `H`, friend presses `L`. No IP to share.
 - **Different networks, friend can port-forward:** edit `JOIN_ADDRESS`/`JOIN_PORT` in
   `coop_hunt/main.lua`, host forwards that UDP port, friend presses `J`.
 - **Different networks, nobody wants to touch router settings:** both need Steam running
-  and signed in. Host runs `steam_relay host`, reads out the lobby id it prints. Friend runs
-  `steam_relay join <lobbyid>`, then both press `H` / `I` in-game as normal.
+  and signed in. Host runs `steam_relay host`, reads out the lobby id it prints (and gets
+  the game launched for them). Friend runs `steam_relay join <lobbyid>` (same thing happens
+  for them), then both press `H` / `I` in-game as normal.
 
 ## Known issues
 

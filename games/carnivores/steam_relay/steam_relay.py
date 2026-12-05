@@ -14,15 +14,23 @@ or installs anything extra.
 HOST:  python steam_relay.py host
        (or just run it with no arguments and answer the prompt)
        Creates a Steam lobby, prints its lobby id (share that with your
-       friend however you like - Discord, text, voice), and relays each
+       friend however you like - Discord, text, voice), launches
+       carnivores.exe for you if it isn't already running, and relays each
        joining player's Steam traffic to the game's own coop_hunt host
        socket on 127.0.0.1:27015. Press H in-game as normal to start
-       hosting there; start this relay before or after, either is fine.
+       hosting there.
 
 JOIN:  python steam_relay.py join <lobbyid>
-       Joins that lobby and opens a local port (27016) that the game
-       connects to. In coop_hunt, press the Steam-relay join key (I)
-       AFTER this relay prints "ready - have the game join 127.0.0.1:27016".
+       Joins that lobby, opens a local port (27016) that the game connects
+       to, and launches carnivores.exe for you if it isn't already running.
+       In coop_hunt, press the Steam-relay join key (I) once this relay
+       prints "ready - have the game join 127.0.0.1:27016".
+
+The Lua modding API this game's mods run on cannot launch an external
+program itself (its sandbox explicitly blocks os.execute/io.popen - see
+modding/scripting.md in the game's own modding-API repo), so this relay
+starts the game instead of the other way around: run this one program and
+it brings the game up for you, rather than starting both separately.
 
 This is a first version: joining needs a lobby id (shared by the host,
 shown on screen) rather than automatic friends-list discovery. The pattern
@@ -38,6 +46,7 @@ Exits automatically once carnivores.exe is no longer running.
 import ctypes
 import os
 import socket
+import subprocess
 import sys
 import time
 from ctypes import wintypes
@@ -51,6 +60,7 @@ APPID_PATH = os.path.join(HERE, "steam_appid.txt")
 LOG_PATH = os.path.join(HERE, "steam_relay.log")
 
 SPACEWAR_APPID = 480
+GAME_EXE_NAME = "carnivores.exe"
 GAME_PORT = 27015        # carnivores.exe's own net.host port, on 127.0.0.1
 JOIN_LOCAL_PORT = 27016  # coop_hunt's "I" key joins this local port
 LOBBY_KEY, LOBBY_VAL = "coophunt", "1"
@@ -119,6 +129,26 @@ def carnivores_running():
                 return False
     finally:
         kernel32.CloseHandle(snapshot)
+
+
+def launch_game():
+    """Start carnivores.exe if it isn't already running. The Lua mod side can't do
+    this itself (sandboxed, no os.execute/io.popen - see modding/scripting.md), so
+    this relay doubles as the thing that brings the game up."""
+    if carnivores_running():
+        return True
+    game_dir = os.path.dirname(HERE)  # steam_relay/ is a subfolder of the game's install dir
+    game_exe = os.path.join(game_dir, GAME_EXE_NAME)
+    if not os.path.exists(game_exe):
+        log("could not find {} next to steam_relay - start the game yourself".format(GAME_EXE_NAME))
+        return False
+    try:
+        subprocess.Popen([game_exe], cwd=game_dir)
+        log("launching {} for you ...".format(GAME_EXE_NAME))
+        return True
+    except OSError as e:
+        log("could not launch the game automatically ({}) - start it yourself".format(e))
+        return False
 
 
 # -------------------------------------------------------------------------
@@ -458,6 +488,7 @@ def run_host():
     steam = Steam(DLL_PATH)
     if not steam.init():
         return
+    launch_game()
     relay = HostRelay(steam)
     steam.create_lobby()
     log("Creating the Steam lobby...")
@@ -485,8 +516,12 @@ def run_host():
         log("Press H in the game as normal to start hosting the hunt.")
 
     last_tick = 0.0
+    seen_game = False
     while True:
-        if not carnivores_running():
+        running = carnivores_running()
+        if running:
+            seen_game = True
+        elif seen_game:
             log("carnivores.exe is not running - exiting")
             break
         steam.pump_callbacks(
@@ -510,6 +545,7 @@ def run_join(lobby_id):
     steam = Steam(DLL_PATH)
     if not steam.init():
         return
+    launch_game()
 
     state = {"relay": None}
 
@@ -529,8 +565,12 @@ def run_join(lobby_id):
 
     steam.join_lobby(lobby_id)
     last_tick = 0.0
+    seen_game = False
     while True:
-        if not carnivores_running():
+        running = carnivores_running()
+        if running:
+            seen_game = True
+        elif seen_game:
             log("carnivores.exe is not running - exiting")
             break
         relay = state["relay"]

@@ -7,9 +7,10 @@
 -- I  toggle joining through the Steam relay helper (steam_relay.exe/.py, in the steam_relay
 --    folder next to carnivores.exe) instead of a direct IP - no port forwarding, no IP to
 --    share, just Steam running on both ends. Run "steam_relay host" (them) / "steam_relay
---    join <lobbyid>" (you) first, THEN press I once it says ready. Hosting itself needs no
---    separate relay step on your end - H already listens on 127.0.0.1, which is exactly
---    where their relay connects to from the Steam side.
+--    join <lobbyid>" (you) FIRST - it launches the game for you too, since a Lua mod can't
+--    start an external program itself - then press I once it says ready. Hosting itself
+--    needs no separate relay step beyond running steam_relay yourself - H already listens
+--    on 127.0.0.1, which is exactly where their relay connects to from the Steam side.
 -- Once connected, creatures and hits sync automatically. Everyone still has to pick
 -- the same map from the hunt menu themselves - this mod does not pick it for you.
 -- SESSION_PASSWORD (optional): set the same value on the host and every joiner and
