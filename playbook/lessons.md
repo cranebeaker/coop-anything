@@ -271,3 +271,13 @@ each of Player 2's bolts was visible on Player 1's half for one frame, as a seco
 1's bolts were fine, which hid the cause. Moving the hiding pass to an `Interaction`'s `PreRender` on the main
 viewport, which runs after every actor has ticked and before the scene is drawn, removed it. The interaction keeps no
 actor reference between frames, so it survives level changes (games/star-wars-republic-commando).
+
+104. **In one-copy split screen, a light switched off for the other half can still claim the meshes it reaches.**
+Republic Commando's night vision lights a `DynamicLight` at the player's eye (`PlayerController.PlayerSpotLight`, radius
+4000) with `bLightPriorityOverride`, so a mesh in its reach takes it ahead of every other light. The original
+split-screen mod switches Boss's light off (`LightType` 0, brightness 0) while Player 2's half is drawn, but the
+override stayed: static meshes in Boss's reach kept choosing the dead light and drew completely black in Player 2's
+half, wherever Boss was looking. BSP around them was lit normally, which is the tell. Clearing
+`bLightPriorityOverride` on both players' lights while split screen is on fixed it. Three wrong guesses came first (the
+HUD flashlight projector, the vision mode's motion blur, body shadows); lifting the gamma of a recorded frame showed the
+black areas were whole meshes with only the visor's film grain on them, which pointed at lighting (games/star-wars-republic-commando).

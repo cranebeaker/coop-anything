@@ -14,7 +14,7 @@ Two people can play the campaign on one PC in split screen with SWRCCoop: Player
 commando, a controller and the lower half of the screen. The Delta Squad remix fixes how each
 player looks from the other half (body turn, look up and down, where shots leave the gun) and adds
 partner revive and controller remapping. Only the owner's own sessions on the first level
-(`Geo_01a`) tested it; nobody has played the campaign through.
+(`Geo_01a`) and the first Assault Ship level (`RAS_01A`) tested it; nobody has played the campaign through.
 
 ## Existing work
 
@@ -56,6 +56,11 @@ Each item was checked in the owner's own sessions with log lines or recorded vid
 - **A second bolt on Player 1's half** ([lesson 103](../../playbook/lessons.md)). Player 2 fires after the manager's
   `Tick`, so its real first-person bolt was drawn on Player 1's half for one frame before being hidden. An
   `Interaction` attached to Player 1's viewport hides fresh bolts in `PreRender`, before anything is drawn.
+- **Black meshes in night vision** ([lesson 104](../../playbook/lessons.md)). With a helmet light on, whole pipes and
+  other meshes drew black in Player 2's half wherever Boss looked. The original mod switches Boss's light off while
+  Player 2's half is drawn, but the light kept `bLightPriorityOverride`, so meshes in its reach still chose it. The
+  remix clears that flag on both players' helmet lights while split screen is on. Checked in the owner's sessions with
+  recorded video, before and after.
 - **Stale muzzle flash.** Boss's third-person muzzle flash was sometimes read 50 to 80 units from the barrel, at the
   hip. The copy now uses the flash only when it is within 25 units of the bone barrel.
 - **Controllers.** `DeltaPads.dll` makes DualSense and DualShock 4 pads (HID) look like XInput pads, applies a button
@@ -76,7 +81,7 @@ Not released yet. When it is, the package will go into `<game dir>\GameData\Syst
 
 ## Known issues
 
-- None recorded beyond the untested areas in Next steps. Only the first level has been played.
+- None recorded beyond the untested areas in Next steps. Only the first level and the first Assault Ship level have been played.
 
 ## Next steps
 

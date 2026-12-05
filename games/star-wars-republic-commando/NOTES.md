@@ -27,6 +27,15 @@ Working notes for the split-screen remix. Private paths and logs are in `local/`
 - Player 2's real bolt is created after the manager's `Tick` and was drawn on Player 1's half for one frame.
   Hiding it in an `Interaction.PreRender` on Player 1's viewport removed it; the log shows the hook runs
   ("fresh-hide").
+- Night vision (`VisionNight`, `FlashlightOn`) lights `PlayerController.PlayerSpotLight` (offset 0x498): a
+  `DynamicLight` at the eye, radius 4000, brightness ramped to 200, `bLightPriorityOverride` true. The original mod's
+  `dinput8.dll` sets Boss's light to `LightType` 0 and brightness 0 while Player 2's half is drawn, then restores it.
+- With a helmet light on, static meshes (the torpedo-tube pipes on `RAS_01A`) drew black in Player 2's half while the
+  BSP around them was lit; a gamma-lifted video frame showed only film grain inside them. Clearing
+  `bLightPriorityOverride` on both lights in split screen made them draw lit (owner's video and play).
+- Not the cause, each tried and checked in play: hiding the HUD flashlight projector (it never had a texture), setting
+  `VisionMode.MotionBlur` to 0, swapping Player 2's night vision for a plain mode, and turning off body shadows (the
+  player bodies have none).
 - Copied bolts sat exactly on the line from the barrel (0 units sideways and up) on every logged frame.
 
 ## Derived
@@ -44,3 +53,5 @@ Working notes for the split-screen remix. Private paths and logs are in `local/`
 
 - 2026-12-05: aim-lag cause found and patched in `DeltaPads.dll`; shot-start comparison per player; second-bolt fix
   with `PreRender`; debug logging removed for the 1.0.27 build. All confirmed by the owner in play, not by a script.
+- 2026-12-05: black meshes in night vision on `RAS_01A`, fixed by clearing the helmet lights' priority override in
+  split screen (1.0.34), confirmed by the owner in play.
