@@ -253,3 +253,21 @@ now waits until no jump is armed or running and no event dialog is open. Reloadi
 mod's screen code (a stale pointer to the previous game's ship) that the normal quit-to-menu path never hits; clear
 such pointers before loading. Version restarts with an epoch number so messages from the old run are dropped, and test
 that the drop is needed: without it, hashes from before the restart were compared with the new run (games/faster-than-light).
+
+102. **In UE2, a body's aim bone can turn at a rate that falls with frame rate.** In Republic Commando,
+`APawn::UpdateSkeletalAiming` passes `AimSpeed * DeltaTime` as the bone director's rate, and
+`USkeletalMeshInstance::UpdateAnimation` multiplies by `DeltaTime` again when it adds that rate up each tick, so the
+bone turns `AimSpeed * dt^2` radians a frame. At 30 fps that is about 12 degrees a frame; at 250 fps it is 0.18, and a
+partner's body looked up and down seconds behind their view. A log of view pitch, `DesiredRotation` and the gun bone
+per frame separated the cases: the target was right every frame, the bone was slow. Script could not fix it
+(`AimSpeed` is a "static" property there), so a DLL patches the two reads of `AimSpeed` to return a speed divided by
+`dt` for player bodies only, after checking the original bytes. When a body or camera lags only on fast PCs, look for a
+rate multiplied by `dt` twice (games/star-wars-republic-commando).
+
+103. **In one-copy split screen, an actor made after your manager's `Tick` is drawn once before you can hide it.**
+Republic Commando's split-screen mods hide each player's real first-person shot from the other half
+(`bOnlyOwnerSee`) and show a copy from the third-person gun instead. Player 2's input runs after the manager ticks, so
+each of Player 2's bolts was visible on Player 1's half for one frame, as a second bolt inside Player 2's gun. Player
+1's bolts were fine, which hid the cause. Moving the hiding pass to an `Interaction`'s `PreRender` on the main
+viewport, which runs after every actor has ticked and before the scene is drawn, removed it. The interaction keeps no
+actor reference between frames, so it survives level changes (games/star-wars-republic-commando).
