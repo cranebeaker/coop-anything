@@ -15773,3 +15773,55 @@
   - https://steamdb.info/app/1104390/patchnotes/
   - https://ravenfieldcommunity.github.io/docs/en/Projects/ravenm.html
   checked: '2026-11-18'
+- game: 'Carnivores: Dinosaur Hunter'
+  year: 2010
+  engine: Tatem Games mobile engine (proprietary, Lua-moddable PC port)
+  project: coop_hunt + steam_relay
+  url: https://github.com/RaccoonRecomp/coop-anything/tree/game/carnivores/games/carnivores
+  other_urls:
+  - https://github.com/DinoHunter213/Carnivores-Modding-API
+  kind: mod
+  status: prototype
+  coop_scope:
+    players_visible: unknown
+    story: 'no'
+    enemies: 'yes'
+    world_state: unknown
+    items: unknown
+  players: up to 8 (per the API; only 2 attempted)
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: none
+  notes: 'The PC port of this mobile game already ships real built-in multiplayer (Lua net.* API: host-authoritative, automatic creature/hit sync, LAN discovery). games/carnivores adds a password gate, LAN auto-join, and a standalone Steam-relay helper (steam_relay, AppID 480/Spacewar pattern) so two players can connect without port-forwarding - source for both ships in this entry''s own folder as a small tool (AGENTS.md rule 7), not a separate repo. Self-tested against a live Steam account (lobby creation works); no two-account session has happened yet. See games/carnivores/README.md.'
+  sources:
+  - https://github.com/DinoHunter213/Carnivores-Modding-API
+  - https://github.com/RaccoonRecomp/coop-anything/tree/game/carnivores/games/carnivores
+  checked: '2026-12-04'
+  made_with_coop_anything: true
+- game: 'Carnivores: Ice Age'
+  year: 2011
+  engine: Tatem Games mobile engine (proprietary, Lua-moddable PC port)
+  project: coop_hunt + steam_relay
+  url: https://github.com/RaccoonRecomp/coop-anything/tree/game/carnivores/games/carnivores
+  other_urls:
+  - https://github.com/DinoHunter213/Carnivores-Modding-API
+  kind: mod
+  status: prototype
+  coop_scope:
+    players_visible: unknown
+    story: 'no'
+    enemies: 'yes'
+    world_state: unknown
+    items: unknown
+  players: up to 8 (per the API; only 2 attempted)
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: none
+  notes: 'Same PC port and same mods as the Carnivores: Dinosaur Hunter entry above - this install bundles both games under one executable (mod.json lists games ["dinohunter","iceage"]), so it is listed under both names. See that entry and games/carnivores/README.md for details.'
+  sources:
+  - https://github.com/DinoHunter213/Carnivores-Modding-API
+  - https://github.com/RaccoonRecomp/coop-anything/tree/game/carnivores/games/carnivores
+  checked: '2026-12-04'
+  made_with_coop_anything: true
