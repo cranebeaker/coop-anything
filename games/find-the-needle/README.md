@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Engine | Godot 4.7.2 (custom build), GodotSteam, native GDExtensions (libbeltcore, libterrain) |
-| Versions tested | Steam full game (app 5160800), game build 27182212 (as the mod reports it), FindTheNeedle.exe SHA-256 `9af47c3bc47899cafe6aa130515959cec219528267d59c9605ecffb3700c019a`, Windows 11 x64 |
+| Versions tested | Steam full game (app 5160800), EA V19.16 (title bar), game build 27182212 (as the mod reports it), FindTheNeedle.exe SHA-256 `9af47c3bc47899cafe6aa130515959cec219528267d59c9605ecffb3700c019a`, Windows 11 x64 |
 | Projects | [NEEDLE PARTY](https://github.com/Luna7070/needle-party), [NEEDLE CREW](https://github.com/Xerionty/needle-crew) (fork), demo-only: [AleDev11](https://github.com/AleDev11/FindTheNeedle-Coop-Mod), [Multiplayer Enhanced](https://www.nexusmods.com/findtheneedle/mods/33), [lionrealone](https://github.com/lionrealone/find-the-needle-multiplayer). See `data/directory.yaml`. |
 | QA level | NEEDLE CREW: automated (narrow, see QA). NEEDLE PARTY: none known to us. |
 | Last updated | 2026-12-06 |
@@ -98,9 +98,17 @@ DONE fails=0
 Host: `PASS guest_reached_world after 40.0s`. The fresh pile has 0 buildings and 0 money, so the
 number checks are weak; the backup and restore checks are the point of this test.
 
-Not covered: a save with a real factory (machines, belts), Steam relay between two PCs, more
-than two players, long sessions. NEEDLE PARTY's own `dev/mp_duotest.gd` covers machines and belts
-but needs a player save in slot 1; it was not run here.
+Factory test, same day: NEEDLE PARTY's `dev/mp_duotest.gd` with NEEDLE CREW 1.0.0 on a real save
+(414 machines, about 1,500 belt records) in slot 1 of each copy's own APPDATA. It builds, pours,
+sells, demolishes, cuts cables and drives a radar, drone, crane and excavator, then dumps every
+machine on both sides. Compared field by field (a script over the dumps, derived): all machines
+on both sides (414, then 419 after the test built 5); all 11 power fields equal; 21 of 87 getter
+fields differ on some machines, all moment-to-moment values (belt flow on about 10% of belts,
+progress timers, fuel seconds, some alert texts). The guest wrote a periodic and a `host_left`
+backup of that save. No script errors. The test aims the camera at machines, so screenshots
+during it can look upside down.
+
+Not covered: Steam relay between two PCs, more than two players, long sessions.
 
 ## How to play
 
@@ -108,6 +116,9 @@ NEEDLE CREW: download the release zip, run `install.bat`, start the game from St
 in the main menu, CREATE GAME, invite friends. Everyone needs the same version.
 
 ## Known issues
+
+- NEEDLE PARTY 1.3.1 draws its player list at the top right, over the game's HUD pill and the
+  belts-full warning on V19.16. NEEDLE CREW 1.0.1 moves it to the bottom right (checked on screen).
 
 - Game updates reset `override.cfg`: run `install.bat` again.
 - Restoring a backup names the save "Co-op backup (<host>)"; per-player items and positions are

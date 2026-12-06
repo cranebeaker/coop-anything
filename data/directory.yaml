@@ -15902,7 +15902,8 @@
   qa: automated
   notes: Fork of NEEDLE PARTY 1.3.1 (MIT) for the full game. Removes the anonymous log upload; guests keep backups of
     the shared world (every 5 minutes and when the host leaves) and can restore the newest into a free save slot.
-    Sync code is NEEDLE PARTY's. Automated two-copy test passed 16 of 16 checks on 2026-12-06 (fresh pile only, see
+    Sync code is NEEDLE PARTY's. Automated two-copy test passed 16 of 16 checks on 2026-12-06, and NEEDLE PARTY's
+    machine sync test ran on a real 414-machine save with only moment-to-moment values differing (see
     games/find-the-needle). Not compatible with NEEDLE PARTY sessions.
   sources:
   - https://github.com/Xerionty/needle-crew

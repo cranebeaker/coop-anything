@@ -61,6 +61,17 @@ Session start: 2026-12-06. Owner owns the full game (Steam) and the demo.
   fork; the fork adds no errors (the remaining ones are the game's autoloads being unknown outside
   the game).
 
+- In-game version seen in the title bar: EA V19.16.
+- NEEDLE PARTY's GitHub repo was archived on 2026-12-04 (seen when opening a PR on 2026-12-06):
+  no PRs or issues possible. The guest-backup patch on 1.3.1 sits on branch guest-backups.
+- Upstream-based branch (1.3.1 + backups) ran mp_backuptest: 16/16 passed, no script errors.
+- mp_duotest on a copy of an owner save (slot 1, 414 machines): see the write-up. The owner copied
+  the save into the test folder themselves.
+- Owner saw names drawn over HUD and an "upside down" view. Names: the corner player list at a
+  fixed 150 px from the top right overlaps the game HUD (screenshot). Fixed in 1.0.1 (bottom right),
+  checked on screen. Upside down: the owner's screenshot was taken during mp_duotest, whose aim_at
+  points the camera up at overhead belts. Not a bug.
+
 ## Unknowns
 - Whether NEEDLE PARTY 1.3.1 runs on the owner's build (V15.9 string vs "1.3.0 works with V16.4").
 - Whether mp_duotest (machines, belts) passes on this build: not run (needs a save in slot 1).
