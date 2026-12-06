@@ -56,11 +56,13 @@ Each item was checked in the owner's own sessions with log lines or recorded vid
 - **A second bolt on Player 1's half** ([lesson 103](../../playbook/lessons.md)). Player 2 fires after the manager's
   `Tick`, so its real first-person bolt was drawn on Player 1's half for one frame before being hidden. An
   `Interaction` attached to Player 1's viewport hides fresh bolts in `PreRender`, before anything is drawn.
-- **Black meshes in night vision** ([lesson 104](../../playbook/lessons.md)). With a helmet light on, whole pipes and
-  other meshes drew black in Player 2's half wherever Boss looked. The original mod switches Boss's light off while
-  Player 2's half is drawn, but the light kept `bLightPriorityOverride`, so meshes in its reach still chose it. The
-  remix clears that flag on both players' helmet lights while split screen is on. Checked in the owner's sessions with
-  recorded video, before and after.
+- **Night vision in split screen** ([lesson 104](../../playbook/lessons.md)). The original mod switches Boss's helmet
+  light off while Player 2's half is drawn. That left meshes black in Player 2's half where Boss looked, and the first
+  fixes made walls go dark on every shot, lit Player 2's half from Boss's light, or made Player 2's walls flicker as
+  Boss moved. `DeltaPads.dll` now patches the helper so Boss's light only goes to brightness 0 there (it keeps its place
+  in each object's light list), gives Player 2's light its priority only while Player 2's half is drawn, and patches
+  `Engine.dll` so a helmet light always takes one of an object's 4 real light places. Checked in the owner's sessions
+  with recorded video after each step, until all four cases were gone.
 - **Stale muzzle flash.** Boss's third-person muzzle flash was sometimes read 50 to 80 units from the barrel, at the
   hip. The copy now uses the flash only when it is within 25 units of the bone barrel.
 - **Controllers.** `DeltaPads.dll` makes DualSense and DualShock 4 pads (HID) look like XInput pads, applies a button

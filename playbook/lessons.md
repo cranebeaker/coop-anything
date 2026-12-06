@@ -272,12 +272,20 @@ each of Player 2's bolts was visible on Player 1's half for one frame, as a seco
 viewport, which runs after every actor has ticked and before the scene is drawn, removed it. The interaction keeps no
 actor reference between frames, so it survives level changes (games/star-wars-republic-commando).
 
-104. **In one-copy split screen, a light switched off for the other half can still claim the meshes it reaches.**
-Republic Commando's night vision lights a `DynamicLight` at the player's eye (`PlayerController.PlayerSpotLight`, radius
-4000) with `bLightPriorityOverride`, so a mesh in its reach takes it ahead of every other light. The original
-split-screen mod switches Boss's light off (`LightType` 0, brightness 0) while Player 2's half is drawn, but the
-override stayed: static meshes in Boss's reach kept choosing the dead light and drew completely black in Player 2's
-half, wherever Boss was looking. BSP around them was lit normally, which is the tell. Clearing
-`bLightPriorityOverride` on both players' lights while split screen is on fixed it. Three wrong guesses came first (the
-HUD flashlight projector, the vision mode's motion blur, body shadows); lifting the gamma of a recorded frame showed the
-black areas were whole meshes with only the visor's film grain on them, which pointed at lighting (games/star-wars-republic-commando).
+104. **In one-copy split screen, switch a light off for the other half by its brightness, not its type, and give each
+player's light its priority only in that player's half.** Republic Commando's night vision lights a `DynamicLight` at
+the player's eye (`PlayerController.PlayerSpotLight`, radius 4000, brightness 200, `bLightPriorityOverride`). The
+original split-screen mod's helper turns Boss's light off while Player 2's half is drawn (`LightType` 0, brightness 0)
+and back on after. `Engine.dll` keeps a light list per object: up to 32 lights in the order they arrived, of which only
+the first 4 light it for real; a light whose priority falls to 0 leaves every list, and an override light always has
+the top priority. That gave four bugs, each seen in the owner's recorded play: meshes drew black in Player 2's half
+where Boss looked (the dead light kept its override and its slot); with the override cleared, the dead light left
+the lists every frame and came back at the end in Boss's half, behind bolt and muzzle-flash lights, so walls went dark
+on every shot; with Boss's light left on, its brightness lit Player 2's half in the dark; and with Player 2's light
+holding the override in Boss's half too, Player 2's walls flickered as Boss moved. Wall lighting is drawn once and
+shared by both halves, so the wall light of one half must be redrawn for the other. What worked: the helper sets only
+the brightness to 0, so the light keeps its place; Player 2's light gets the override, and its revision is bumped, only
+while Player 2's half is drawn; and an override light always takes one of an object's 4 real places. Each step was a
+small `dinput8.dll` or `Engine.dll` patch after checking the original bytes. Wrong guesses came first (the HUD flashlight
+projector, motion blur, body shadows); per-half brightness from recorded videos, counted frame by frame, told the
+real fixes from the guesses (games/star-wars-republic-commando).

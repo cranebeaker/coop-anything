@@ -36,6 +36,18 @@ Working notes for the split-screen remix. Private paths and logs are in `local/`
 - Not the cause, each tried and checked in play: hiding the HUD flashlight projector (it never had a texture), setting
   `VisionMode.MotionBlur` to 0, swapping Player 2's night vision for a plain mode, and turning off body shadows (the
   player bodies have none).
+- `Engine.dll` (image base `0x10300000`), read by disassembly: the per-object light list is built at `0x104d6b10`
+  (called from `FActorSceneNode::Render` and the level's actor pass). It holds up to 32 entries of `0x34` bytes (count at
+  `+0x680`) in arrival order; only the first 4 become real lights (`cmp dword [ebp+0C],4` at `0x104d75ee`), the rest a
+  rough fill. The priority function at `0x104d4aa0` gives `0x7ffffffe` to an override light (or `LightEffect` 0x13) and
+  otherwise falloff times brightness; entries with priority 0 or less are dropped.
+- Actor bool bits at `+0x64` in this build: 0 `bLightPriorityOverride`, 1 `bLightObstructed`, 7 `bLightingVisibility`,
+  13 `bStatic`, 16 `bDeleteMe`. `+0x50` is the render revision; `FDynamicLight::Update` runs when it changes.
+- In split screen with night vision on (owner's videos, brightness per half counted frame by frame): with the original
+  helper, walls went dark on shots in both halves for as long as the bolt lived; with Boss's light left on in Player 2's
+  half, that half was lit by Boss's light in the dark; with Player 2's light holding its override in Boss's half,
+  Player 2's walls went dark and lit again as Boss moved, even with Boss's night vision off. With 1.0.44 none of these
+  showed (owner's play).
 - Copied bolts sat exactly on the line from the barrel (0 units sideways and up) on every logged frame.
 
 ## Derived
@@ -55,3 +67,6 @@ Working notes for the split-screen remix. Private paths and logs are in `local/`
   with `PreRender`; debug logging removed for the 1.0.27 build. All confirmed by the owner in play, not by a script.
 - 2026-12-05: black meshes in night vision on `RAS_01A`, fixed by clearing the helmet lights' priority override in
   split screen (1.0.34), confirmed by the owner in play.
+- 2026-12-05: that fix made walls go dark on shots; cause found in `Engine.dll` (4 real lights per object, lights
+  that switch off leave the lists). Replaced in 1.0.44 by the brightness-only switch-off, Player 2's priority in its own
+  half and the 4-place patch; all cases confirmed by the owner in play.
