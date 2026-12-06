@@ -9,8 +9,9 @@ Session start: 2026-12-06. Owner owns the full game (Steam) and the demo.
 - Native extensions shipped: libgodotsteam (GodotSteam), libbeltcore, libterrain, steam_api64.dll.
 - Renderer: D3D12 (override.cfg sets rendering_device/driver.windows="d3d12").
 - OS: Windows 10/11 x64.
-- Steam build id: unknown (appmanifest not read yet).
+- Game build: 27182212 (as NEEDLE PARTY's belt code reports it). Steam build id: unknown.
 - In-game version: unknown. A "V15.9" string appears in plain text in FindTheNeedle.pck.
+  NEEDLE PARTY's code (1.3.1) loads on this build without script errors (godot.log, 2026-12-06).
 - Stock override.cfg has only [rendering] settings. No mods folder in the owner's install.
 
 ## Package format (observed)
@@ -41,6 +42,25 @@ Session start: 2026-12-06. Owner owns the full game (Steam) and the demo.
 ## Decision (owner, 2026-12-06)
 - Fork NEEDLE PARTY (MIT, keep credits) rather than build from zero.
 
+## Work log 2026-12-06
+- Copied the install to a test folder (hashes of exe, pck, libbeltcore match). Added steam_appid.txt
+  there so the copy starts itself instead of Steam starting the real install.
+- Each test copy gets its own APPDATA (set in a .bat), so user:// points at a test folder.
+- mp_probe on this build: SaveManager API listed in the write-up. The dump holds the save key and
+  service keys: kept on the owner's PC only.
+- Tried to copy one owner save for mp_duotest: folder access to the saves folder was denied by the
+  session's permission system. Wrote dev/mp_crewtest.gd instead (fresh pile, no save needed).
+- Run 1: the guest test stalled after the host left. Cause (derived, not proven): SceneTreeTimer
+  stops when the game stops time in the menu; fixed by create_timer(s, true, false, true). The run-1
+  guest also logged "String formatting error: a number is required" right before closing, at the
+  moment its window was closed by hand; not seen in runs 2 and 3. Unknown origin.
+- Run 2: 15/15 guest checks passed, but the restored save was named after "Player 1": the host
+  leaves the player list before host_left. Fixed by remembering the host's name.
+- Run 3: 16/16 passed (15 guest, 1 host).
+- Parse check: Godot 4.7.2 Linux (official release, SHA-512 checked) --check-only on upstream and
+  fork; the fork adds no errors (the remaining ones are the game's autoloads being unknown outside
+  the game).
+
 ## Unknowns
 - Whether NEEDLE PARTY 1.3.1 runs on the owner's build (V15.9 string vs "1.3.0 works with V16.4").
-- What our fork should do differently: not decided yet.
+- Whether mp_duotest (machines, belts) passes on this build: not run (needs a save in slot 1).
