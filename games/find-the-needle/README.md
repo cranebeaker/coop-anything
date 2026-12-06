@@ -28,6 +28,8 @@ Discord, Reddit.
   machines, money, tech and missions per its README. Ships an opt-out anonymous log upload to a
   Discord webhook (the address is added to release zips only, scrambled in `models/rig.dat`).
   Its update button downloads from its own GitHub releases.
+  **The repo was archived (read-only) on 2026-12-04**, so it takes no more pull requests or
+  issues. NEEDLE CREW carries on from it.
 
 ## How the game works (for co-op)
 
@@ -115,4 +117,6 @@ in the main menu, CREATE GAME, invite friends. Everyone needs the same version.
 
 - Run `mp_duotest.gd` against a save with a factory and paste the result.
 - A two-PC test over Steam relay.
-- Offer the no-telemetry switch and guest backups upstream to NEEDLE PARTY as a pull request.
+- NEEDLE PARTY is archived, so upstream PRs are not possible. The guest-backup change as a clean
+  patch on 1.3.1 is on branch `guest-backups` of Xerionty/needle-crew, for anyone maintaining a
+  NEEDLE PARTY fork.

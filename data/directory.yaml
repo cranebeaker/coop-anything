@@ -15796,7 +15796,8 @@
   notes: For the full Early Access game (Steam app 5160800), not the demo. MIT. Fork of AleDev11's co-op mod with
     ideas from xRangerDE's Multiplayer Enhanced. README says pile, buildings, machines, money, tech and missions are
     synced. Release 1.3.1 on 2026-11-17; the Nexus page says 1.3.0 works with game V16.4. Ships opt-out anonymous
-    telemetry to the author's Discord. Loaded through autoload lines in override.cfg.
+    telemetry to the author's Discord. Loaded through autoload lines in override.cfg. The GitHub repo was archived
+    (read-only) by its owner on 2026-12-04; no reason given there. NEEDLE CREW is a maintained fork.
   sources:
   - https://github.com/Luna7070/needle-party
   - https://github.com/Luna7070/needle-party/releases/tag/v1.3.1
