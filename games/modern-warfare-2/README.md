@@ -4,11 +4,22 @@
 |---|---|
 | Engine | IW 4.0 (closed; id Tech 3 derived) |
 | Versions tested | Steam app 10180, build 25374375 (the 64-bit update of September 2026): `iw4sp.exe` x64, PE timestamp `0x6aaaa257`, SHA-256 `2F8C9CFDA1B8C0FB308FD9719577154E8222FC7654F5E8F1BF54579BCA69D805`, `version` dvar `IW4 2.0 build 14 Fri Oct 03 16:56:21 2025 win64`, Russian language set |
-| Projects | [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (formerly mw2_coop; campaign co-op over the network and split screen on one PC, v1.0.1, MIT); COD-MOD 3.223 campaign co-op pack (32-bit, 2020, abandoned) |
+| Projects | [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (formerly mw2_coop; campaign co-op over the network and split screen on one PC, v1.7.3, MIT); COD-MOD 3.223 campaign co-op pack (32-bit, 2020, abandoned) |
 | QA level | automated (two game copies on one PC, in-game scripted checks of the reworked set pieces, bots that fail every section of every campaign mission and check the restart, a bot tour of the start points of all 19 levels, split screen sessions with simulated gamepads, 8 campaign maps on each of the mod's own DirectX 11 and 12 renderers; the campaign has not been played through end to end by people) |
-| Last updated | 2026-11-13 |
+| Last updated | 2026-12-06 |
 
 ## Where things stand
+
+**Release 1.7.3 (2026-12-06).** Since 1.0.1 the project made eight more
+releases (1.5.0 to 1.7.3; [CHANGELOG](https://github.com/stxlvn/mw2_enhanced/blob/v1.7.3/CHANGELOG.md)). The larger additions: a network co-op
+watch that shows a silent partner or two games that went out of sync and brings them together at a checkpoint both PCs hold; checkpoints
+as in single player with a save per playthrough; text chat, push-to-talk voice and markers for the partner; the partner's game joins
+again by itself after a broken connection; updates from inside the game and a bug report zip from the pause menu; the game's own main
+menu as the front door; the split screen drawn as on the Xbox 360 on every build, and PlayStation, Switch and other pads without Steam
+Input; the mod's DirectX 11 / 12 renderers as fast as Direct3D 9, with FSR 3 and DLSS as temporal upscalers and shaders made before a
+level starts; byte signatures so the mod finds its addresses on game builds it was not made for. 1.7.3 fixes a desync of The Gulag's
+helicopter fly-in (the project's issue 34) whose cause was in the game's own code: see "A desync from an uninitialized engine value"
+under QA.
 
 **Release 1.0 (v1.0.0, 2026-11-13; fixes in v1.0.1, 2026-11-13,** also on [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)**).** On the current 64-bit Steam build, two players play the
 campaign together through the game's own Spec Ops co-op netcode, hosted and joined from the
@@ -52,7 +63,7 @@ replaced, and players who tried it found it rough.
   ([install guide](https://forum.alterware.dev/t/iw4x-singleplayer-install-guide/383)).
 - **IW4x** ([iw4x/iw4x-client](https://github.com/iw4x/iw4x-client)): open-source multiplayer
   client, not the campaign.
-- **Modern Warfare 2 Enhanced** ([stxlvn/mw2_enhanced](https://github.com/stxlvn/mw2_enhanced), MIT, v1.0.1, formerly mw2_coop, [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)):
+- **Modern Warfare 2 Enhanced** ([stxlvn/mw2_enhanced](https://github.com/stxlvn/mw2_enhanced), MIT, v1.7.3, formerly mw2_coop, [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)):
   this project, for the 64-bit build (an archive for the older 32-bit game and the iw4x-sp client too).
 
 ## How the game works (for co-op)
@@ -117,7 +128,7 @@ replaced, and players who tried it found it rough.
 
 ## What we changed
 
-All in [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (latest release v1.0.1 of 2026-11-13; an install archive with `winmm.dll` and the `mw2coop` folder, hosting and joining in the game's menus, no `.bat` launchers; the full change list is its [CHANGELOG.md](https://github.com/stxlvn/mw2_enhanced/blob/main/CHANGELOG.md)):
+All in [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (latest release v1.7.3 of 2026-12-06; an install archive with `winmm.dll` and the `mw2coop` folder, hosting and joining in the game's menus, no `.bat` launchers; the full change list is its [CHANGELOG.md](https://github.com/stxlvn/mw2_enhanced/blob/main/CHANGELOG.md)):
 - `winmm.dll` proxy that checks the build, runs console commands from a file, watches dvars
   and memory, logs co-op packets and script runtime errors.
 - Script loader replacement (`Scr_AddSourceBuffer`): own scripts plus load-time patches of the
@@ -319,10 +330,38 @@ Findings that are useful for other games on a D3D9 engine (details in the projec
   - Offline: the game's IWNet / Steam sign-in check no longer stops the split screen lobby, host or join (issue 21). Tried with the connection faked off in the test copy, not on a PC that is really offline.
   - A release archive of each build was extracted over a test copy and run for 100 s in a split screen session: no crash.
 
+### A desync from an uninitialized engine value (v1.7.3)
+
+A player's report (issue 34, 1.7.0 over Steam): The Gulag's helicopter fly-in went out of sync about 43 s in every time, the resync's
+checkpoint loads failed until the game called the two permanently out of sync, and at the landing the client stayed in the
+helicopter. Two copies of the 64-bit game
+reproduced it: every network pair diverged at level time 42950. Found step by step, each step logged on both PCs and compared frame by
+frame (the mod's `netwatch.c`, all off by default):
+- The additions to the game's own state hash, per frame: the first one that differed was a script value of the drones around the camp.
+- The game's random number draws, per frame: from that frame on the client drew two more, in `_mgturret::burst_fire_unmanned`.
+- A QA scenario that puts script values into the hash through `GetDvar` (each turret's fire state, target, the positions of its tags):
+  the same target and the same tag positions on both PCs, but the client's turret began to fire a frame earlier.
+- The turrets' engine state dumped at the start of each frame: equal on both PCs up to that frame.
+- The engine's aim and fire state calls hooked and logged: the aim at the target failed alike on both PCs (the point was out of range),
+  and the fire state still got the aim's output angles, which the aim writes only on success. The caller's stack slot held the
+  address of the turret's data, an address in the exe's data that differs in each process (the 64-bit exe has ASLR, DYNAMICBASE and
+  HIGH_ENTROPY): 26560.8 degrees on the host (not on target, no fire), 1.1e-18 on the client (on target, fire).
+
+Refuted on the way: a per-player config dvar that caps the drones (`r_gulag_lessdrones`, made the same on both PCs anyway) and the
+game's framerate smoothing. The fix fills the angles at the two call sites that pass such a buffer, before the call: the gun's own angles
+turned by 180 degrees, so a failed aim never counts as on target, the same in both games. Two network pairs then went through the
+fly-in in sync, with the client off the helicopter on both PCs. The 32-bit exe of the same game has no ASLR, so the leftover is likely
+the same on both PCs there (not checked). The method is now a pitfall in
+[desync-hunting.md](../../playbook/desync-hunting.md#pitfalls).
+
+The release smoke of 1.7.3 found a second fix that had never worked: 1.7.1 let a failed `Present` of a minimized window through, but a
+minimize and restore run showed that the failure (`0x88760872`) comes in the first frame after the restore, when the window is no longer
+minimized. Test a filter by making its failure happen, not only by starting the game with it.
+
 ## How to play
 
 See the [project's README](https://github.com/stxlvn/mw2_enhanced). Both players copy `winmm.dll` and the `mw2coop` folder from the
-[v1.0.1 release](https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.0.1) archive (or from [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)) into the game folder; the host picks Campaign -> co-op, the partner joins from
+[v1.7.3 release](https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.7.3) archive (or from [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)) into the game folder; the host picks Campaign -> co-op, the partner joins from
 the list, by address or by Steam invite; on one PC: Campaign -> Split screen.
 
 ## Known issues
