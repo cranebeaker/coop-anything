@@ -4,14 +4,14 @@
 |---|---|
 | Engine | IW 4.0 (closed; id Tech 3 derived) |
 | Versions tested | Steam app 10180, build 25374375 (the 64-bit update of September 2026): `iw4sp.exe` x64, PE timestamp `0x6aaaa257`, SHA-256 `2F8C9CFDA1B8C0FB308FD9719577154E8222FC7654F5E8F1BF54579BCA69D805`, `version` dvar `IW4 2.0 build 14 Fri Oct 03 16:56:21 2025 win64`, Russian language set |
-| Projects | [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (formerly mw2_coop; campaign co-op over the network and split screen on one PC, v1.7.3, MIT); COD-MOD 3.223 campaign co-op pack (32-bit, 2020, abandoned) |
+| Projects | [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (formerly mw2_coop; campaign co-op over the network and split screen on one PC, v1.7.4, MIT); COD-MOD 3.223 campaign co-op pack (32-bit, 2020, abandoned) |
 | QA level | automated (two game copies on one PC, in-game scripted checks of the reworked set pieces, bots that fail every section of every campaign mission and check the restart, a bot tour of the start points of all 19 levels, split screen sessions with simulated gamepads, 8 campaign maps on each of the mod's own DirectX 11 and 12 renderers; the campaign has not been played through end to end by people) |
 | Last updated | 2026-12-06 |
 
 ## Where things stand
 
-**Release 1.7.3 (2026-12-06).** Since 1.0.1 the project made eight more
-releases (1.5.0 to 1.7.3; [CHANGELOG](https://github.com/stxlvn/mw2_enhanced/blob/v1.7.3/CHANGELOG.md)). The larger additions: a network co-op
+**Release 1.7.4 (2026-12-06).** Since 1.0.1 the project made nine more
+releases (1.5.0 to 1.7.4; [CHANGELOG](https://github.com/stxlvn/mw2_enhanced/blob/v1.7.4/CHANGELOG.md)). The larger additions: a network co-op
 watch that shows a silent partner or two games that went out of sync and brings them together at a checkpoint both PCs hold; checkpoints
 as in single player with a save per playthrough; text chat, push-to-talk voice and markers for the partner; the partner's game joins
 again by itself after a broken connection; updates from inside the game and a bug report zip from the pause menu; the game's own main
@@ -19,7 +19,9 @@ menu as the front door; the split screen drawn as on the Xbox 360 on every build
 Input; the mod's DirectX 11 / 12 renderers as fast as Direct3D 9, with FSR 3 and DLSS as temporal upscalers and shaders made before a
 level starts; byte signatures so the mod finds its addresses on game builds it was not made for. 1.7.3 fixes a desync of The Gulag's
 helicopter fly-in (the project's issue 34) whose cause was in the game's own code: see "A desync from an uninitialized engine value"
-under QA.
+under QA. 1.7.4 fixes the mod's borderless full screen (see "A borderless device shows what exclusive full screen hid"), the
+Special Ops lobbies, and Multiplayer on the iw4x-sp client in the game's first seconds (see "A redirect that waits for
+identification leaves a window").
 
 **Release 1.0 (v1.0.0, 2026-11-13; fixes in v1.0.1, 2026-11-13,** also on [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)**).** On the current 64-bit Steam build, two players play the
 campaign together through the game's own Spec Ops co-op netcode, hosted and joined from the
@@ -63,7 +65,7 @@ replaced, and players who tried it found it rough.
   ([install guide](https://forum.alterware.dev/t/iw4x-singleplayer-install-guide/383)).
 - **IW4x** ([iw4x/iw4x-client](https://github.com/iw4x/iw4x-client)): open-source multiplayer
   client, not the campaign.
-- **Modern Warfare 2 Enhanced** ([stxlvn/mw2_enhanced](https://github.com/stxlvn/mw2_enhanced), MIT, v1.7.3, formerly mw2_coop, [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)):
+- **Modern Warfare 2 Enhanced** ([stxlvn/mw2_enhanced](https://github.com/stxlvn/mw2_enhanced), MIT, v1.7.4, formerly mw2_coop, [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)):
   this project, for the 64-bit build (an archive for the older 32-bit game and the iw4x-sp client too).
 
 ## How the game works (for co-op)
@@ -128,7 +130,7 @@ replaced, and players who tried it found it rough.
 
 ## What we changed
 
-All in [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (latest release v1.7.3 of 2026-12-06; an install archive with `winmm.dll` and the `mw2coop` folder, hosting and joining in the game's menus, no `.bat` launchers; the full change list is its [CHANGELOG.md](https://github.com/stxlvn/mw2_enhanced/blob/main/CHANGELOG.md)):
+All in [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (latest release v1.7.4 of 2026-12-06; an install archive with `winmm.dll` and the `mw2coop` folder, hosting and joining in the game's menus, no `.bat` launchers; the full change list is its [CHANGELOG.md](https://github.com/stxlvn/mw2_enhanced/blob/main/CHANGELOG.md)):
 - `winmm.dll` proxy that checks the build, runs console commands from a file, watches dvars
   and memory, logs co-op packets and script runtime errors.
 - Script loader replacement (`Scr_AddSourceBuffer`): own scripts plus load-time patches of the
@@ -358,10 +360,36 @@ The release smoke of 1.7.3 found a second fix that had never worked: 1.7.1 let a
 minimize and restore run showed that the failure (`0x88760872`) comes in the first frame after the restore, when the window is no longer
 minimized. Test a filter by making its failure happen, not only by starting the game with it.
 
+### A borderless device shows what exclusive full screen hid (v1.7.4)
+
+The mod's "borderless full screen" option creates the game's Direct3D 9 device windowed instead of exclusive. Two things the game
+did to its full screen window had never shown: it created the window at `vid_xpos` / `vid_ypos`, its place in windowed mode, and
+with `WS_EX_TOPMOST` (64-bit: the window parameters at rva `0x10d9a`, `CreateWindowExA` at `0x140011033`). Exclusive full screen
+moves the window over the monitor and is minimized when it loses the focus, so neither mattered. With the borderless device the
+owner saw a strip of the desktop above the game after playing in a window, and Alt+Tab showed the Windows cursor but not the
+other window. The fix moves the window to the adapter monitor's corner and drops `WS_EX_TOPMOST` when the device is made windowed.
+The QA launcher had hidden the first bug: it writes `vid_xpos 0` / `vid_ypos 0` into every test copy's config, so the check sets
+`vid_xpos 120` / `vid_ypos 80` and restarts the renderer. The second is checked by handing the foreground to a small window the
+way Alt+Tab does and reading which window is under its middle: the game on 1.7.3, the small window on 1.7.4 (64-bit and 32-bit).
+When a mod turns exclusive full screen into a borderless window, check the window's place and its topmost style.
+
+### A redirect that waits for identification leaves a window (v1.7.4)
+
+On the iw4x-sp client the mod turns the main menu's Multiplayer into a start of IW4x. It did so only once it had identified the
+game, 3 s after the game's window appeared, because its menu hooks need the identified build. A tester clicked Multiplayer in
+those first seconds; the client's own action ran: `iw4x-sp.exe` starts `iw4mp.exe` next to the game with `CreateProcessA` and
+quits, and Steam's `iw4mp.exe` opened Steam's multiplayer. The fix hooks the client's import of `CreateProcessA` from `DllMain`,
+before the game runs, and turns a start of `iw4mp.exe` into a start of IW4x's launcher. One trap: the client loads `iw4sp.exe`
+over its own image, so the PE headers at the image base in memory are the game's; the client's import table has to be read from
+`iw4x-sp.exe` on disk. QA puts `+startMultiplayer` on the game's command line, which runs the action before the mod has
+identified the game, with a stand-in `iw4x.exe` that writes a file when started; the test never lets the official multiplayer
+start. A build of the released source started the stand-in 2.5 s before identification; the build without the hook did not, and its log ended
+like the tester's. When a mod redirects a menu action, install the redirect before the first frame the player can click.
+
 ## How to play
 
 See the [project's README](https://github.com/stxlvn/mw2_enhanced). Both players copy `winmm.dll` and the `mw2coop` folder from the
-[v1.7.3 release](https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.7.3) archive (or from [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)) into the game folder; the host picks Campaign -> co-op, the partner joins from
+[v1.7.4 release](https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.7.4) archive (or from [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)) into the game folder; the host picks Campaign -> co-op, the partner joins from
 the list, by address or by Steam invite; on one PC: Campaign -> Split screen.
 
 ## Known issues
