@@ -191,7 +191,8 @@ above gives a feel for it.
 - Playbook: [triage](playbook/triage.md) · [research](playbook/research.md) ·
   [Discord bug mining](playbook/discord-export.md) · [reverse engineering](playbook/reverse-engineering.md) ·
   [tools](playbook/tools.md) · [how co-op mods work](playbook/how-coop-mods-work.md) ·
-  [engine families](playbook/engine-families.md) · [reviving mods](playbook/reviving-abandoned-mods.md) ·
+  [engine families](playbook/engine-families.md) · [SDS archive format](playbook/sds-archive-format.md) ·
+  [reviving mods](playbook/reviving-abandoned-mods.md) ·
   [networking](playbook/networking.md) · [Steam Spacewar relay](playbook/networking-steam-spacewar.md) ·
   [split screen](playbook/split-screen.md) · [console emulators](playbook/console-emulators.md) · [Switch](playbook/switch.md) ·
   [decomp and recomp](playbook/decomp-and-recomp.md) ·
