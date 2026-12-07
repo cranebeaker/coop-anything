@@ -6,7 +6,7 @@
 | Versions tested | Steam full game (app 5160800), EA V19.16 (title bar), game build 27182212 (as the mod reports it), FindTheNeedle.exe SHA-256 `9af47c3bc47899cafe6aa130515959cec219528267d59c9605ecffb3700c019a`, Windows 11 x64 |
 | Projects | [NEEDLE PARTY](https://github.com/Luna7070/needle-party), [NEEDLE CREW](https://github.com/Xerionty/needle-crew) (fork), demo-only: [AleDev11](https://github.com/AleDev11/FindTheNeedle-Coop-Mod), [Multiplayer Enhanced](https://www.nexusmods.com/findtheneedle/mods/33), [lionrealone](https://github.com/lionrealone/find-the-needle-multiplayer). See `data/directory.yaml`. |
 | QA level | NEEDLE CREW: automated (narrow, see QA). NEEDLE PARTY: none known to us. |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-07 |
 
 ## Where things stand
 
@@ -15,7 +15,8 @@ relay, one shared haystack, factory and money). NEEDLE CREW is a fork of it with
 guest-side backups of the shared world. NEEDLE PARTY's repo was archived on 2026-12-04, so NEEDLE
 CREW is where fixes land now (1.0.1 moves the player list off the game HUD). Automated tests ran on
 two copies on one PC: a fresh game (backup and restore) and a real 414-machine factory save
-(machine sync). A real play session between two PCs over Steam relay has not been tested.
+(machine sync). Two players also played over Steam relay on two PCs on 2026-12-06 and 2026-12-07
+(by hand, NEEDLE CREW 1.0.1, V19.16). Some hay actions that guests do by hand still need work.
 
 ## Existing work
 
@@ -116,7 +117,11 @@ progress timers, fuel seconds, some alert texts). The guest wrote a periodic and
 backup of that save. No script errors. The test aims the camera at machines, so screenshots
 during it can look upside down.
 
-Not covered: Steam relay between two PCs, more than two players, long sessions.
+Manual check, 2026-12-06 and 2026-12-07: two players on two PCs over Steam relay, NEEDLE CREW
+1.0.1, game EA V19.16. Played by hand, not a scripted test, so it does not raise the QA level.
+Some hay actions a guest does by hand did not come out right yet; the host's actions did.
+
+Not covered by automated tests: Steam relay between two PCs, more than two players, long sessions.
 
 ## How to play
 
@@ -125,6 +130,8 @@ in the main menu, CREATE GAME, invite friends. Everyone needs the same version.
 
 ## Known issues
 
+- Some hay actions a guest does by hand don't sync cleanly yet (seen in two-PC play over Steam
+  relay). The host's hay actions are fine.
 - NEEDLE PARTY 1.3.1 draws its player list at the top right, over the game's HUD pill and the
   belts-full warning on V19.16. NEEDLE CREW 1.0.1 moves it to the bottom right (checked on screen).
 - Game updates reset `override.cfg`: run `install.bat` again.
@@ -133,7 +140,10 @@ in the main menu, CREATE GAME, invite friends. Everyone needs the same version.
 
 ## Next steps
 
-- A two-PC test over Steam relay, then more than two players and a long session.
+- Fix the guest's hand hay actions, and add checks for them to `mp_crewtest.gd` so the fix is
+  tested by a bot.
+- An automated run of the tests between two PCs over Steam relay, then more than two players and a
+  long session.
 - Rerun `mp_crewtest.gd` and `mp_duotest.gd` on NEEDLE CREW 1.0.1 (both last ran on 1.0.0).
 - NEEDLE PARTY is archived, so upstream PRs are not possible. The guest-backup change as a clean
   patch on 1.3.1 is on branch `guest-backups` of Xerionty/needle-crew, for anyone maintaining a

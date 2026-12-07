@@ -76,4 +76,10 @@ Session start: 2026-12-06. Owner owns the full game (Steam) and the demo.
 ## Unknowns
 - Resolved 2026-12-06: NEEDLE PARTY 1.3.1 loads on V19.16 without script errors (godot.log), and
   mp_duotest ran on a 414-machine save (results in the write-up).
-- Open: behaviour between two PCs over Steam relay, with more than two players, in long sessions.
+- Open: more than two players, long sessions, an automated run between two PCs.
+
+## Work log 2026-12-07
+- Owner report: two players played on two PCs over Steam relay on 2026-12-06 and 2026-12-07,
+  NEEDLE CREW 1.0.1 and game EA V19.16 (latest of both). Manual play, not a scripted test.
+  Some hay actions done by hand by the guest still need work; the host's actions are fine.
+  Which hay actions, and what goes wrong: not recorded yet.

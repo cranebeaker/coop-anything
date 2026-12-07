@@ -15905,9 +15905,10 @@
     Sync code is NEEDLE PARTY's. Automated two-copy test passed 16 of 16 checks on 2026-12-06, and NEEDLE PARTY's
     machine sync test ran on a real 414-machine save with only moment-to-moment values differing (see
     games/find-the-needle). Both tests ran on 1.0.0 with game EA V19.16. 1.0.1 moves the player list off the game
-    HUD. Not compatible with NEEDLE PARTY sessions.
+    HUD. Two players played 1.0.1 by hand on two PCs over Steam relay (2026-12-06 and 2026-12-07); some hay actions
+    a guest does by hand don't sync cleanly yet, the host's do. Not compatible with NEEDLE PARTY sessions.
   sources:
   - https://github.com/Xerionty/needle-crew
   - https://github.com/Xerionty/needle-crew/blob/main/docs/QA.md
-  checked: '2026-12-06'
+  checked: '2026-12-07'
   made_with_coop_anything: true
