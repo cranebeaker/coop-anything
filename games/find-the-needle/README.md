@@ -12,8 +12,10 @@
 
 The full game is playable online in co-op today with NEEDLE PARTY (up to 8 players over Steam
 relay, one shared haystack, factory and money). NEEDLE CREW is a fork of it with no telemetry and
-guest-side backups of the shared world. Only a narrow automated test has been run (fresh game,
-two copies on one PC); a full play session with a large factory has not been tested.
+guest-side backups of the shared world. NEEDLE PARTY's repo was archived on 2026-12-04, so NEEDLE
+CREW is where fixes land now (1.0.1 moves the player list off the game HUD). Automated tests ran on
+two copies on one PC: a fresh game (backup and restore) and a real 414-machine factory save
+(machine sync). A real play session between two PCs over Steam relay has not been tested.
 
 ## Existing work
 
@@ -63,6 +65,12 @@ Discord, Reddit.
 - **Restore.** F9, gear, RESTORE NEWEST CO-OP BACKUP writes the newest backup into
   `SaveManager.next_free_slot()` with the game's own writer (never over an existing save).
   Load it with LOAD GAME and host.
+
+NEEDLE CREW 1.0.1:
+
+- **Player list over the HUD.** Problem: NEEDLE PARTY draws the corner player list at a fixed
+  150 px from the top right, which on V19.16 covers the game's HUD pill and the belts-full
+  warning (owner screenshot). Fix: the list moves to the bottom right. Checked on screen.
 
 ## QA
 
@@ -119,15 +127,14 @@ in the main menu, CREATE GAME, invite friends. Everyone needs the same version.
 
 - NEEDLE PARTY 1.3.1 draws its player list at the top right, over the game's HUD pill and the
   belts-full warning on V19.16. NEEDLE CREW 1.0.1 moves it to the bottom right (checked on screen).
-
 - Game updates reset `override.cfg`: run `install.bat` again.
 - Restoring a backup names the save "Co-op backup (<host>)"; per-player items and positions are
   the guest's view at backup time.
 
 ## Next steps
 
-- Run `mp_duotest.gd` against a save with a factory and paste the result.
-- A two-PC test over Steam relay.
+- A two-PC test over Steam relay, then more than two players and a long session.
+- Rerun `mp_crewtest.gd` and `mp_duotest.gd` on NEEDLE CREW 1.0.1 (both last ran on 1.0.0).
 - NEEDLE PARTY is archived, so upstream PRs are not possible. The guest-backup change as a clean
   patch on 1.3.1 is on branch `guest-backups` of Xerionty/needle-crew, for anyone maintaining a
   NEEDLE PARTY fork.

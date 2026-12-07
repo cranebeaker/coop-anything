@@ -10,7 +10,8 @@ Session start: 2026-12-06. Owner owns the full game (Steam) and the demo.
 - Renderer: D3D12 (override.cfg sets rendering_device/driver.windows="d3d12").
 - OS: Windows 10/11 x64.
 - Game build: 27182212 (as NEEDLE PARTY's belt code reports it). Steam build id: unknown.
-- In-game version: unknown. A "V15.9" string appears in plain text in FindTheNeedle.pck.
+- In-game version: EA V19.16 (title bar, seen later the same day). A "V15.9" string also
+  appears in plain text in FindTheNeedle.pck.
   NEEDLE PARTY's code (1.3.1) loads on this build without script errors (godot.log, 2026-12-06).
 - Stock override.cfg has only [rendering] settings. No mods folder in the owner's install.
 
@@ -73,5 +74,6 @@ Session start: 2026-12-06. Owner owns the full game (Steam) and the demo.
   points the camera up at overhead belts. Not a bug.
 
 ## Unknowns
-- Whether NEEDLE PARTY 1.3.1 runs on the owner's build (V15.9 string vs "1.3.0 works with V16.4").
-- Whether mp_duotest (machines, belts) passes on this build: not run (needs a save in slot 1).
+- Resolved 2026-12-06: NEEDLE PARTY 1.3.1 loads on V19.16 without script errors (godot.log), and
+  mp_duotest ran on a 414-machine save (results in the write-up).
+- Open: behaviour between two PCs over Steam relay, with more than two players, in long sessions.
