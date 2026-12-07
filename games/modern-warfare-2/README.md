@@ -4,14 +4,14 @@
 |---|---|
 | Engine | IW 4.0 (closed; id Tech 3 derived) |
 | Versions tested | Steam app 10180, build 25374375 (the 64-bit update of September 2026): `iw4sp.exe` x64, PE timestamp `0x6aaaa257`, SHA-256 `2F8C9CFDA1B8C0FB308FD9719577154E8222FC7654F5E8F1BF54579BCA69D805`, `version` dvar `IW4 2.0 build 14 Fri Oct 03 16:56:21 2025 win64`, Russian language set |
-| Projects | [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (formerly mw2_coop; campaign co-op over the network and split screen on one PC, v1.7.4, MIT); COD-MOD 3.223 campaign co-op pack (32-bit, 2020, abandoned) |
+| Projects | [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (formerly mw2_coop; campaign co-op over the network and split screen on one PC, v1.7.5, GPL-3.0-or-later since 2026-12-07, releases up to v1.7.5 MIT); COD-MOD 3.223 campaign co-op pack (32-bit, 2020, abandoned) |
 | QA level | automated (two game copies on one PC, in-game scripted checks of the reworked set pieces, bots that fail every section of every campaign mission and check the restart, a bot tour of the start points of all 19 levels, split screen sessions with simulated gamepads, 8 campaign maps on each of the mod's own DirectX 11 and 12 renderers; the campaign has not been played through end to end by people) |
-| Last updated | 2026-12-06 |
+| Last updated | 2026-12-07 |
 
 ## Where things stand
 
-**Release 1.7.4 (2026-12-06).** Since 1.0.1 the project made nine more
-releases (1.5.0 to 1.7.4; [CHANGELOG](https://github.com/stxlvn/mw2_enhanced/blob/v1.7.4/CHANGELOG.md)). The larger additions: a network co-op
+**Release 1.7.5 (2026-12-07).** Since 1.0.1 the project made ten more
+releases (1.5.0 to 1.7.5; [CHANGELOG](https://github.com/stxlvn/mw2_enhanced/blob/v1.7.5/CHANGELOG.md)). The larger additions: a network co-op
 watch that shows a silent partner or two games that went out of sync and brings them together at a checkpoint both PCs hold; checkpoints
 as in single player with a save per playthrough; text chat, push-to-talk voice and markers for the partner; the partner's game joins
 again by itself after a broken connection; updates from inside the game and a bug report zip from the pause menu; the game's own main
@@ -21,7 +21,10 @@ level starts; byte signatures so the mod finds its addresses on game builds it w
 helicopter fly-in (the project's issue 34) whose cause was in the game's own code: see "A desync from an uninitialized engine value"
 under QA. 1.7.4 fixes the mod's borderless full screen (see "A borderless device shows what exclusive full screen hid"), the
 Special Ops lobbies, and Multiplayer on the iw4x-sp client in the game's first seconds (see "A redirect that waits for
-identification leaves a window").
+identification leaves a window"). 1.7.5 fixes a crash when a minimized game in exclusive full screen is restored (see "An overlay
+hooks whatever the slot holds after a Reset") and an online Special Ops lobby taken for a split screen one (see "A mode flag that
+outlives its lobby"). After 1.7.5 the mod's license changed from MIT to GPL-3.0-or-later, with an additional permission (GPL
+section 7) for NVIDIA's DLSS SDK and AMD's FidelityFX libraries; releases up to 1.7.5 stay MIT.
 
 **Release 1.0 (v1.0.0, 2026-11-13; fixes in v1.0.1, 2026-11-13,** also on [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)**).** On the current 64-bit Steam build, two players play the
 campaign together through the game's own Spec Ops co-op netcode, hosted and joined from the
@@ -65,7 +68,7 @@ replaced, and players who tried it found it rough.
   ([install guide](https://forum.alterware.dev/t/iw4x-singleplayer-install-guide/383)).
 - **IW4x** ([iw4x/iw4x-client](https://github.com/iw4x/iw4x-client)): open-source multiplayer
   client, not the campaign.
-- **Modern Warfare 2 Enhanced** ([stxlvn/mw2_enhanced](https://github.com/stxlvn/mw2_enhanced), MIT, v1.7.4, formerly mw2_coop, [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)):
+- **Modern Warfare 2 Enhanced** ([stxlvn/mw2_enhanced](https://github.com/stxlvn/mw2_enhanced), GPL-3.0-or-later (MIT up to v1.7.5), v1.7.5, formerly mw2_coop, [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)):
   this project, for the 64-bit build (an archive for the older 32-bit game and the iw4x-sp client too).
 
 ## How the game works (for co-op)
@@ -130,7 +133,7 @@ replaced, and players who tried it found it rough.
 
 ## What we changed
 
-All in [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (latest release v1.7.4 of 2026-12-06; an install archive with `winmm.dll` and the `mw2coop` folder, hosting and joining in the game's menus, no `.bat` launchers; the full change list is its [CHANGELOG.md](https://github.com/stxlvn/mw2_enhanced/blob/main/CHANGELOG.md)):
+All in [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (latest release v1.7.5 of 2026-12-07; an install archive with `winmm.dll` and the `mw2coop` folder, hosting and joining in the game's menus, no `.bat` launchers; the full change list is its [CHANGELOG.md](https://github.com/stxlvn/mw2_enhanced/blob/main/CHANGELOG.md)):
 - `winmm.dll` proxy that checks the build, runs console commands from a file, watches dvars
   and memory, logs co-op packets and script runtime errors.
 - Script loader replacement (`Scr_AddSourceBuffer`): own scripts plus load-time patches of the
@@ -386,10 +389,44 @@ identified the game, with a stand-in `iw4x.exe` that writes a file when started;
 start. A build of the released source started the stand-in 2.5 s before identification; the build without the hook did not, and its log ended
 like the tester's. When a mod redirects a menu action, install the redirect before the first frame the player can click.
 
+### An overlay hooks whatever the slot holds after a Reset (v1.7.5)
+
+A tester on the 32-bit iw4x-sp client, with the borderless option off (exclusive full screen), minimized the game in split screen
+for about ten minutes and restored it: a black screen, then the game closed. The log ended with the mod's "nested Present" warning
+and `0xc00000fd` (stack overflow) 4 s after the device `Reset`. The mod hooks `Present` and other methods through the Direct3D 9
+device and swap chain vtables, takes its hooks out around a `Reset` and, up to 1.7.4, put them back right after it. The Steam
+overlay (`gameoverlayrenderer.dll`) hooks the same functions another way: a jump written into the first bytes of the function the
+vtable slot points to, and about a second after a `Reset` it hooks `Present` again in whatever function the slot points to then.
+That was now the mod's own hook. The overlay's saved original became the mod's hook while its older jump in d3d9's `Present` stayed,
+so d3d9's `Present` -> overlay -> mod -> d3d9's `Present` went round until the stack was gone. A diagnostic build that logged the
+stack and the first bytes of the hooked functions showed the overlay's frames on the stack and its `E9` jump at the start of the
+mod's hook, 1 s after the `Reset`. The fix puts the mod's hooks back 4 s after a `Reset`, on top of the overlay's, as the mod
+already did after a renderer restart.
+
+The test needs a real lost device. A minimized game in exclusive full screen loses it only when another process takes the
+foreground, and a script's `SetForegroundWindow` is refused by Windows' foreground lock unless a lone Alt key press comes first;
+then the taskbar gets the focus and the game is restored. The 1.7.4 release crashed that way at the first restore (32-bit iw4x-sp,
+split screen); builds of the fixed source went through 1 reset (32-bit) and 3 resets (64-bit) without a nested `Present` and kept
+drawing the split screen. When a mod hooks Direct3D next to overlays and must re-hook after a `Reset`, wait until the overlays have
+re-hooked, then hook on top.
+
+### A mode flag that outlives its lobby (v1.7.5)
+
+A tester pressed Special Ops' "Two players online" and got a split screen lobby; the next try worked. The mod keeps a split screen
+flag while its split screen lobby is open and clears it once the lobby's party has been gone for 3 s (its menu tick runs every
+250 ms). The game's own online button does not go through the mod's host path, which resets the flag, so an online lobby opened within
+those 3 s was taken for a split screen one: its title, and its Start started a split screen game. The fix puts a command that ends
+the leftover split screen state in front of the button's own menu script (a copy of the button's handler set with one more handler
+first); the Join buttons call it too. One test opens the online lobby 0.7 s after the split screen one was left: the fixed build
+opens an online lobby, and the same run with the drop taken out (a mutation) starts split screen. A second test drives the real
+buttons with menu key presses (Down three times, Enter about 2.3 s after the split screen lobby closed): the 1.7.4 release marks the
+lobby split screen, and the fixed 64-bit and iw4x-sp builds open the online lobby, also from the 1.7.5 release archives. When a mode
+flag has a grace period, end it on every path into another mode, the game's own buttons included.
+
 ## How to play
 
 See the [project's README](https://github.com/stxlvn/mw2_enhanced). Both players copy `winmm.dll` and the `mw2coop` folder from the
-[v1.7.4 release](https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.7.4) archive (or from [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)) into the game folder; the host picks Campaign -> co-op, the partner joins from
+[v1.7.5 release](https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.7.5) archive (or from [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)) into the game folder; the host picks Campaign -> co-op, the partner joins from
 the list, by address or by Steam invite; on one PC: Campaign -> Split screen.
 
 ## Known issues
