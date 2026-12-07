@@ -1,0 +1,50 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.13.35913.81
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "M2DEScriptHook", "M2DEScriptHook\M2DEScriptHook.vcxproj", "{8D715BC3-5BBC-42E2-9F0D-29FBAFB6490B}"
+	ProjectSection(ProjectDependencies) = postProject
+		{D4AAA849-F280-2B84-46B2-C9524602F05F} = {D4AAA849-F280-2B84-46B2-C9524602F05F}
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "libudis86", "shared\include\hooking\libudis86.vcxproj", "{D4AAA849-F280-2B84-46B2-C9524602F05F}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ExampleDLLPlugin", "ExampleDLLPlugin\ExampleDLLPlugin.vcxproj", "{A7650B52-67CB-406C-BD46-731ED539C9FE}"
+	ProjectSection(ProjectDependencies) = postProject
+		{8D715BC3-5BBC-42E2-9F0D-29FBAFB6490B} = {8D715BC3-5BBC-42E2-9F0D-29FBAFB6490B}
+	EndProjectSection
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release_Github|x64 = Release_Github|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{8D715BC3-5BBC-42E2-9F0D-29FBAFB6490B}.Debug|x64.ActiveCfg = Debug|x64
+		{8D715BC3-5BBC-42E2-9F0D-29FBAFB6490B}.Debug|x64.Build.0 = Debug|x64
+		{8D715BC3-5BBC-42E2-9F0D-29FBAFB6490B}.Release_Github|x64.ActiveCfg = Release_Github|x64
+		{8D715BC3-5BBC-42E2-9F0D-29FBAFB6490B}.Release_Github|x64.Build.0 = Release_Github|x64
+		{8D715BC3-5BBC-42E2-9F0D-29FBAFB6490B}.Release|x64.ActiveCfg = Release|x64
+		{8D715BC3-5BBC-42E2-9F0D-29FBAFB6490B}.Release|x64.Build.0 = Release|x64
+		{D4AAA849-F280-2B84-46B2-C9524602F05F}.Debug|x64.ActiveCfg = Debug|x64
+		{D4AAA849-F280-2B84-46B2-C9524602F05F}.Debug|x64.Build.0 = Debug|x64
+		{D4AAA849-F280-2B84-46B2-C9524602F05F}.Release_Github|x64.ActiveCfg = Release_Github|x64
+		{D4AAA849-F280-2B84-46B2-C9524602F05F}.Release_Github|x64.Build.0 = Release_Github|x64
+		{D4AAA849-F280-2B84-46B2-C9524602F05F}.Release|x64.ActiveCfg = Release|x64
+		{D4AAA849-F280-2B84-46B2-C9524602F05F}.Release|x64.Build.0 = Release|x64
+		{A7650B52-67CB-406C-BD46-731ED539C9FE}.Debug|x64.ActiveCfg = Debug|x64
+		{A7650B52-67CB-406C-BD46-731ED539C9FE}.Debug|x64.Build.0 = Debug|x64
+		{A7650B52-67CB-406C-BD46-731ED539C9FE}.Release_Github|x64.ActiveCfg = Release_Github|x64
+		{A7650B52-67CB-406C-BD46-731ED539C9FE}.Release_Github|x64.Build.0 = Release_Github|x64
+		{A7650B52-67CB-406C-BD46-731ED539C9FE}.Release|x64.ActiveCfg = Release|x64
+		{A7650B52-67CB-406C-BD46-731ED539C9FE}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {C13D037E-A204-4438-BE23-D5D34E43C831}
+	EndGlobalSection
+EndGlobal

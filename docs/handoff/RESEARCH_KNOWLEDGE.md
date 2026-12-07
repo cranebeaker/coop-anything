@@ -48,10 +48,8 @@
 
 ## F3. Script Lifecycle Hooks
 
-- **Only two confirmed hooks** (strings in exe):
-  - `onCreate` at `0x018a7b48`
-  - `onDestroy` at `0x018a7828`
-- **No per-frame hook name found in exe strings:** `onUpdate`, `onTick`, `onFrame`, `OnUpdate`, `Update` — **zero occurrences**.
+- **Hook-name strings found in the exe:** `onCreate` at `0x018a7b48`, `onDestroy` at `0x018a7828`, and `onTick` at file offset `0x1849960`. [audit B-08]
+- **Zero-occurrence result, scoped:** the searched generic names `onUpdate`, `onFrame`, `OnUpdate`, and `Update` had zero occurrences in that string search; this does not identify the callback invocation mechanism. [audit B-08]
 - **Related strings:** `callbacks` (`0x018a7b28`), `persistObject` (`0x018a7b38`), `MyScript` (`0x018a7aa8`).
 - **Script manager** creates globals `scripts` and `callbacks` tables.
 
@@ -180,11 +178,13 @@ So the accurate statement is: **no per-frame hook has been identified yet** — 
 
 **Resource stream grammar:** Sequence of `u32 typeIndex | u32 sectionSize` where `sectionSize` = byte distance to NEXT section. gui.sds = 88 sections.
 
-**Script section payload layout (EXACT):**
+**Script section layout (including the 8-byte section header; offsets are relative to the section start, so version sits at payload+8 and `fieldA` at payload+10):** [audit B-09]
 ```
-u16 version (2)
-u32 fieldA          ← RAM budget (== XML SlotRamRequired)
-12 zero bytes       ← always zero in every shipped archive
+u32 typeIndex       ← +0
+u32 sectionSize     ← +4 (byte distance to the NEXT section)
+u16 version (2)     ← payload+8
+u32 fieldA          ← payload+10 (== XML SlotRamRequired)
+12 zero bytes       ← always zero in every shipped archive checked
 directory records until section end
   u32 dirId
   u16 dirPathLen
@@ -208,13 +208,13 @@ off    = b
 for each chunk: off = align4(off) + chunkSize      # align4(x) = (x+3)//4*4
 fieldA = off - b
 ```
-This formula has been independently verified twice (560/560 and 564/564 sections across all shipped archives). The same value lives in two places: `fieldA` (u32 at Script-section payload+10) and `<SlotRamRequired>` of the matching `<ResourceInfo>` in the XML index. Header 0x1c = sum of all `<SlotRamRequired>`. Meaning: the engine lays all resources of an archive into ONE RAM arena in XML-index order; a Script resource's block starts at offset `ram_before`, so its first chunk's 4-byte alignment is governed by `ram_before mod 4`, not zero. `fieldA` is a **RAM budget**, not a digest and not a count of Lua objects.
+A fresh Phase 4 recheck matched **561/564** Script sections in the workspace as found; all three mismatches are in the installed, modified `pad1` archive (stored/predicted: sec8 54119/54118, sec9 55361/55364, sec10 3825/3824), while every pristine section checked matches. [audit 4.1.1] The same value lives in two places: `fieldA` (u32 at Script-section payload+10) and `<SlotRamRequired>` of the matching `<ResourceInfo>` in the XML index. Header 0x1c = sum of all `<SlotRamRequired>`. The arithmetic formula is confirmed offline; the interpretation that the engine lays all resources into ONE runtime RAM arena in XML-index order, or consumes that layout as described, remains a **hypothesis**, not a measured engine mechanism. [audit B-13][audit 4.1.5] `fieldA` is documented here as a declared RAM value, not as a proven runtime arena allocation and not as a Lua-heap measurement. [audit B-13]
 
 **The old patcher rule `fieldA += delta` is WRONG.** Growth of a chunk shifts paddings at the boundaries *and* changes `ram_before` (hence `b`, hence paddings) of every LATER Script resource in the same archive, so the declared values of later sections become stale. Correct rule: recompute the whole chain forward in section order.
 
 **Alignment absorbs small growths.** A +1 byte chunk growth inside a Script section does NOT change the section's correct `fieldA` (54118 stays 54118) because the 4-byte padding at a chunk boundary shrinks by one. Therefore `fieldA += delta` produces a **stale** value even for a +1 growth. `nilconst4` (+4) and `nilconst8` (+8) are genuinely consistent with the formula (54122 / 54126) and still crash, so fieldA staleness alone does not explain the crash.
 
-**Script GUID:** 16 bytes, stable per path. **Not** any of md5 / sha1 / sha256 / sha3-256 / blake2b / blake2s / crc32 over the path or over the chunk. **Re-verified this session (180 pairs over all 30 script files of pristine ingame.sds): 0 matches** → the GUID does NOT need to change when a chunk is patched.
+**Script GUID:** 16 bytes, stable per path. None of the tested digest constructions — md5 / sha1 / sha256 / sha3-256 / blake2b / blake2s / crc32 over the path or over the chunk — matched in 180 (guid, hash) pairs over all 30 script files of pristine `ingame.sds`. That disproves the tested constructions only; whether preserving the identifier is sufficient at runtime, or how the engine derives or uses it, remains **UNVERIFIED**. [audit B-27]
 
 ---
 
@@ -232,7 +232,7 @@ This formula has been independently verified twice (560/560 and 564/564 sections
 
 ## F10. M0 In-Game Results — the patched archive loads, then the engine breaks
 
-**All facts below come from real runs in `D:\Mafia2DE_test` with `drive2.py`.**
+**Historical session record (December 2026):** the rows below came from runs in `D:\Mafia2DE_test` with `drive2.py`; their run directories and screenshots were later deleted at the owner's request, so these rows cannot be independently re-verified today and are not fresh proof. [audit B-24]
 
 | # | Archive | SHA-256 (16) | File size | Uncompressed stream | Verdict |
 |---|---------|--------------|-----------|---------------------|---------|
@@ -245,8 +245,8 @@ This formula has been independently verified twice (560/560 and 564/564 sections
 
 - **The exit code is OS-provided:** `2147483651` = `0x80000003` = NTSTATUS `STATUS_BREAKPOINT`. The "crashed" verdicts are therefore OS-attested, not inferred. (`drive2.py` detects the exit via `proc.poll()` and prints `proc.returncode`; it never reads the Windows event log.)
 - **`3221225477` = `0xC0000005` = `STATUS_ACCESS_VIOLATION`** — a different fault, used by the GUI family (F11).
-- **The archive is accepted.** In every one of the five bisection runs the driver reached step 6 and took the `gameplay.png` screenshot successfully. The crash then happened during step 7 (`wait 20s`). So: archive accepted → Chapter 1 gameplay reached → engine `int3` within ~20 s.
-- **The marker never ran.** No `m0_*.txt` report exists in the test install, ever. **M0 is NOT achieved.**
+- **Historical "archive accepted" record.** The session transcript reports that in each of the five bisection runs the driver reached step 6 and took `gameplay.png`, and that the crash happened during step 7 (`wait 20s`). With the visual evidence deleted, treat this as a historical session record, not an independently reproduced result. [audit B-24]
+- **Marker execution was never observed or proven.** No `m0_*.txt` report was found in the test install; absence of a report does not prove that the marker never executed. **M0 is NOT achieved.** [audit B-06]
 - **Local timezone = UTC+2** (established by correlating a transcript UTC timestamp with an installed-file mtime). The single OS Application Error event (02.12.2026 23:21:44 local = 21:21:44 UTC = 02.12) belongs to run #6, **not** to the 03.12 runs; on 03.12 WER wrote no separate Application Error entries.
 - **Correction to an earlier reading of the session transcript:** the absence of `07_gameplay.png` in `m0_v2`/`m0_noop` proves nothing — that filename comes from an older `drive2.py`; the current driver writes `gameplay.png`, present in all five runs.
 
@@ -295,13 +295,14 @@ ingame.vramoff1.sds            843043 b17c1b0a879ce3e5
 ingame.xmltext.sds             843043 38a008424ac40447
 ```
 
-**Sharpened crash trigger (from the 17 runs):**
-- **Uncompressed stream LENGTH changing** ⇒ crash (`tail1/4/8`, `nilconst1/2/4/8`, `pad1`, `nilconst1_*`, `ramoff1000`)
-- **Script section's stored fieldA changing** ⇒ crash (`nilconst1/2` stale by +1/+2, `nilconst1_vars` sec9 +3, `nilconst1_sdsload` sec9 +1, `ramoff1000` +1000)
-- **Length-preserving content-only edit** ⇒ survives (`pm_broken` — ncode corrupted to 0x00100000, same length, chunk no longer parses)
-- **Zero stream bytes changed** ⇒ survives (`ramoff_other`, `hdrslotram1000`, `vramoff1`, `xmltext`, `samesize`, `rebuild`)
-- `nilconst4`/`nilconst8` are **formula-consistent** (fieldA = 54122 / 54126) and **still crash** → fieldA staleness alone does not explain the crash
-- The marker never ran in any crashing variant (no `m0_*.txt` report produced)
+**Observed correlations over the 17 tested axis variants, with the two earlier controls noted where included (not a causal rule):** [audit B-04]
+- Every tested variant whose uncompressed stream LENGTH changed crashed: `tail1/4/8`, `nilconst1/2/4/8`, `pad1`, `nilconst1_*`. [audit B-05]
+- Direct changes to a Script section's stored fieldA crashed in the tested rows: `nilconst1/2` stale by +1/+2, `nilconst1_vars` sec9 +3, `nilconst1_sdsload` sec9 +1, `ramoff1000` +1000 (with its length unchanged). [audit B-05]
+- One length-preserving, invalid-`ncode` edit survived: `pm_broken` (ncode corrupted to 0x00100000, same length). This shows only that this particular invalid corruption survived; it does not show that runtime Lua rejection is harmless or that valid chunk structure/content changes are safe, which remain untested. [audit B-12]
+- The tested zero-stream-byte-change rows survived (`ramoff_other`, `hdrslotram1000`, `vramoff1`, `xmltext`, `samesize`, `rebuild`).
+- `nilconst4`/`nilconst8` are **formula-consistent** (fieldA = 54122 / 54126) and **still crash** → fieldA staleness alone does not explain the crash.
+- No `m0_*.txt` report was produced in the crashing variants; marker execution was not observed or proven. [audit B-06]
+- All 12 axis crashes stopped before the Chapter-1/gameplay steps in the preserved run logs, whereas the historical original-M0 record places the crash after gameplay; equal exit codes do not prove one fault. [audit B-02][audit B-03]
 
 ---
 
@@ -315,7 +316,7 @@ ingame.xmltext.sds             843043 38a008424ac40447
 | `M0FULL` (ingame) | ⚠️ **INVALID** — see the correction below |
 | `v_read`, `v_fenv`, `v_pairs`, `v_io` (ingame) | ⚠️ **INVALID** — see the correction below |
 
-**Resolution (offline re-verification):** Every archive recorded as crashing has a **broken section table** (`check_sections` → "broken section table at offset 871835"). Every surviving one is intact. There is no second engine crash family — the GUI rows are a harness artefact. Do not attribute one to the other.
+**Resolution (offline re-verification):** Every archive recorded as crashing has a **broken section table** (`check_sections` → "broken section table at offset 871835"). Every surviving one is intact. This offline broken-table correlation is confirmed; the historical runtime crash/survive outcomes in the table were not re-run and no GUI run logs survive, so they stand as history, not fresh proof. [audit 4.4.2] There is no second engine crash family on this evidence — the GUI rows are a harness artefact. Do not attribute one to the other.
 
 > ### ⚠️ CORRECTION (2026-12-03, offline re-verification) — the "survived 90 s" rows are void
 >
@@ -337,10 +338,7 @@ ingame.xmltext.sds             843043 38a008424ac40447
 >    "c) marker report: absent". **No marker report was ever produced by any of them, so
 >    gameplay was never proven to be reached.**
 >
-> The only runs that actually reached gameplay are the `drive2.py` bisection runs in F10
-> (original, rebuild, same-size edit reached a gameplay screenshot; noop and both marker builds
-> reached gameplay and then hit `0x80000003`). Treat F10 as the only trustworthy run table, and
-> treat the GUI rows as "process alive at timeout" only.
+> The only runs recorded as reaching gameplay are the historical `drive2.py` bisection runs in F10 (visual evidence since deleted — historical session record, not independently reproduced). [audit B-24] Treat the GUI rows as "process alive at timeout" only.
 
 ---
 
@@ -372,12 +370,12 @@ Proven by targeted probes; each of these is a hypothesis that is now **disproven
 
 - **No total-stream-length field in the SDS header.** Header offset `0x08` = `0x4350` is the platform tag `PC\0\0`, **not** a size. There is no field anywhere in the 0x48-byte header that stores the uncompressed stream length.
 - **The XML carries no size / CRC / hash fields at all.** The full 57 014-byte XML was dumped: 147 `<ResourceInfo>` blocks; tag histogram `ResourceInfo / CustomDebugInfo / TypeName / SourceDataDescription / SlotRamRequired / SlotVramRequired / OtherRamRequired / OtherVramRequired` = **147 each**; the scripted search for `<Size>`, `<UncompressedSize>`, `<Length>`, `<CRC>`, `<Hash>`, `<Checksum>`, `<FileSize>` found **nothing**. A `<ResourceInfo>` for a Script resource carries only `TypeName`, `SourceDataDescription` ("not available") and the three RAM/VRAM numbers.
-- **The 16-byte script GUID is not a digest.** It is stable per path, but it matches none of md5 / sha1 / sha256 / sha3-256 / blake2b / blake2s / crc32 over either the path or the chunk. **Re-verified this session: 180 (guid,hash) pairs, 0 matches.**
+- **The 16-byte script GUID matches none of the tested digest constructions.** It is stable per path; md5 / sha1 / sha256 / sha3-256 / blake2b / blake2s / crc32 over either the path or the chunk: 180 (guid,hash) pairs, 0 matches. This disproves the tested constructions only — how the engine derives or uses the identifier, and whether preserving it suffices after mutation, is **UNVERIFIED** [audit B-27].
 - **The 12 reserved bytes after `fieldA` in a Script section header are zero in every shipped archive.**
-- **`fieldA == XML SlotRamRequired` holds exactly** in every archive, and `fieldA ≈ sum(chunk sizes) + small per-file overhead`.
+- **`fieldA == XML SlotRamRequired` holds exactly** in every checked archive (the three pristine backups: 242 sections, 0 mismatches — F15), and `fieldA ≈ sum(chunk sizes) + small per-file overhead`. [audit 4.2.1]
 - **Block-count hypothesis DISPROVEN.** Across all five bisection archives the compressed-block count is **192**, the section count is **147**, the type table is byte-identical (SHA `58c9a07d034507fd`, length 119) and the type-index sequence is byte-identical (SHA `ed10fefa8d52b6cf`). **Only the uncompressed stream length differs** (3 138 844 → 3 138 935 → 3 145 467). Growth does **not** add a 193rd block. Source: `out/probe_blocks.py`.
 
-**Consequence:** the crash cannot be explained by a stale length field, a stale checksum, a stale block count or a stale GUID. The remaining live candidates are (a) chunk *structure* (new nested prototype / extra instructions / extra constant) and (b) something the engine computes from the resource at runtime.
+**Consequence:** the checked structure excludes a stale length field, a stale checksum and a stale block count. A "stale GUID" explanation is neither supported nor excluded — no tested digest construction matched, but the engine's derivation/use of the identifier is unknown [audit B-27]. The remaining live candidates are (a) chunk *structure* (new nested prototype / extra instructions / extra constant) and (b) something the engine computes from the resource at runtime.
 
 ---
 
@@ -400,9 +398,7 @@ All of it derived offline from the exe, the archives and the game's own Lua DLL.
 These are the four paths the assert's callee probes (as `…​.xml`). **They are resources #13–#16 of
 `ingame.sds` — the same archive we patch, and *after* the patched resource #8 in stream order.**
 
-→ **Working hypothesis (G1):** if loading resource #8 aborts the archive load, the Human2
-configs are never registered, and the first human of the checked type hits the `int3` at
-`0xdb6178`. This also explains why the marker never ran: the police scripts were never loaded.
+→ **Working hypothesis, folded into H9 (formerly labelled G1):** if loading resource #8 aborts the archive load, the Human2 configs are never registered, and the first human of the checked type hits the `int3` at `0xdb6178`. This is a hypothesis, not an established causal chain, and it does not establish that the marker never executed or that the police scripts were never loaded. [audit B-29][audit B-06]
 
 ### F14b. The XML diff between the survivors and the crashers is ONE integer
 
@@ -412,24 +408,19 @@ configs are never registered, and the first human of the checked type hits the `
 - noop / old-marker / full-marker: the XML differs from ORIG **only** in block 8's
   `<SlotRamRequired>` — 54118 → **54209 / 60002 / 60741**. Header `0x1c` grows by the same delta.
 
-### F14c. The RAM tags are almost certainly not read by the engine
+### F14c. RAM-tag strings do have code references; runtime consumption remains unknown
 
-`SlotRamRequired` @`0x1890920`, `SlotVramRequired` @`0x1890930`, `OtherRamRequired` @`0x1890948`,
-`OtherVramRequired` @`0x1890960`, `TypeName` @`0x18908f8`, `SourceDataDescription` @`0x1890908`
-exist as strings in the exe but have **zero rip-relative references and zero 8-byte VA pointer
-tables**. Only `ResourceInfo` (`LEA @0x7357f7`) and `CustomDebugInfo` (`LEA @0x73581f`) are
-referenced, through a generic XML-DOM name lookup.
+The six RAM-tag strings have rip-relative LEA references: TypeName at `0x140735b49`, SourceDataDescription at `0x140735b67`, SlotRamRequired at `0x140735b80`, SlotVramRequired at `0x140735b96`, OtherRamRequired at `0x140735bac`, and OtherVramRequired at `0x140735bc2`. Their string addresses quoted earlier (for example `0x1890920`) are **RVAs**, not VAs. [audit 4.7.6] The references feed helper functions at `0x140735bf0` and `0x140735c80`; the old "zero rip-relative references / almost certainly inert" inference is refuted. [audit 4.7.6]
 
-→ The XML RAM numbers are most likely inert. The header sums (0x1c/0x20/0x24) may still be
-consumed — **the consumer was not found**.
+The zero-8-byte-VA-pointer-table observation alone does not establish inertness. No runtime consumer of the values was identified in the audit, and H10/H11 remain open hypotheses. [audit 4.7.6]
 
 ### F14d. The real Lua heap was measured — `fieldA` is NOT the Lua heap size
 
 > **Correction (2026-12-04):** the earlier title of this section, "the RAM-arena hypothesis is
-> dead", was **wrong**. `fieldA` *is* a RAM-arena budget (F8/F14e: the formula lays all resources
-> of an archive into one arena in XML-index order). What is dead is the narrower claim that
-> "`fieldA` must equal the Lua heap usage of the section". The measurement below disproves only
-> that.
+> dead", was **wrong as stated**. The offline formula reproduces the declared `fieldA` values
+> (F8/F14e); the *runtime* claim that the engine lays all resources into one arena in XML-index
+> order remains a **hypothesis**. [audit B-13] What the measurement below disproves is the
+> narrower claim that "`fieldA` must equal the Lua heap usage of the section".
 
 `local/mafia2de/m0/luamem.c` loads the chunks into the **game's own** `Lua_ReleaseDLL.dll` with a
 counting allocator (`lua_newstate` + `lua_setallocf`/`lua_getallocf` round-trip verified):
@@ -438,24 +429,24 @@ counting allocator (`lua_newstate` + `lua_setallocf`/`lua_getallocf` round-trip 
 |---|---|---|
 | police section (10 scripts) | 54 107 | **48 766** (`fieldA` = 54 118 → 11 % headroom) |
 | `PoliceMan.lua` original | 4 394 | 5 005 |
-| `PoliceMan.lua` noop splice | 4 394 | 5 005 |
+| `PoliceMan.lua` noop splice | 4 485 | 5 005 |
 | `PoliceMan.lua` full splice | 11 017 | 9 968 (ratio 0.90) |
+
+The no-op spliced chunk is **4 485 = 4 394 + 91** bytes; the full splice is **11 017** bytes. [audit B-11]
 
 **All four chunks load and run cleanly in the game's Lua** (`luaL_loadbuffer` ok, `pcall` rc=0).
 → *"fieldA does not cover the Lua heap"* is **disproven**; *"the chunk is malformed"* is
 **disproven**. The crash is not a Lua-heap problem and not a bad-chunk problem.
 
-### F14e. `fieldA` formula confirmed; the GUID is not content-derived
+### F14e. `fieldA` formula confirmed; no tested GUID digest construction matched
 
 `out/probe_fieldA.py` parsed every Script section of all **227 archives that ship Lua** (272
-sections):
+sections) in a historical run; that run was not repeated during this audit. [audit B-27]
 
 - `fieldA - sum(chunk)` takes values **0…85** (`fieldA == sum(chunk)` in 89/272 sections);
   `fieldA == size`, `size-26`, `size-18` and "end of last chunk − payload start" are **0/272**.
   The exact formula is **now known** (see F8).
-- The 16-byte identifier: across all 227 archives there is **not one** path whose content differs
-  while the id stays the same (0), and **not one** whose content matches while the id differs (0).
-  → **Keeping the old identifier when patching is correct**; the GUID is exonerated.
+- The 16-byte identifier: across the examined archives the historical run reported no path whose content differs while the id stays the same, and no path whose content matches while the id differs. This is evidence about the examined comparison sets and tested constructions only; it does not prove that reusing the GUID is sufficient at runtime or that the engine never content-derives it. [audit B-27]
 
 ### F14f. The "never run" experiment archives are broken — do not run them as-is
 
@@ -491,8 +482,9 @@ Measured per-section declared RAM vs section length (ingame.sds): sec0 Table 370
 ## F17. Other config files (no sizes)
 
 - `pc/sds/DataCL.txt` = `DataCL192488` (12 bytes)
-- `pc/sds_XX/sds_list.txt` — one per locale dir (br, cz, de, fr, it, jp, kr, latam, pl, ru, sc, spa, tc), 491 lines of resource names (e.g. `fmv\dlc_ja_2207.xml`)
-- `pc/sds_XX/dabing_resources.xml` — 941 600 bytes, lists source paths under `c:\p4v\buildmachine_luciano_rye_development\mafia2\edit\sounds\dabing\script\...`
+- `pc/sds_XX/sds_list.txt` — 491 lines of resource names (e.g. `fmv\dlc_ja_2207.xml`) in **br/jp/kr/latam/pl/sc/tc**, and **744 lines** in **cz/de/fr/it/ru/spa**. [audit 4.7.2]
+- `pc/sds_XX/dabing_resources.xml` — 941 600 bytes, lists source paths under `c:\p4v\buildmachine_luciano_rye_development\mafia2\edit\sounds\dabing\script\...`.
+- **`sds_en` has neither `sds_list.txt` nor `dabing_resources.xml`; these files were checked only in the locales named above.** [audit 4.7.2]
 - **No sizes in any of them.**
 
 ---
@@ -509,9 +501,9 @@ The `m0_*.txt` files that `drive2.py` polls come from the **offline `luamem32.ex
 
 ---
 
-## F20. Engine VEH swallows breakpoints before any debugger
+## F20. Checked crash-output probes were negative; the VEH mechanism is UNVERIFIED
 
-Running under `DEBUG_ONLY_THIS_PROCESS` produced only CREATE_PROCESS / LOAD_DLL / CREATE_THREAD events and then EXIT_DEBUG_EVENT — **no EXCEPTION_DEBUG_EVENT at all**, not even the loader's initial breakpoint. Consequently WER LocalDumps also produced no dump (the engine handles the exception itself and exits with 0x80000003). Debugging this crash from inside is a dead end without patching the VEH.
+The historical trace summary records only CREATE_PROCESS / LOAD_DLL / CREATE_THREAD events and then EXIT_DEBUG_EVENT, with **no EXCEPTION_DEBUG_EVENT recorded**. The configured WER LocalDumps directory was also empty when checked. [audit 4.5.5] These observations do not by themselves establish that an engine VEH swallowed the breakpoint, that the engine handled the exception, or that every debugger approach is a dead end; that mechanism remains **UNVERIFIED**. [audit 4.5.5]
 
 ---
 
@@ -531,9 +523,11 @@ Running under `DEBUG_ONLY_THIS_PROCESS` produced only CREATE_PROCESS / LOAD_DLL 
 | **H10** | **The engine stores or derives an expected uncompressed stream length (3 138 844) and any deviation aborts the archive load** | **Hypothesis, explicitly NOT confirmed (2026-12-04).** Supported: every length-changing variant crashed, including `tail1/4/8` (append at the stream tail, no Script section touched). Contradicted: the exe contains **no** occurrence of 3 138 844 in LE or BE u32 form (F18) — so the value is not hardcoded there. Where else it could live is **unknown** | Needs the shrink test and/or a Ghidra hunt for the length comparison |
 | **H11** | **The engine compares each Script section's stored `fieldA` against a value it recomputes, and a mismatch aborts the load** | **Hypothesis, explicitly NOT confirmed (2026-12-04).** Supported: `ramoff1000` changed only sec8's stored fieldA (2 stream bytes, same length) and **crashed**; `ramoff_other` changed only the XML slot of block 0 and **survived**. Contradicted: `nilconst4`/`nilconst8` are formula-consistent and still crash; `nilconst1_stale` has a stale fieldA and crashes for a different reason. **Hypothesis, not fact** | Needs the shrink test and/or a Ghidra hunt for the fieldA comparison |
 
-### The decisive experiment still missing (2026-12-04)
+### A discriminating experiment is still missing (2026-12-04); the proposal below is not decisive as specified [audit B-16]
 
-One variant would separate "the engine checks the **length**" from "the engine checks the
+**Audit correction [audit B-16]:** the grow-one-chunk/shrink-another compensation variant below changes two chunks at once, so a crash could not be attributed to a single axis, and the runbooks' "Variant C" (rename + compensation) is already length-neutral. Treat the text below as the historical proposal, not a validated experiment design. A replacement must be planned later with one explicit structural axis and a valid same-length control; none is designed here.
+
+One variant was proposed to separate "the engine checks the **length**" from "the engine checks the
 **fieldA**" from "the engine checks the **content**":
 
 > **A variant whose uncompressed stream length stays exactly 3 138 844 and whose stored fieldA
@@ -552,7 +546,7 @@ A **shrink** variant (stream −N instead of +N) is the cheap companion test: it
 
 ## U1–U13: Unresolved Questions
 
-1. **Per-frame callback?** No `onUpdate`/`onTick` *string* in the exe — but the absence of a string is not proof of absence of the mechanism (see F3). `PoliceMan.lua` defines `onTick`, so *some* mechanism exists; how the engine invokes it is unknown. (Delayed objects? `callbacks` table? Events?)
+1. **Per-frame callback?** The searched generic names `onUpdate`, `onFrame`, `OnUpdate`, and `Update` had zero hits in the checked exe string search; `onTick` does occur at exe file offset `0x1849960`, and `PoliceMan.lua` defines it, but the invocation mechanism is unknown (delayed objects? `callbacks` table? events?). [audit B-08]
 2. **`require` fallback to `package.loaders`?** If engine `require` fails on archive, does it try Lua loaders?
 3. **Runtime `package.cpath` / `LUA_CPATH`?** Does game honour env vars?
 4. **Actor creation from script?** Search `lua_api_map.json` for spawn/create/actor — not yet done.
@@ -560,8 +554,8 @@ A **shrink** variant (stream −N instead of +N) is the cheap companion test: it
 6. **Steam exports?** Does `steam_api64.dll` export `SteamAPI_SteamNetworking_v009`?
 7. **MafiaMP architecture details?** Only public docs — no code access (licence).
 8. **Why does a patched `ingame.sds` reach the Human2-config type check at all, ~20 s into gameplay?** The 8 rip-relative references to the global `0x14313a4c0` are known; the code that *sets* it is not identified. Also unknown: what exactly `[this+0x68]` holds and how it is supposed to match the global.
-9. **Length vs. structure vs. content.** A **valid** length-preserving structural change has never been run (`pm_broken` is length-preserving but *invalid*). Unknown whether a same-size **content** change with a recomputed fieldA chain survives — that is the decisive missing experiment.
-10. **Shrink vs. grow.** Every crashing variant so far *grew* the stream. Unknown whether a *shrinking* stream crashes too. This decides "length must equal 3 138 844" vs "length must not grow".
+9. **Length vs. structure vs. content.** A **valid** length-preserving structural change has never been run (`pm_broken` is length-preserving but *invalid*). Unknown whether a same-size **content** change with a recomputed fieldA chain survives. A discriminating experiment is still missing, but the previously proposed "Variant C" (rename + compensation) is **NOT** decisive as specified — the rename is already length-neutral and compensation adds a second axis; a replacement with one explicit structural axis and a valid same-length control must be planned later [audit B-16].
+10. **Shrink vs. grow.** All observed stream-length changes in the axis set were growth; `ramoff1000` crashed **without** a length change, so this question concerns the length axis specifically. Whether a *shrinking* stream crashes is still unknown, and the proposed test would help distinguish "exact length" from "growth is fatal". [audit B-05][audit B-15]
 11. **Where does the expected uncompressed stream length live, if anywhere?** Not in the SDS header (F13), not in the XML (F13), not in `sdsconfig.bin` (F16), not in `pc/sds/DataCL.txt` / `sds_list.txt` / `dabing_resources.xml` (F17), and **not as a u32 in the exe** (F18). Unknown.
 12. **Where does the expected `fieldA` live, if anywhere?** The formula reproduces it from the XML slots of the *preceding* resources, but the engine might compute it differently — the 14 localized copies of `dlc_betrayal_director.sds` have byte-identical chunks but different `fieldA` (78673/78674/78675/78676) because their other resources' localized MemFile tables differ. `dir_id` varies 1:1 with `fieldA` (390 distinct dirIds, none with two different fieldA), but **no hash over 16 candidate strings reproduces it** — it is a build-time artefact. Unknown.
 13. **The single unexplained u32 in the exe.** One LE hit for 842 537 at file offset `0x777c3`; 0 hits for 3 138 844 in either byte order. Unexplained, deliberately **not chased** (stop-order 2026-12-04).
@@ -573,7 +567,7 @@ A **shrink** variant (stream −N instead of +N) is the cheap companion test: it
 ### Round-trip Test (38/38 chunks)
 - Read chunk → rebuild unchanged → compare: **structural equivalence confirmed** (byte-identical impossible due to source string length encoding; parsed length consumes exactly declared size — invariant holds).
 
-### Offline Marker Test (8 env modes via `luahost32.exe` + `Lua_ReleaseDLL.dll`)
+### Offline Marker Test (10 environment modes listed below; historical result, not rerun during this audit) [audit B-10]
 - Spliced `PoliceMan` chunk (9 injected instructions: `CLOSURE`/`GETGLOBAL`/`TEST`/`JMP`/`MOVE`/`CALL` ×2) executed in:
   - `default`, `sandbox`, `noio`, `empty`, `proven`, `provenbare`, `provenpcall`, `provenio`, `provenall`, `gameG`
 - **All modes: rc=0, "call: ok"** (no crash)
@@ -596,19 +590,19 @@ A **shrink** variant (stream −N instead of +N) is the cheap companion test: it
 - 6 test functions, 31 checks: **ALL TESTS PASSED**
 - `test_round_trip`, `test_patch`, `test_patch_many`, `test_section_table`, `test_ram_budget`, `test_digest_stability`
 
-### In-game Bisection (F10) — **the decisive experiment**
-- 5 archives (control, rebuild-only, same-size, no-op, full marker) driven to gameplay with `drive2.py`.
-- Outcome: **3 survive, 2 crash with `0x80000003`**. The crash happens *after* gameplay is reached.
-- **The marker never executed** — no report file was produced in any run.
+### In-game Bisection (F10) — **historical session record**
+- 5 archives (control, rebuild-only, same-size, no-op, full marker) were driven to gameplay with `drive2.py` according to the preserved session record; the screenshots/run directories have since been deleted, so this is not a freshly reproduced result. [audit B-24]
+- Historical outcome: **3 survive, 2 crash with `0x80000003`**, with the crash recorded *after* gameplay in those original-M0 runs; this timing must not be generalized to the later axis crashes. [audit B-24][audit B-02]
+- **Marker execution was never observed or proven** — no report file was produced in any run. [audit B-06]
 
 ### Axis experiment (17 variants, 2026-12-04) — **the sharpened picture**
 - 17 variants covering stream-length, fieldA, XML, header, chunk-structure axes.
-- Outcome: **6 survive, 11 crash with `0x80000003`**.
-- **Sharpened trigger:** stream-length change OR Script-section fieldA change ⇒ crash; length-preserving content-only edit ⇒ survives.
-- **pm_broken** (ncode corrupted, same length) **survives** — chunk structure/content is not the trigger.
+- Outcome: **5 survive, 12 crash with `0x80000003`**; with the two earlier historical controls included, the count is 7/12. [audit B-03]
+- **Observed correlation, not mechanism:** every tested stream-length change and every direct stored-fieldA change crashed; the tested length-preserving content-only rows survived. All 12 axis crashes stopped before the gameplay steps, unlike the historical original-M0 post-gameplay record. [audit B-02]
+- **pm_broken** (ncode corrupted, same length) **survived** — this establishes only the outcome for that one invalid-`ncode` corruption; runtime Lua rejection was not observed and valid structure/content changes remain untested. [audit B-12]
 - **nilconst4/8** (formula-consistent fieldA, stream grows) **crash** — fieldA staleness alone doesn't explain it.
 - **ramoff_other/hdrslotram1000/vramoff1/xmltext** (0 stream bytes changed) **survive**.
-- **The marker never executed** in any crashing variant.
+- **Marker execution was not observed or proven** in any crashing variant; no marker report was produced. [audit B-06]
 
 ### Crash-Forensics Probes (offline, no game runs)
 - `probe_assert.py` → located the failing function via PE `.pdata`; found **0 direct call sites** (reached only via vtable).
@@ -732,8 +726,8 @@ Original install `pc/sds/tables/ingame.sds` = `f785015d6cd767db`, 842 537 B — 
 | **chunk** | Lua 5.1 bytecode block (compiled prototype) |
 | **SDS v19** | Game's custom archive format (zlib blocks, XML index, RAM budgets) |
 | **Script section** | Resource stream section of type `Script` containing directory of Lua chunks |
-| **fieldA** | u32 in Script section = RAM budget (= XML `SlotRamRequired`) |
-| **SlotRamRequired** | XML tag per resource = RAM budget |
+| **fieldA** | u32 in Script section = declared RAM budget (= XML `SlotRamRequired`; offline equality confirmed over 242 checked sections, runtime consumption unknown) [audit 4.2.1][audit 4.1.5] |
+| **SlotRamRequired** | XML tag per resource = declared RAM budget; whether the engine consumes it at runtime is unknown [audit 4.1.5] |
 | **marker** | Diagnostic Lua prototype spliced into shipped chunk to probe environment |
 | **spliced chunk** | Original chunk + injected `CLOSURE`/`CALL` prefix (9 instructions) |
 | **no-op probe** | A splice that changes chunk structure without doing anything observable — used to test whether *structure* alone triggers the crash |

@@ -664,3 +664,356 @@ U6. Есть ли у движка фиксированный лимит на RAM
   поиск строк/xref в exe.
 - `out/probe_section_chunks.py` — дамп всех чанков всех Script-секций.
 
+---
+
+## 2026-12-06: ScriptHook-first: внешний Lua в игровом state, реальный геймплей
+
+Актуальный статус и список запусков: `local/mafia2de/m0/hook_m0_20261206/STATUS_M0_HOOK.md`.
+Коротко о том, что уже подтверждено (все «works» — по свежим marker-файлам и скриншотам):
+
+- **M0-hook:** ловушка `dxgi.dll` (собрана из проверенных исходников) исполняет loose Lua
+  в игровом `lua_State` через `dofile`; маркер — свежий файл с UUID запуска.
+  Старые оффсеты hook-а (`manager+0xD8`) опровергнуты; правильная цепочка:
+  manager 0x38 → machine[0] → `lua_State` на machine+0x70; `luaL_loadbuffer` — 5-арг.
+- **Профиль/архив в безопасности:** fail-closed `version.dll` редиректит
+  Documents/AppData/профиль в run-каталог; suite 111 проверок PASS;
+  после каждого запуска хеши exe/`ingame.sds`/DLL и метаданные профиля не изменились.
+- **Автоматический проход в геймплей** (SendInput scancode через `hook_runner.py --ui-steps`):
+  splash → яркость → сложность → загрузка → катсцена → бой в Chapter 1
+  (скриншоты в `runs/api_43aa00a0…/`). В игровом Lua state `game.game:GetActivePlayer()`
+  возвращает живого `C_WrapperPlayer` (позиция совпала с `M01Part4` в декомпилированном `M01Main.lua`).
+- **API под пуппета:** `entitywrapper` = только `GetEntityByName/GUID`;
+  `CreateCleanEntity` в игровых скриптах не встречается. На сцене Town Hall
+  (декомпил `M01Part2Square.lua`) есть `corporal`, `williams`, `angelo`,
+  `itSoldier1..N`, `sicMan/sicWoman1..N`; движение — `entity:MoveEnt(posEntity, "WALK"|"RUN" [, dir])`.
+- **Отложенное выполнение — главный подводный камень:** `DelayBuffer:Insert`
+  из bare-dofile скрипта принимает вставки (`ok=true`), но callbacks не выполняются;
+  `createScriptInstance` (глобал gameplay state) создаёт настоящий script instance
+  (`scriptId=34`), его `Init` вызывается движком — но анонимные function values
+  в `DelayBuffer:Insert` тоже не срабатывают. `DelayBuffer` сериализуем
+  (`__save/__load/__persist`); в игровых скриптах callbacks всегда именованные
+  глобальные функции, `Insert(function…)` не встречается ни разу.
+  `CommandBuffer:Insert(self, {function…}, name)` анонимные функции использует свободно.
+- **Хук и потоки:** наш Lua всегда исполняется в watcher thread hook-а;
+  перезагрузка скриптов — F1 (`ScriptSystem::ReloadScripts`); периодический
+  игровой tick при необходимости добавляется в watcher hook-а.
+
+### 2026-12-06 (продолжение): co-op tick + первый управляемый puppet
+
+- **Tick реализован в hook-е** (`native_build2/dxgi.dll`, SHA-256
+  `552cbd9c1f92a45789e380d61dc77cfa5c0c9421f4181d1c26442a19cb2b4a98`): watcher
+  каждые 500 мс выполняет `scripts/coop_tick.lua` в live state. Это замена
+  нерабочим движковым очередям (DelayBuffer/CommandBuffer из hook-контекста —
+  опровергнуты в трёх независимых прогонах v1–v3: вставки ok=true, callbacks
+  никогда не выполняются, даже через настоящий script instance).
+- **PUPPET MILESTONE подтверждён** (`runs/puppet_836106ef8cd64cefbdda6d819cca636a/`):
+  на тике 53 внешний tick-скрипт нашёл активного `corporal` и выполнил
+  `SetPos=true` на `Math:newVector():set(px+2, py, pz+2)`; `new_pos` точно совпала
+  с player_pos+(2,0,2), `invulnerability=true` принято. 520+ тиков без краша.
+  Движок миссии затем сам переместил corporal — т.е. сюжетные NPC управляются
+  сценарием, для co-op puppet нужна собственная сущность.
+- **UI-проход до геймплея (итоговый, `ui_steps_puppet3.json`):** wait 12 →
+  Esc x6 (скип dev-логотипов и асинхронного 2K STATUS dialog — Enter логотипы
+  НЕ скипает) → wait 4 → Enter x6 (New Story → сложность → загрузка) → wait 25 →
+  три цикла «wait 10 → Esc → wait 1 → Enter» (скип катсцен по рецепту владельца).
+  Проваленный вариант с 2 Esc: на 27-й секунде всё ещё крутился логотип d3t,
+  6 Enter ушли до появления меню — весь прогон остался в менюшном state.
+- **MoveEnt подтверждён** (`runs/puppet_14db766e839c4acbb54a8393f6d2b52a/`):
+  `corporal:MoveEnt(player, "WALK")` из tick → NPC дошёл до игрока (~0.6 м),
+  SyncObject `IsDone=true`. Полный управляемый цикл: SetPos + MoveEnt + SyncObject.
+- Дальше: собственная сущность вместо сюжетной, файловый мост Lua↔Python↔UDP
+  (`io`/`os`/`package` в state есть), второй клиент по playbook
+  `multi-instance-testing.md` (hard-link install per copy, single-instance
+  check, pid-scoped kills) и `bots-and-playbooks.md` (боты без fake input).
+
+
+### 2026-12-07: второй реальный инстанс на одном ПК (вариант B)
+
+- **Root cause краша копий install (confirmed): отсутствие каталога `EDIT` рядом
+  с `pc/`.** Копии `client_b`/`client_c` падали с int3 `0x80000003` @
+  exe+0xdb6d84 через ~6.5 с (под ProcDump int3 проглатывается и игра доходит до
+  CRT `abort()` → `__fastfail(7)` @ exe+0x158bc39). Бисекция: каталог exe (не
+  cwd) → сам путь, не файлы → не имя/длина пути → копирование `EDIT` (53 MB,
+  622 файла: profiles/, APEX/, config/, vfs.bin и т.д.) полностью лечит.
+  `EDIT` содержит per-install состояние, поэтому в каждую копию кладётся
+  приватная копия, НЕ junction. Фикс в `provision_client.py`; контроль
+  `runs/marker_a18b396aa2a64fe39c0ceced81062700/` (client_c с EDIT): 3/3 UI.
+- **Single-instance check (confirmed): mutex `Mafia2 Launcher Super Mutex`.**
+  При живом A второй процесс получает `CreateMutexA` err=183 и штатно
+  exit(0) за ~1 с (`runs/marker_10350e9a4adf4aabb6a5475fccf9ad41/`). В
+  `isolation/src/isolation.cpp` добавлены env-gated detours
+  CreateMutexA/W + OpenMutexA/W: логируют все имена; при `PROBE_INSTANCE_TAG`
+  + `PROBE_MUTEX_RENAME` (подстроки через ';') имя дописывается `#<tag>`.
+  Билд `isolation/build_multi/version.dll` SHA-256
+  `30D8C827B5F9D906FC65E199B405D6DEBE7D55837FFB90B58D6CE8CB5D15F556`.
+- **Dual menu-only (confirmed):** `runs/marker_05534d9eaf304f5b8e8b68343d1024f6/`
+  (A) + `runs/marker_56ae371d2f0745acad74b1dd69a94f66/` (B): оба m0_hook=true,
+  3/3 UI, профили и installed hashes чистые, Steam не нужен.
+- **Dual gameplay (partial):** `runs/puppet_d2f0b2e9ad2c42fd9ffb240196cf6292/`
+  (A): 14/14 UI, puppet до t570, полный run. B
+  (`runs/puppet_b8485dc0de2443739f711f3ff06b860e/`): 14/14 UI, PUPPET_SET tick 78,
+  PUPPET_MOVE tick 88 ok=true, но natural_exit=0xC0000005 после ~t250 (~125 с
+  геймплея). **Контроль solo B** (`runs/puppet_d834d382cbda4e38848b7759ba14fb93/`):
+  14/14 UI, дожил до t380, natural_exit=null — одиночный B стабилен. Причина AV
+  в dual **unverified** (кандидаты: watcher-thread Lua race, интерференция
+  инстансов); при повторении — ProcDump на B.
+- Инструменты: `dual_menu_test.py` (два runner'а, per-instance env, staggered
+  start), `path_probe.py`/`cwd_cross_test.py` (изолированные observation-запуски),
+  `analyze_dump.py` + `disasm_at.py` (minidump + capstone RVA disasm).
+
+### 2026-12-07 (продолжение): M1 — синхронизация позиции между двумя живыми клиентами
+
+- **Файловый мост работает (confirmed):** stage `coop` в `hook_runner.py`
+  (`make_coop_tick_script`) + `dual_menu_test.py --stage coop`. Общий каталог
+  `D:\Mafia2DE_test\coop_bridge\dual_<ts>\` (вне redirect-roots, уникален на
+  прогон). host пишет `host_pos.txt` (`tick x y z`) каждый тик; client читает,
+  и на свежем host tick делает puppet-NPC `SetPos(host + 2x)`.
+- **v1 (`coop_ff64d0994a8d474d8cc6dd7e083d4287` A + `coop_9086a75e4b724d4bab2454eb0cc02a34` B):
+  оба выжили полный run, SYNC подтверждён:** `puppet_pos == host_pos+(2,0,0)`
+  с точностью до 4 знаков на всём overlap; B продолжал читать stale-файл после
+  штатного завершения A (host_tick застыл на 577). Но host-центр круга был
+  захвачен на менюшном тике (player уже существует в (0,0,0)) → A гнал игрока
+  по кругу вокруг начала координат, а puppet B телепортировался туда же.
+- **v2 (`coop_8ca8e2f29452428ca72c7fc43219ba65` A + `coop_aff8db28ca164322945107202f135d15` B):
+  мировой sync подтверждён.** Фикс: центр круга захватывается не раньше тика
+  120 и никогда из нулевой позиции; client игнорирует нулевой host pos. A:
+  круг r=3 вокруг реального спавна (-170,-304,-234), 580+ тиков. B: SYNC
+  t80–t140, puppet_pos точно host+2x в мировых координатах. B умер с
+  0xC0000028 (STATUS_BAD_STACK) на ~t146, UI 13/14.
+- **Стабильность dual — главный открытый риск:** B крашится только в dual
+  (v1 dual-gameplay: 0xC0000005 ~t250; v2 coop: 0xC0000028 ~t146; solo B и
+  v1 coop B — полные run'ы). Гипотеза: watcher-thread Lua race (2 Гц Lua из
+  watcher-потока во время стриминга/катсцен). Добавлен `dual_watchdog.py`:
+  procdump64 `-e -ma` на процесс B + расстановка окон A влево/B вправо
+  (950x540) через Win32 SetWindowPos.
+
+- **v3 (`coop_8a4e7b56e6124b98ac5e1b557a968f86` A + `coop_1b3d07ac2c294af7ac04af48938ebce1` B):
+  полный чистый прогон.** Оба natural_exit=null, 14/14 UI. A кружит по
+  r=3-окружности вокруг спавна 576+ тиков; B SYNC t270–t350, puppet_pos точно
+  host+2x в мировых координатах; после остановки A (host_tick=576 застыл)
+  сюжетная миссия B вернула corporal на исходную (-180,-283,-231) — puppet
+  без внешних данных не удерживается, нужен постоянный контроль или
+  собственная сущность. `dual_watchdog.py` расставил окна (A слева, B справа,
+  950x540) и держал procdump на B — краша не было, дамп не понадобился.
+- **Итог M1 (confirmed, 3 независимых прогона):** позиция игрока A доходит до
+  B за один 500 мс тик, B телепортирует puppet в мировые координаты A.
+  Задержка ~0.5–1 с. Канал: файл в общем каталоге, заменяется на UDP без
+  изменений ролей. Открытые риски: watcher-thread Lua race (2 краша в 4
+  dual-gameplay прогонах), сюжетный NPC возвращается миссией.
+
+- **v4 (`coop_16307c9ac3ed479392d322c3203f94df` A + `coop_9fdd331be7604eb2b0a779b9f64cc5a7` B,
+  native_build3 game-thread tick): крашей нет, но sync не состоялся.**
+  Оба natural_exit=null, 14/14 UI. Два независимых дефекта:
+  1. A перестал тикать на ~tick 136 (~100 с uptime, за ~20 с до запуска B):
+     bridge host_pos.txt застыл на 136, HOST_POS в маркере заканчивается на
+     130. Solo build3 в тех же условиях круга дожил до tick 510 — обрыв
+     dual-специфичен или фазовый (engine перестал вызывать lua_pcall в main
+     state: пауза/катсцена — unverified до телеметрии build4).
+  2. B захватил corporal на tick 32 (до геймплея): SetPos ни разу не сдвинул
+     его к цели, позиции в SYNC — сюжетные, позже миссия увела NPC на
+     исходную. В v3 захват был на tick 78 (геймплей) и SetPos работал.
+- **native_build4 (dxgi.dll `f70457abc91db0a5f6b77c3e40930312c86661c416d3fa637fc32ab06f08de12`,
+  347648 байт): гибридный тик + телеметрия.** Game-thread detour остаётся
+  основным; watcher подхватывает тик, если detour отсутствует ИЛИ game-thread
+  тик молчит >4 с (до первого game tick — тоже watcher). Общий re-entrancy
+  guard TryBeginTick/EndTick для обоих путей. Watcher раз в 10 с пишет
+  `tick diag: pcalls=... main=... gameTicks=... lastGameTickAgeMs=...
+  tickFailures=... hookActive=...` — по ним видно, замёрз ли pcall движка
+  или режет фильтр main state. Lua: захват puppet не раньше tick 60;
+  PUPPET_MISS — если после SetPos puppet 3 проверки подряд дальше 1.5 м от
+  цели, target сбрасывается и перезахватывается (cooldown 20 тиков).
+- **M2 подготовка:** `coop_relay.py` (UDP send/recv поверх файлового моста)
+  прошёл loopback smoke: свежая однострочная запись доходит, torn write
+  отбрасывается. `dual_menu_test.py --udp` поднимает РАЗНЫЕ bridge-каталоги
+  для A/B и пару relay на 127.0.0.1:<27000+ts%500>; Lua не меняется.
+
+- **v5 (`coop_d76a40362e724580a4d431c868c0397f` A + `coop_88004cb7f45843bda4f8e39f1533fab5` B,
+  native_build4 гибрид): M1 восстановлен, обрыв v4 объяснён телеметрией.**
+  Оба natural_exit=null, 14/14 UI. `tick diag` A: pcalls растут (~23/с), но
+  main=352 и gameTicks=135 замерзают — **движок продолжает вызывать
+  lua_pcall, но НЕ с main state GetL()**: после ранней фазы весь pcall идёт
+  с другими L (корутины; фильтр L==GetL() отсекает всё). Гипотеза «pcall
+  прекращается» refuted; «main-state pcall прекращается» confirmed
+  (runs/coop_d76a40362e724580a4d431c868c0397f/ScriptHook_suffix.log).
+  Watcher-fallback подхватил после 4 с тишины: A HOST_POS дошёл до 540
+  (конец run), B SYNC t240–t310 со свежими host_tick 462→532 и puppet_pos
+  точно host+2x. PUPPET_MISS отработал по замыслу: после остановки A
+  сюжетка увела corporal → drop → перезахват. Крашей нет — второй чистый
+  dual на detour-билдах (v4, v5) против 2/4 на watcher-only.
+- **Следствие для архитектуры тика:** полностью race-free тик возможен только
+  на корутинных pcall (убрать фильтр L==GetL()) или через detour lua_resume;
+  текущий гибрид race-free лишь в ранней фазе (~первые 135 тиков). Оставлено
+  как компромисс: 2 Гц watcher-тик в поздней фазе — тот же риск, что у
+  build2, но detour закрывает раннее окно стриминга, где были краши.
+- **M2 (UDP) и chaos:** по repo skills coop-networking/coop-sync-testing
+  транспорт проверяется с impairment: `dual_menu_test.py --udp
+  --chaos-profile bad_wifi --chaos-seed N` вставляет `tools/chaos/chaos.py
+  relay` между A send и B recv (A→chaos→B). Протокол absolute-pos+tick:
+  loss/reorder/duplicates гасятся проверкой ht>last_htick; bit-flip
+  corruption без checksum — known limitation (редкий неверный пакет
+  самовосстанавливается следующим, 0.5 с).
+
+- **v6 (`coop_a9795825987a426e8e93ec4837553f17` A + `coop_9f372a051fed4cde8a286896daa4c098` B):
+  M2 UDP confirmed.** Раздельные bridge-каталоги `dual_1796618624_a/b`,
+  единственный канал — UDP loopback :27124. B/host_pos.txt = точная копия
+  A/host_pos.txt (tick 544), в каталоге A client_pos.txt отсутствует. B SYNC
+  t240–t310, puppet=host+2x, host_tick растёт. Оба clean, 14/14.
+- **v7 (`coop_ecf354afa6a14124897a46c02b06524d` A + `coop_4a141fedacba469bb0ca0fa03600d91f` B):
+  UDP + chaos bad_wifi (seed 12345) confirmed.** 35±25 мс, 2 % loss,
+  bursts, 2 % reorder, 0.5 % duplicates: B SYNC t230–t310 без разрывов,
+  puppet=host+2x; последний host_tick 529 = финальный A tick 529. Четвёртый
+  чистый dual подряд (v4–v7). Владелец визуально подтвердил M2 скриншотом:
+  в B два персонажа, в A один (односторонний по дизайну M2), задержка ~1 с.
+- **M3 (двусторонний sync):** `puppet_sync(remote_file, tag)` обобщён на обе
+  роли: host читает client_pos.txt (маркер HSYNC), client host_pos.txt
+  (SYNC), оба телепортируют puppet в remote+2x. `dual_menu_test.py --udp`
+  поднимает две пары relay (host_pos A→B порт P, client_pos B→A порт P+2000);
+  при --chaos-profile chaos ставится на КАЖДОЕ направление отдельно
+  (recv-порты +1000). Формат client_pos.txt (5 полей) читается общим
+  read_remote_pos без $ в конце. Исправлен дефект генерации: literal CRLF в
+  Lua format string (syntax error) заменён на escape \n.
+- **v8 (`coop_7e404e7a27a1420489a951ee8b9310f3` A + `coop_75bef66b07294d7fa2e68746a9ecf3f7` B):
+  M3 двусторонний sync confirmed.** UDP :27106 (A→B host_pos) и :29106
+  (B→A client_pos), раздельные bridge `dual_1796620606_a/b`. A HSYNC t490–540:
+  remote_tick 267→316 (B player), puppet_pos = remote+2.0 по x точно
+  (-168.248199 = -170.248199+2). B SYNC t250–320: remote_tick 472→542,
+  puppet = host+2x. Финальный A tick 548 дошёл до B (client_pos.txt поле
+  last_rtick=548) и B tick 363 дошёл до A. Оба clean (natural_exit=null,
+  14/14 UI). Пятый чистый dual подряд (v4–v8). Асимметрия M2, которую видел
+  владелец (в A один персонаж), устранена: теперь в обоих окнах по два.
+- **v9 (`coop_fff824a0a37940068a018506123584b2` A + `coop_11e885708a0e4bdcb717886d849340a0` B):
+  M3 + chaos bad_wifi на ОБЕИХ сторонах confirmed (seed 777).**
+  :27373→:28373 и :29373→:30373. A HSYNC t490–540: remote_tick 266→316,
+  puppet=-168.251205 = remote(-170.2512)+2.0; B SYNC t250–320: remote_tick
+  473→543, puppet=remote+2x. Финальный host_tick 547 = финальный A tick 547.
+  Оба clean, 14/14. Шестой чистый dual подряд (v4–v9). PUPPET_MISS-каскад
+  после остановки A — по замыслу (сюжетка уводит corporal, M4 должен дать
+  собственную сущность вместо сюжетной).
+- **M4 подготовка (собственная сущность):** `game.game:CreateCleanEntity`
+  (C_ScriptWrapperGame) — C-функция exe+0xC706E0 (func_va 0x140c706e0,
+  name_rva 0x18d2c38 из `local/mafia2de/derived/lua_api_exe.json`). В игровых
+  Lua-скриптах вызовов НЕТ (lua_scripts_all.json / lua_api_calls.json).
+  Ghidra: `D:\Tools\ghidra_12.1.4_PUBLIC`, проекты `D:\Mafia2DE_ghidra`
+  (Mafia2DE_stage1/2/3.gpr).
+- **M4 RE (Ghidra headless, проект Mafia2DE_stage2, программа
+  `Mafia II Definitive Edition.exe`; скрипты `m4_ghidra/DecompileAt.java`,
+  `ReadRtti.java`):** `CreateCleanEntity` = exe+0xC706E0
+  (`decompile_cleanentity_s2.log`). Сигнатура Lua:
+  `game.game:CreateCleanEntity(C_LuaVector pos, integer, bool, bool, bool)`.
+  arg2 читается как `C_LuaVector` через FUN_1407b3dd0 (НЕ строка!); arg3 —
+  lua_isnumber/lua_tointeger; args 4–6 — lua_type==LUA_TBOOLEAN +
+  lua_toboolean; ошибки через luaL_error. Ядро FUN_140c7bfa0: выделяет
+  0x140 байт, конструктор FUN_140df1760 (vtable 0x1418ea630, класс
+  `C_CleanEntity` по строке 0x1418ea460; FUN_1403b99f0(this,0x72) —
+  вероятный class-id 114), int → поле +0xB8, три bool → биты 2/4/1 флагов
+  +0xA8, pos → +0xD8/0xE8/0xF8. Результат пушится в Lua как
+  **C_WrapperCleanEntity** (строка 0x141896c98, регистратор 0x1410b0c60).
+  MSVC RTTI у vtable нет (qword перед ней = 0x72, не locator) — движковая
+  своя система классов. В игровых скриптах вызовов CreateCleanEntity НЕТ
+  (проверено и по bytecode-строкам всех распакованных .lua); функции
+  `PrepareCleanEntity` (ControlShop) / `CleanCleanEntity` (Italy_09) —
+  другое (GetEntityByName/очистка). Семантика int и трёх bool — unknown,
+  будет probe в игре (stage m4, параметры 0,true,true,true).
+- **v10 (`coop_58e4db4744b044c482da75c8758c9308` A + `coop_c1436cd233ed4136b39b783c3d7de27b` B):
+  M3 + chaos HELL на обеих сторонах confirmed (seed 4242, `dual_1796623743_a/b`,
+  :27243/:29243).** Профиль hell: 200±150 мс, 8 % loss, 10 % reorder, 5 % dup.
+  Фактически в логах `chaos_host_pos.jsonl` / `chaos_client_pos.jsonl`:
+  host_pos 546 пакетов — 438 fwd / 107 drop (78 burst, 29 loss), 23 dup,
+  задержка 1–350 мс (mean 180); client_pos 362 — 287/74, 15 dup. B пережил
+  ранний PUPPET_MISS (t246) → перезахват t267, дальше SYNC t270–360:
+  remote_tick 490→546, puppet=remote+2x. A HSYNC t490–540: remote_tick
+  268→318. Финальный host_tick 546 = финальный A tick 546. Оба clean,
+  14/14. Седьмой чистый dual подряд (v4–v10). Синхронизация пережила ~20 %
+  потерь и 180 мс задержки — при 2 Гц тике и absolute-pos протоколе это
+  ожидаемо, но зафиксировано как стресс-факт.
+- **M4 solo-probe (`m4_24d34d7a9497466aa3d2b685ddd52cf0`, marker_observed.log):
+  `CreateCleanEntity` — ТУПИК для human-puppet (confirmed).** Вызов
+  `game.game:CreateCleanEntity(vec,0,true,true,true)` в gameplay (tick 90,
+  player на -170,-304,-234) вернул `ok=true type=userdata
+  val=C_WrapperCleanEntity`, без crash. НО: `GetPos=0,0,0` и `IsActive=false`
+  на всём прогоне (tick 90→360). У C_WrapperCleanEntity нет __cindex-методов
+  (только __index/__pindex), в отличие от C_WrapperHuman (200+ методов, полный
+  дамп в том же логе). Ghidra: ядро FUN_140c7bfa0 ВЫЗЫВАЕТ vtable+0x20
+  (Activate=FUN_140e0c9f0), который создаёт world-объект 0x80 байт в поле +0xb0
+  с ДРУГИМ vtable 0x1418ea430 (FUN_140df1960) — это лёгкий служебный объект, не
+  human с моделью. Вывод: `CleanEntity` = служебная/триггерная сущность (ср.
+  `cleanShopName` в ControlShop), НЕ визуальный персонаж. Для puppet не подходит.
+- **M4 RE: прямой Lua-фабрики human НЕТ (по используемым вызовам).** В
+  lua_api_calls.json среди game.game.* нет CreateHuman/SpawnHuman; human'ы
+  берутся через `game.entitywrapper:GetEntityByName(name)` (16571 вызовов) или
+  GetEntityByGUID. `GetEntityIndexed(name,i)` в FRHelp.lua:1448 — НЕ нативный
+  enum, а Lua-helper `GetEntityByName(string.format("%s_%02d",name,i))`, т.е.
+  перебор поимённых сущностей с суффиксом _00/_01. Глобального перебора всех
+  сущностей в Lua нет. Human.Spawn (0x1410a4700) — no-arg респавн СУЩЕСТВУЮЩЕГО
+  wrapper (FUN_1410d0de0), не фабрика. Следующий probe (m4b): дамп ЖИВОГО
+  registry game.game/traffic/sds + все C_Wrapper* классы + _G Create/Spawn/Human
+  — ищу фабрику, зарегистрированную, но не используемую в миссиях (как
+  CreateCleanEntity).
+- **M4b registry-enum (`m4_5dceb09e5aac4b9b9e7d5403b2e9a48e`, marker_observed.log):
+  в Lua НЕТ human-фабрики (confirmed по живому registry).** Дамп показал 178
+  C_* классов. Полный __cindex game.game (C_ScriptWrapperGame, 44 метода):
+  единственные Create* — CreateCleanEntity, CreateBlocker,
+  CreateAmmo/Food/Script/Suit/WeaponActorAction(+Box). НИКАКОГО
+  CreateHuman/SpawnHuman/CreateActor/Clone. game.traffic
+  (C_ScriptWrapperTraffic): Populate, SwitchGenerators, OpenSeason/CloseSeason,
+  SetFarAmbientRadius, SetNumCars, DespawnPolice, PoliceReinforcements —
+  управление безымянной популяцией, не создание конкретного human.
+  game.entitywrapper (C_WrappersList): ТОЛЬКО GetEntityByName/GetEntityByGUID.
+  game.sds: LoadCityPart/LoadCityShop/ActivateStreamMapLine/
+  GetSyncObjectFor(Un)LoadSDS. _G factory-like: лишь createScriptInstance(Name).
+  Вывод: human'ы существуют только из SDS-ресурсов и доступны по имени/GUID;
+  создать нового human из Lua нельзя. M4 требует либо НАТИВНОЙ фабрики human
+  (расширение hook), либо ambient-puppet по имени, либо принять corporal
+  (works в живой сессии v8–v10, уводится миссией только после остановки host).
+- **M4 RE: EntityManager и нативный перебор сущностей (всё из Ghidra, stage2).**
+  Глобальный EntityManager = DAT_141caf788 (runtime-указатель; WRITE при init в
+  FUN_1403dd280 / FUN_1403e0150; READ из ~30 систем). Декомпиляция
+  FUN_1410c7070 (C_WrappersList::GetEntityByName): имя → FNV64 → кэш-вектор
+  пар {hash,wrapper*} в [+8,+0x10) с binary search; при промахе — vtable+0x40
+  менеджера (FindEntityByName) → CreateWrapper FUN_1410cdc90 → вставка в кэш.
+  FUN_1403e92a0(em, id) = GetEntityById: FUN_1403e1c90(em+8, id>>8), т.е.
+  id = slot<<8 | флаги. Layout entity-table (FUN_1403e1c90): em+8 → указатель
+  на { *base = short buckets[4096] (hash slot & 0xFFF); base[1] = chains[]
+  по 8 байт {int32 slot; int16 next; ...}; base[3..4] = fallback-список;
+  base[6 + i] = entity* массив, параллельный chains }. Перебор: buckets →
+  chains {slot,next} → entity = entities[i]. class-id байт на entity+0x24
+  (0x72=CleanEntity confirmed, 0x5f='_'=player в FUN_140ff46c0, 0xe/0x10=car).
+  CreateWrapper FUN_1410cdc90: по class-id ищет factory в дереве
+  DAT_14313c8b8 (r/b tree {classId→WrapperFactory}), вызывает factory->Create
+  (vtable+0x10), привязывает entity, возвращает wrapper; далее Lua-push через
+  wrapper vtable+0x20. План M4-native: добавить в hook Lua-C-функцию
+  coopEnumEntities() — перебор EntityManager, группировка по class-id,
+  обёртка sample'ов через FUN_1410cdc90; HUMAN_ID определяем фактически из
+  classname обёрток, затем возвращаем ambient human'ы как C_WrapperHuman.
+- **M4c native enum (`m4_9287c1a0d15c462e98c6dcf96b8feb15`) — перебор работает
+  без crash (confirmed).** `coopProbeEntities()` из native_build5
+  (`f54de0a7…9b2a`, 348160 байт) прошёл живой EntityManager и записал **997
+  сущностей / 25 class-id** в `em_stats.log`: 0e×116, 10×1, 14×118, 15×13,
+  16×13, 17×1, 24×130, 25×1, 26×6, 27×163, 29×66, 33×70, 37×42, 38×24,
+  3f×7, 41×1, 42×47, 47×70, 49×9, 62×66, 64×5, 65×5, 67×2, 6c×13, 6e×8.
+  Прогон 14/14 UI, profile/protected hashes unchanged; returncode 1 — плановый
+  kill runner'ом, natural_exit=null. В этом списке нет ранее найденного в коде
+  player class-id 0x5f; причина unknown, а не доказательство отсутствия игрока.
+  Sample pointers действительны только внутри того процесса. Следующий M4d
+  заново перечисляет manager непосредственно перед каждым `coopWrapSample(cid)`
+  и читает classname/GetPos у полученной Lua-обёртки; результат ещё не получен.
+- **M4d wrapper identification (`m4_cad7e9173d4d4e4ba8712abbff33d0bb`,
+  native_build5 `c2c8e4cfcfd6bd66916909d2edbfe31c54cc1ea32915af52e5d312b0ac8af211`,
+  350208 байт) — CreateWrapper+Lua-push работают (confirmed).**
+  `coopWrapSample(cid)` прошёл все 25 class-id без native crash. Карта
+  классов исправлена живыми обёртками: **0x0e = C_WrapperHuman** (116
+  кандидатов в M4c), **0x10 = C_WrapperPlayer**; старое предположение
+  «0x0e/0x10 car» опровергнуто. Остальные: 0x14 CrashObject, 0x24 Item,
+  0x26 Door, 0x29 Sound, 0x37 Frame, 0x38 ActorDetector, 0x3f Blocker,
+  0x41 StaticWeapon, 0x42 Particle, 0x47 LightEntity, 0x49 Cutscene,
+  0x67 DamageZone, 0x6c ActionPoint, 0x6e FramesController (GetPos=nil).
+  CreateWrapper=null (нет factory, не crash): 0x15, 0x16, 0x17, 0x25, 0x27,
+  0x33, 0x62, 0x64, 0x65. Прогон 14/14 UI, protected hashes unchanged,
+  returncode 1 — плановый kill. Один failed run до этого
+  (`m4_a1320034a20d4d4a9c6098bc7d2d1a4e`): движок переоткрыл Lua state по
+  ТОМУ ЖЕ адресу, pointer-watcher пропустил переход и `printToLog` стал nil;
+  в `ScriptSystem::RunTickScript` добавлена однократная ре-регистрация
+  функций после первой ошибки текущего state (повторные ошибки по-прежнему
+  отключают тик). Следующий прогон прошёл полностью. Остаток M4: выбрать N-ю
+  human-сущность 0x0e (не story), проверить SetPos-удержание, подключить к
+  puppet_sync, solo+dual.

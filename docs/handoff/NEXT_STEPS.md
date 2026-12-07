@@ -1,7 +1,16 @@
 # NEXT_STEPS.md — Mafia II: Definitive Edition Co-op
 
-**Last updated:** 2026-12-04  
-**Current milestone:** M0 (**BLOCKED — the patched archive loads but the engine crashes ~20 s into gameplay**)
+> **2026-12-06 update — this SDS-axis plan is PAUSED, not the current task.**
+> The owner chose the ScriptHook-first strategy; the SDS fallback is not
+> being executed and `EXPERIMENT_PLAN_H8.md` stays unused (stale-DataHash
+> confound). M0 via ScriptHook is **confirmed** and automated runs reach
+> real Chapter 1 gameplay with a live player wrapper. The actual next steps
+> are the puppet milestone and then two-client sync — see «Next» in
+> `local/mafia2de/m0/hook_m0_20261206/STATUS_M0_HOOK.md`. Everything below
+> is retained only as the SDS investigation record.
+
+**Last updated:** 2026-12-05 (Phase 7 audit corrections; changed sentences are tagged)  
+**Current milestone:** M0 via ScriptHook **CONFIRMED** (2026-12-06); SDS-axis M0 record below is historical — the historical original-M0 record reports a post-gameplay crash, while all 12 later axis crashes stopped before gameplay; these timings must not be conflated [audit B-24][audit B-02]
 
 ---
 
@@ -21,17 +30,16 @@ the one-axis set A–F") is **superseded** — those rungs now exist as `nilcons
 `tail1/4/8`, `ramoff*`, `hdrslotram1000`, `vramoff1`, `xmltext`, `pm_broken`, `samesize`,
 `rebuild`. Do not rebuild them.
 
-What is **still** missing is exactly one rung:
+A valid length-preserving structural-change rung is still missing, but **Variant C as specified below is NOT a decisive H8 test**: the example rename is already length-neutral, and adding compensation elsewhere introduces another change rather than isolating a structural axis. [audit B-16]
 
-| # | variant | what changes | what it decides |
-|---|---------|--------------|-----------------|
-| **C** | **`ingame.lensame_valid.sds`** | a **valid** Lua chunk whose **content** changes (e.g. rename `onTick`→`onTicK` *and* compensate the length elsewhere **inside the same Script section**, so the total stream length stays **3 138 844** and the section's `fieldA` stays **54118** by the formula) | **kills or confirms H8**: is a *valid* length-preserving structural change also fatal? `pm_broken` only showed that an **invalid** chunk is harmless — that is not the same test. |
-| **G** | **`ingame.shrink1.sds`** | the stream **shrinks** by 1 byte (a chunk loses a byte) | is the trigger "the length must not change" or "the length must not **grow**"? A shrink that survives ⇒ the engine wants an **exact** length; a shrink that crashes ⇒ the engine only rejects **growth**. |
+| # | variant | status / what it could decide |
+|---|---------|-------------------------------|
+| **C** | **`ingame.lensame_valid.sds`** | **Do not build or run as previously specified.** A replacement must be planned later with one explicit structural axis and a valid same-length control; this audit does not invent that replacement experiment. [audit B-16] |
+| **G** | **`ingame.shrink1.sds`** | Proposed shrink companion: if the shrink **survives while growth crashes**, the evidence favors "growth is fatal"; if the shrink **also crashes**, the evidence favors exact length / any length deviation being fatal. [audit B-15] |
 
-**Order of value:** fix the patcher first (see below — C cannot be built correctly without
-it), then **C**, then **G**.
+**Order of value:** fix the patcher first, then replan C explicitly; do not treat the current C design or its commands as ready to execute. [audit B-16]
 
-**Do not run any other variant.** Every other axis has already been measured.
+**Do not run any other variant without a new owner-approved plan.** The existing rows are correlations over the tested variants, not proof that every other axis is closed. [audit B-30]
 
 ### ⚠️ The patcher must be fixed FIRST — it is still wrong
 
@@ -68,7 +76,9 @@ Reference implementation of the formula (already written, use it):
 `local/mafia2de/m0/out/verify_fieldA_own.py` and
 `local/mafia2de/m0/out/NOTES_fieldA_formula_O14.md`.
 
-### The run
+### The old runbook — BLOCKED, do not execute for Variant C as specified
+
+The commands below are retained only as a historical runbook: they target the invalid C design and reference `build_axis_variants4.py`, which is **not present** and must be written only after a replacement experiment is planned and approved. [audit B-16]
 
 ```bash
 cd /c/coop-anything-main/coop-anything/local/mafia2de/m0/out
@@ -103,17 +113,16 @@ non-zero exit code).
 
 | Outcome | Conclusion | Next move |
 |---------|------------|-----------|
-| **C survives** | Length-preserving **valid** changes are safe. The trigger is the **length** and/or the `fieldA` value. | Run **G** (shrink): tells us "exact length" vs "no growth". Then rebuild the M0 marker with the **correct** `fieldA` chain and see whether it still crashes — the marker grows the archive, so it will crash under either reading; if the marker must grow, the length hypothesis says M0 is impossible as designed and the marker strategy must change (e.g. reuse existing bytes). |
-| **C crashes** | A **valid** length-preserving structural change is also fatal → the trigger is **not** length. H8 is alive and the mechanism is inside the chunk/Script-section content after all. | Bisect *within* C: (a) change only a string constant, keeping the proto tree identical; (b) change only `maxstacksize`, keeping the instruction stream identical; (c) change only the instruction stream. One change per run. |
-| **G survives** | The engine wants an **exact** stream length. | Rebuild the M0 marker so the archive length stays at 3 138 844 (patch in place, reusing bytes) — this is the most promising path to M0. |
-| **G crashes** | Any length change is fatal, growth or shrink. | Same as "C survives" row, but the marker **must** be length-neutral. |
+| **C as previously specified** | Neither survival nor a crash would decisively kill or confirm H8, because the design does not isolate the intended structural axis. [audit B-16] | Do not run it; replan the experiment first. |
+| **G survives while the growth rows crash** | Evidence favors **growth being fatal**, not an exact-length requirement. [audit B-15] | Record the bounded result; do not promote it to a proven engine mechanism. |
+| **G also crashes** | Evidence favors **exact length / any length deviation being fatal**. [audit B-15] | Record the bounded result and reassess H8–H11 without claiming causation. |
 
 ### Rules for this phase
 
 - **One axis per run.** Every variant must differ from its control in exactly one measurable dimension. The current bisection is confounded because of exactly this mistake.
 - **Record the exit code every time** — `0x80000003` vs `0xC0000005` vs "survived" are three different outcomes.
 - **Keep the control alive.** Keep `out/ingame.samesize.sds` (`323cea21e4d72c57`) as the known-good baseline; re-run it if the environment changes, so a "survived" verdict means something.
-- **No new observation channels** until the crash is fixed. Adding another report channel to the marker is pointless while the process dies first.
+- **No new observation channels until a reliable execution window is established.** The historical original-M0 timeline leaves a post-gameplay window, and a missing report cannot distinguish non-execution from write failure; do not claim the process necessarily died before the marker could run. [audit B-07]
 - **Label every conclusion as fact or hypothesis.** The trigger *rule* is a correlation over 17 runs; the *mechanism* is unknown (H8–H11 in `RESEARCH_KNOWLEDGE.md`).
 
 ---
@@ -121,9 +130,7 @@ non-zero exit code).
 ## Second Track: The GUI-Archive Crash Family — CANCELLED (harness artefact)
 
 Every archive recorded as crashing in the GUI family has a **broken section table**; every
-surviving one is intact. The `gui/pad*` series was measuring our own broken archives, not
-the engine. **There is no second crash family.** The separate GUI bisection is cancelled and
-must not be resumed without new evidence that the archives are structurally valid.
+surviving one is intact. This offline correlation is confirmed, but the runtime crash/survive outcomes are historical because no GUI run logs survive. [audit 4.4.2] The `gui/pad*` series therefore does not establish a second engine crash family; the separate GUI bisection stays cancelled unless new structurally valid evidence justifies reopening it. [audit 4.4.2]
 
 ---
 
@@ -134,14 +141,10 @@ These are read-only and can be done while the owner decides about game runs:
 1. **Find the setter of the global `0x14313a4c0`.** There are 8 rip-relative references to it in the exe (`0x14006a3a4`, `0x140d889bb`, `0x140d89361`, `0x140d893bf`, `0x140d90285`, `0x140da3d90`, `0x140db6168`, `0x14181feb0`). One of them writes the "current Human2 config kind". Finding it tells us what the check is comparing and who should have set it.
 2. **Disassemble the 8 sites** and classify read vs. write. The crash site itself (`0x140db6168`) is a read.
 3. **Look at the class of the crash function** — its other vtable slots (slot 8 is the failing one; the table is at RVA `0x3272c40`) — to identify what object it belongs to and what `[this+0x68]` means.
-4. **Ghidra headless** with the four prepared scripts (`tools/mafia2de/ghidra_scripts/`) — needs owner confirmation (long, resource-heavy). `FindDataXRefFuncs.java` and `FindFuncXRefFuncs.java` are the relevant ones for this question.
+4. **Ghidra headless** with the prepared scripts (`tools/mafia2de/ghidra_scripts/` now contains **10** scripts; presence does not show they ran) — needs owner confirmation (long, resource-heavy). `FindDataXRefFuncs.java` and `FindFuncXRefFuncs.java` are the relevant ones for this question. [audit B-20]
 5. **Dump `steam_api64.dll` exports** with `pefile` — answers H5/H6 and is quick.
 
-**Do not spend more effort on:** hunting for a size manifest (none exists — searched in the
-exe, `sdsconfig.bin`, `DataCL.txt`, `sds_list.txt`, `dabing_resources.xml`, the name-table
-MemFiles and `vfs.bin`), attaching a debugger (the engine's VEH swallows the breakpoint
-before any debugger sees it — no `EXCEPTION_DEBUG_EVENT` at all), or re-deriving the `fieldA`
-formula (it is confirmed).
+**Bounded closures for this build/evidence state:** the size-manifest searches were negative only in the enumerated locations (exe, `sdsconfig.bin`, `DataCL.txt`, the checked locale files, name-table MemFiles and `vfs.bin`), not everywhere; the expected-length source remains unknown. [audit B-14] The checked debugger trace recorded no exception events and the configured WER directory was empty, but VEH causality and a universal debugger dead end are UNVERIFIED; reassess if the build or evidence changes. [audit 4.5.5][audit B-30] Re-deriving the offline `fieldA` arithmetic is unnecessary, but its runtime consumer remains unverified. [audit B-13]
 
 ---
 
@@ -151,9 +154,10 @@ formula (it is confirmed).
   **crashing** variant. Any run started without reinstalling a variant will crash for that
   reason alone. Reinstall a known-good archive (`ingame.samesize.sds`) if you need a baseline.
 - **The original Steam install is untouched** (`f785015d6cd767db`, 842 537 B) — keep verifying it.
-- **Remove the WER LocalDumps registry key** `HKCU:\Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\Mafia II Definitive Edition.exe` when the crash investigation is over — it writes nothing (the engine handles the exception itself) and it is a leftover change to the owner's machine.
+- **Owner-approved cleanup still pending:** remove the WER LocalDumps registry key `HKCU:\Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\Mafia II Definitive Edition.exe` when the crash investigation is over. Its configured dump directory was empty when checked; the claim that the engine handles the exception itself is UNVERIFIED. This audit did not change the registry. [audit 4.5.5]
 - **Screenshots:** the owner asked for all of them to be deleted; the five bisection run directories (`m0_v2/`, `m0_ctrl/`, `m0_rebuild/`, `m0_noop/`, `m0_samesize/`) were removed. The evidence for the run table now lives **only** in the session transcript — record findings in the docs as they are established.
 - **Secrets:** `local/mafia2de/m0/out/run_stderr.txt`, `local/mafia2de/m0/m0_final/stderr.txt`, `local/mafia2de/m0/nilconst1_stdio/game_stderr.txt` and `local/mafia2de/m0/nilconst1_dump/game_stderr.txt` contain a live 2K Coretech bearer token. Never copy those logs into docs or PRs.
+- **Tooling hazards (audit Phase 6, unfixed):** `tools/mafia2de/python/patch_script.py` **overwrites its input file by default** unless `--out` is given, so run it only on disposable copies; `install_patch.py --dry-run` still creates `backup/` and copies the target into a missing backup path, so do not trust it as read-only; `screenshot.ps1` captures the **full desktop**, not a window; `drive2.py`/`launch_and_wait.py` do **not** isolate game saves; `trace_crash.py` leaves the game process running after a timeout because it has no cleanup step. [audit P6-009][audit P6-010][audit P6-S10][audit P6-S01][audit P6-S03][audit P6-S12][audit P6-S13]
 
 ---
 
@@ -296,7 +300,7 @@ M5 (plan + PR) ◄────────────────────�
 - ❌ Add more marker report channels before the crash is fixed
 - ❌ Change two things at once in a new archive variant
 - ❌ Re-run the GUI family or hunt for a size manifest — both are closed
-- ❌ Try to debug the crash with a debugger — the VEH swallows it
+- ❌ Treat the checked debugger run as a proven universal dead end — the surviving trace records no exception event and the WER dumps directory was empty, but "the VEH swallows it" is **UNVERIFIED**; reassess debugging approaches if the build or evidence changes [audit 4.5.5][audit B-30]
 
 ---
 

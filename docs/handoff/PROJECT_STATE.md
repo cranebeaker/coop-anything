@@ -1,22 +1,39 @@
 # PROJECT_STATE.md — Mafia II: Definitive Edition Co-op
 
-**Last updated:** 2026-12-04  
-**Branch:** `game/mafia-ii-definitive-edition` (fee8b6c)  
+> **2026-12-06 update — ScriptHook-first path is now the active line of work.**
+> The SDS-patching investigation below is kept as history; no SDS fallback is
+> running. Confirmed since: a trusted `dxgi.dll` hook built from reviewed
+> sources executes loose Lua in the game's own `lua_State` (M0-hook marker
+> with per-run UUID), the original manager/machine/`lua_State` offsets were
+> corrected for build 5172789, fail-closed `version.dll` profile isolation
+> passed its test suite, and an automated keyboard run reaches **real
+> Chapter 1 gameplay** with a live `game.game:GetActivePlayer()`
+> (`C_WrapperPlayer`, position cross-checked against decompiled
+> `M01Main.lua`). Original profile and all installed hashes verified
+> unchanged after every run. Authoritative current status, run list and
+> evidence paths: `local/mafia2de/m0/hook_m0_20261206/STATUS_M0_HOOK.md`.
+> Current milestone: **one controlled puppet entity** (`--stage puppet`),
+> then a second client and position sync.
+
+**Last updated:** 2026-12-05 (independent-audit corrections); see the 2026-12-06 update above  
+**Branch:** `game/mafia-ii-definitive-edition` (`c2e9d0d`) [audit B-17]  
 **Working directory:** `C:\coop-anything-main\coop-anything\`
+
+**Game identity:** Steam AppID `1030830`, buildid/TargetBuildID `5172789`, main exe version `1.0.0.1`, main exe SHA-256 `52598e65fc2967a88369265b93f75533fc06115f5474616c3a0203308cebe2d3`, Windows 11 Home `10.0.26300` x64 [audit A-09]. The Steam and test-copy executables had matching hashes in Phase 1 [audit A-09].
 
 ---
 
 ## Architecture Overview
 
-**Engine:** Illusion Engine (Hangar 13 / 2K Czech) — 64-bit, PE32+, Lua 5.1.2 statically linked into the main exe.  
+**Engine:** Illusion Engine (Hangar 13 / 2K Czech) is the project documentation's identification; this audit did not independently establish the engine from the binary [audit A-10]. Directly checked: a 64-bit PE32+ main exe with Lua 5.1.2 statically linked.  
 **Script layer:** All story/mission logic is Lua 5.1 bytecode inside SDS v19 archives (`pc/sds/`, `pc/sds_retail/`). No loose `.lua` files in the install.  
 **Networking:** `steam_api64.dll` imported; game requests `SteamNetworking005` (legacy `ISteamNetworking` P2P) at `0x1401260d2`. `SteamNetworkingSockets` absent.  
 **Threading:** Job system present (`C_JobManager`, `C_JobWorker`, `I_JobManagerWorker`, `"SDS loader thread"` at VA `0x141890828`). Which thread owns the game loop and Lua VM — unknown.  
 **Saves:** Shared `Documents\My Games\Mafia II Definitive Edition\` across all copies — must redirect per instance for co-op testing.
 
-**Where the M0 crash lands:** the engine's Human2-config subsystem, not the script VM. Failing method VA `0x140db6160` (`.pdata` bounds `0x140db6160..0x140db61a2`), `int3` at RVA `0xdb6178`; compares a byte at `[this+0x68]` against the runtime global `0x14313a4c0` via callee `0x140dad310`; the callee knows `/config/human2config.xml`, `/config/human2controlstyles.xml`, `/config/human2scriptdamages.xml`, `/config/human2animstyles.xml`. Vtable entry at RVA `0x3272c40`, slot 8 (this exe's dispatch tables store **32-bit RVAs**, not 64-bit VAs).
+**Mapped crash site:** the historical older-marker OS event maps to the engine's Human2-config subsystem at VA `0x140db6160`, `int3` RVA `0xdb6178`; the function compares a byte at `[this+0x68]` against runtime global `0x14313a4c0` through callee `0x140dad310`, whose code references four `/config/human2*.xml` paths [audit B-02]. The dispatch-table entry is at RVA `0x3272c40`, slot 8 (32-bit RVAs, not 64-bit VAs). This static site is **not proven** to be the fault site of every later axis crash [audit B-02].
 
-**What the crash trigger looks like now (2026-12-04, from 17 axis runs):** the uncompressed stream **length** changing ⇒ crash; a Script section's stored **`fieldA`** changing ⇒ crash; a length-preserving content-only edit ⇒ survives. The mechanism is **unknown** — every explanation is an explicitly labelled hypothesis (H8–H11 in `RESEARCH_KNOWLEDGE.md`).
+**Observed axis correlation (2026-12-04):** every tested uncompressed-stream length change crashed; the tested direct increase of a Script section's stored `fieldA` crashed; the listed length-preserving edits survived [audit B-03][audit B-12]. The mechanism remains **unknown**, and H8–H11 in `RESEARCH_KNOWLEDGE.md` stay hypotheses.
 
 ---
 
@@ -31,11 +48,14 @@ coop-anything/
 │   │                              #   ⚠️ fieldA rule is DISPROVEN (uses fieldA += delta) — must be fixed
 │   ├── test_sds_writer.py          # 31 tests — ALL PASS, but they assert the WRONG fieldA rule
 │   └── extract_lua.py              # Dump all Lua chunks from SDS
-├── tools/mafia2de/ghidra_scripts/  # 4 headless scripts, written but NEVER RUN by Ghidra
-│   ├── DumpVTable.java
-│   ├── FindDataXRefFuncs.java
-│   ├── FindFuncXRefFuncs.java
-│   └── FindStringXRefFuncs.java
+├── tools/mafia2de/ghidra_scripts/  # 10 Java scripts; presence checked, run status not inferred [audit B-20]
+│   ├── DumpVTable.java / FindDataXRefFuncs.java / FindFuncXRefFuncs.java / FindStringXRefFuncs.java
+│   ├── DumpStrings.java / FindMissionFunctions.java / FindVTables.java
+│   └── StringXRefs.java / DecompileTargets.java / FindLuaRegTables.java
+├── tools/mafia2de/mafia2de_script_hook/ # Native dxgi.dll Lua hook + C++ source; not built/run in audit [audit B-19]
+├── tools/mafia2de/mafia2de_toolkit/    # Toolkit and MCP integration; inventory only [audit B-19]
+├── tools/mafia2de/mafia2de_toolkit_SOURCE_CODE/ # Toolkit source; inventory only [audit B-19]
+├── ИНСТРУМЕНТЫ/ghidra_12.1.4_PUBLIC/  # In-repo Ghidra installation [audit B-19]
 ├── local/mafia2de/                 # Git-ignored, owner's workspace
 │   ├── m0/                         # M0 experiment
 │   │   ├── backup/ingame.sds.orig  # Pristine backup (SHA256: f785015d6cd767db...)
@@ -51,7 +71,7 @@ coop-anything/
 │   │   │   ├── v_read/v_io/v_pairs/v_fenv .ingame.sds# ingame variants — "survived 90 s" rows are VOID (broken archives)
 │   │   │   ├── probe_assert.py … probe_assert4.py   # crash-function disassembly
 │   │   │   ├── probe_xml.py / probe_blocks.py       # negative probes (XML fields, block counts)
-│   │   │   ├── trace_crash.py                       # mini-debugger (DEAD END: engine's VEH swallows the breakpoint)
+│   │   │   ├── trace_crash.py                       # mini-debugger; empty exception summary, VEH mechanism UNVERIFIED [audit 4.5.5]
 │   │   │   ├── build_axis_variants.py / 2 / 3       # builders for the 17 axis variants
 │   │   │   ├── run_axis.py                          # installs one variant, drives the game, records the verdict
 │   │   │   ├── _axis_table.py                       # generates the results table
@@ -68,6 +88,7 @@ coop-anything/
 │   │   ├── launch_and_wait.py      # Launch + watch for marker report — DOES NOT navigate menus (stays on splash)
 │   │   └── *.lua / *.chunk         # Marker sources, compiled prototypes
 │   ├── phase4/                     # String probes, API JSON caches
+│   ├── probe_dll_wip/src/          # Work-in-progress native probe source [audit B-19]
 │   └── lua_scripts_all/            # 912 extracted chunks (gitignored)
 ├── games/mafia-ii-definitive-edition/
 │   ├── NOTES.md                    # Phase 4 technical plan (facts F1-F9, hypotheses H1-H7, risks R1-R7, milestones M0-M5)
@@ -77,21 +98,20 @@ coop-anything/
 
 ---
 
-## Key Files (Modified Since Last Commit)
+## Key Tooling & Workspace Inventory (verified 2026-12-05)
 
-| File | Status | Purpose |
-|------|--------|---------|
-| `games/mafia-ii-definitive-edition/NOTES.md` | Modified | Phase 4 plan with 9 facts, 7 hypotheses, 7 risks, 5 milestones. **Not yet updated with the M0 crash, the bisection or the fieldA formula.** |
-| `tools/mafia2de/python/sds_writer.py` | Modified | Added `ScriptSection` parsing, `section_table`, `apply_size_deltas`, `xml_script_slot_rams`, `set_xml_script_slot_ram`, FNV-1 header checksum |
-| `tools/mafia2de/python/patch_script.py` | Modified | `_replace_chunks` repairs section table, updates `fieldA` and XML `SlotRamRequired` in lockstep, `_apply` shared path. **The `fieldA` rule is now known to be wrong — see Known Bugs below.** |
-| `tools/mafia2de/python/test_sds_writer.py` | Modified | New tests: `test_patch_many`, `test_section_table`, `test_ram_budget`. **Asserts the wrong rule — see Known Bugs below.** |
-
-**Untracked (git status):**
-- `docs/` — this handoff documentation set (6 files)
-- `PHASE4_STATUS.md` — working scratch file
-- `tools/mafia2de/ghidra_scripts/*.java` — 4 new Ghidra headless scripts
-- `.claude/settings.json` — session-local settings
-- `Оплата/` — owner's folder, untouched
+| Path | Status at HEAD `c2e9d0d` | Notes |
+|------|--------------------------|-------|
+| `tools/mafia2de/python/sds_writer.py` | Committed | `ScriptSection` parsing, `section_table`, `apply_size_deltas`, XML slot RAMs, FNV-1 checksum. |
+| `tools/mafia2de/python/patch_script.py` | Committed | Repairs sections but still uses the **wrong** `fieldA += delta` rule [audit B-21]. Overwrites the input when `--out` is absent [audit P6-009]. |
+| `tools/mafia2de/python/test_sds_writer.py` | Committed | 31 checks pass but assert the same wrong rule [audit B-21]; its writes are TemporaryDirectory-only [audit B-28]. |
+| `tools/mafia2de/ghidra_scripts/` | Committed | 10 scripts present [audit B-20]; no claim that Ghidra ran them. |
+| `tools/mafia2de/mafia2de_script_hook/` | Untracked | Native `dxgi.dll` Lua hook source + README; presence/read only [audit B-19]. |
+| `tools/mafia2de/mafia2de_toolkit/` and `mafia2de_toolkit_SOURCE_CODE/` | Untracked | Toolkit, source, MCP integration; inventory/read only [audit B-19]. |
+| `ИНСТРУМЕНТЫ/ghidra_12.1.4_PUBLIC/` | Untracked | In-repo Ghidra installation [audit B-19]. |
+| `local/mafia2de/probe_dll_wip/src` | Git-ignored | Work-in-progress native probe source [audit B-19]. |
+| `PHASE4_STATUS.md` | Untracked | Owner-side scratch file; out of audit scope, no content asserted here. |
+| `.claude/settings.json` | Untracked | Session-local settings [audit B-18]. |
 
 ---
 
@@ -108,28 +128,13 @@ coop-anything/
 
 ---
 
-## Current Git State
+## Git State at Phase 7 Start (2026-12-05)
 
-```bash
-# Branch
-* game/mafia-ii-definitive-edition  fee8b6c Mafia II: Definitive Edition: SDS v19 format, reader, writer and script patcher
-
-# Modified (staged/unstaged)
- M games/mafia-ii-definitive-edition/NOTES.md
- M tools/mafia2de/python/patch_script.py
- M tools/mafia2de/python/sds_writer.py
- M tools/mafia2de/python/test_sds_writer.py
-
-# Untracked
-?? .claude/settings.json
-?? PHASE4_STATUS.md
-?? docs/
-?? tools/mafia2de/ghidra_scripts/DumpVTable.java
-?? tools/mafia2de/ghidra_scripts/FindDataXRefFuncs.java
-?? tools/mafia2de/ghidra_scripts/FindFuncXRefFuncs.java
-?? tools/mafia2de/ghidra_scripts/FindStringXRefFuncs.java
-?? Оплата/
-```
+- Branch: `game/mafia-ii-definitive-edition`; HEAD: `c2e9d0d` [audit B-17].
+- Pre-existing modifications: ` M .mcp.json` and ` M docs/handoff/README.md` (the latter from an earlier interrupted Phase 7 attempt) [audit B-18].
+- Pre-existing untracked paths: `.claude/settings.json`, `PHASE4_STATUS.md`, `docs/handoff/AUDIT_LOG.md`, `docs/handoff/AUDIT_PROMPT.md`, `tools/mafia2de/mafia2de_script_hook/`, `tools/mafia2de/mafia2de_toolkit/`, `tools/mafia2de/mafia2de_toolkit_SOURCE_CODE/`, and `ИНСТРУМЕНТЫ/` [audit B-18][audit B-19].
+- The old lists that claimed modified `NOTES.md`, `patch_script.py`, `sds_writer.py`, `test_sds_writer.py`, or an `Оплата/` directory were stale and have been removed [audit B-18].
+- This Phase 7 continuation only edits the six handoff documents plus `AUDIT_LOG.md`; no commits, checkouts, resets, restores, adds, or pushes are performed.
 
 ---
 
@@ -161,7 +166,9 @@ Original install (must never change): `D:\SteamLibrary\steamapps\common\Mafia II
 
 ---
 
-## M0 Experiment State — the bisection that was actually run
+## M0 Experiment State — historical bisection record
+
+**Evidence status (audit):** the five early run directories/screenshots were deleted; their acceptance outcomes survive only as historical session records, not independently rechecked evidence [audit B-24]. On that historical record:
 
 All runs: `python -I drive2.py --steps ui_steps.json --label <label> --clean-reports --seconds 60`, test copy only.
 
@@ -176,9 +183,9 @@ All runs: `python -I drive2.py --steps ui_steps.json --label <label> --clean-rep
 
 **Crash detection method:** `drive2.py` detects the crash purely via `proc.poll() is not None` and prints the process return code. `2147483651` is the OS-provided NTSTATUS `STATUS_BREAKPOINT` (`0x80000003`) — i.e. the "crashed" verdicts are **OS-attested**, not inferred. `drive2.py` never reads the Windows event log.
 
-**Timing:** in *every* run the driver reached step 6 and took the `gameplay.png` screenshot successfully. The crash then happened during step 7 (`wait 20s`). So: archive accepted → gameplay reached → engine `int3` within ~20 s.
+**Timing:** the historical session record says the early marker runs reached `gameplay.png` and then crashed during the 20-second wait [audit B-24]. This must not be applied to the later axis crashes below [audit B-02].
 
-> Correction to an earlier reading of the session transcript: the absence of `07_gameplay.png` in `m0_v2`/`m0_noop` is **not** evidence of anything — that file name comes from an older `drive2.py`; the current driver writes `gameplay.png`, which is present in all five runs.
+> Correction to an earlier reading of the session transcript: the absence of `07_gameplay.png` in `m0_v2`/`m0_noop` is **not** evidence of anything — that file name comes from an older `drive2.py`; the current driver writes `gameplay.png`. The early screenshots themselves are no longer available for independent verification [audit B-24].
 
 **Timezone note:** local time = UTC+2. The single OS Application Error event (02.12.2026 23:21:44 local = 21:21:44 UTC = 02.12) belongs to run #6, **not** to the 03.12 runs. On 03.12 Windows Error Reporting wrote no separate Application Error entries.
 
@@ -186,11 +193,11 @@ All runs: `python -I drive2.py --steps ui_steps.json --label <label> --clean-rep
 
 Run with `python -I out/run_axis.py --variant <name>`; logs in `local/mafia2de/m0/out/axis/<name>.drive.log`. Full table with hashes in `RESEARCH_KNOWLEDGE.md` §F10a.
 
-**Summary:** 6 survive, 11 crash with `0x80000003`. The rule that fits every row:
+**Summary:** 5 survive, 12 crash with `0x80000003` [audit B-03]. All 12 axis crashes stopped before Chapter-1 entry/gameplay in their drive logs; all five survivors reached gameplay [audit B-02]. The observed correlations are:
 
-> **Uncompressed stream length changing ⇒ crash.**
-> **A Script section's stored `fieldA` changing ⇒ crash.**
-> **Length-preserving content-only edit ⇒ survives.**
+> Every tested uncompressed stream length change crashed [audit B-05].
+> The tested direct increase of a Script section's stored `fieldA` crashed [audit B-13].
+> The listed length-preserving edits survived [audit B-12].
 
 Notable rows:
 - `pad1` (append 1 byte to the `PoliceMan.lua` chunk, stale `fieldA` by +1) → **CRASH**
@@ -205,14 +212,17 @@ Notable rows:
 
 ---
 
-## Known Bugs in the Tooling (all unfixed as of 2026-12-04)
+## Known Bugs and Tooling Hazards (audit reviewed 2026-12-05, unfixed)
 
-| File | Bug |
+| File | Bug / hazard |
 |------|-----|
-| `tools/mafia2de/python/patch_script.py` | Uses the **disproven** rule `fieldA += delta` (and its docstring states it). Correct rule: **recompute the chain forward** in section order — `b = (sum of XML SlotRamRequired of preceding resources) mod 4`, then `off = b; for each chunk: off = align4(off) + chunkSize; fieldA = off - b`. |
-| `tools/mafia2de/python/test_sds_writer.py` | Asserts the naive rule (`ok fieldA grew by the chunk size`, `ok xml RAM budget grew by the chunk size`), so it **cannot** catch the bug. Needs the formula plus a real-archive unit test. |
-| `local/mafia2de/m0/out/diff_sections.py` | `IndexError` at `r = ref[si][1]` — `ref` is the list of Script sections in ordinal order while `si` is the archive-wide index; must iterate positionally. |
-| `local/mafia2de/m0/out/audit_axis.py` | Line 99 reads the header sums from the *uncompressed stream* instead of the file bytes, so every printed `hdr1c` is meaningless. |
+| `tools/mafia2de/python/patch_script.py` | Uses the **disproven** rule `fieldA += delta` [audit B-21]. Correct rule: **recompute the chain forward** in section order — `b = (sum of XML SlotRamRequired of preceding resources) mod 4`, then `off = b; for each chunk: off = align4(off) + chunkSize; fieldA = off - b`. It **overwrites the input archive by default** when `--out` is absent [audit P6-009]. |
+| `tools/mafia2de/python/test_sds_writer.py` | Asserts the naive rule, so it **cannot** catch that bug [audit B-21]. Needs the formula plus a real-archive unit test. Writes go to `TemporaryDirectory`; this is not a read-only check [audit B-28]. |
+| `local/mafia2de/m0/install_patch.py` | Even `--dry-run` creates `backup/` and copies a target into a missing backup [audit P6-010][audit P6-S10]. |
+| `local/mafia2de/m0/out/diff_sections.py` | `IndexError` at `r = ref[si][1]` — ordinal vs archive-wide index; not executed in Phase 7. |
+| `local/mafia2de/m0/out/audit_axis.py` | Line 99 reads the header sums from the *uncompressed stream* instead of the file bytes, so every printed `hdr1c` is meaningless [audit P6-S11]. |
+| `local/mafia2de/m0/screenshot.ps1` | Captures the **entire desktop**; keep outputs private [audit P6-S01]. |
+| Game-launch helpers | `drive2.py`, `trace_crash.py`, `exp_marker.py`, `run_launch.py` contain no explicit Documents/save isolation [audit P6-S03][audit P6-S12]. `trace_crash.py` has no process-termination cleanup on timeout/interruption [audit P6-S13]. |
 
 ---
 
@@ -230,13 +240,13 @@ Notable rows:
 10. **`package.loadlib` availability in the game's script sandbox is unproven (H1)** — the `package` library exists in the exe's `luaL_Reg` tables, but shipped scripts never use it. M1 must be prepared with a proxy-DLL fallback.
 11. **M0 is not passed.** The marker has never been observed to execute. Any downstream plan that assumes "scripts in a patched archive run" is currently **unproven** — the crash is the open question, not a solved detail.
 12. **Length vs. structure vs. content is still partly confounded.** The 17 axis runs separated length and `fieldA` from content, but the surviving content edits (`samesize`, `pm_broken`) were either a 1-byte change or a **broken** chunk. A **valid** length-preserving structural change has never been run. `expA_same_size.sds` / `expB_pad16.sds` / `expB_pad5721.sds` exist but are **broken** (one-byte corruption of the `SdsLoad.lua` chunk / broken section table) and were never run.
-13. **The GUI-archive crash family is RESOLVED as a harness artefact** — every archive recorded as crashing has a broken section table, every surviving one is intact. There is no second engine crash family and no separate bisection is needed.
+13. **The GUI offline structural premise is confirmed:** every archive recorded as crashing has a broken section table, every archive recorded as surviving is intact [audit 4.4.2]. The runtime outcomes are historical because no GUI run logs survive; this does not justify a blanket universal claim independent of new evidence [audit 4.4.2].
 14. **Secret hygiene** — `local/mafia2de/m0/out/run_stderr.txt`, `local/mafia2de/m0/m0_final/stderr.txt` and `local/mafia2de/m0/nilconst1_stdio/game_stderr.txt` / `nilconst1_dump/game_stderr.txt` contain a live 2K Coretech bearer token. Never copy those logs into docs or PRs.
-15. **The "survived 90 s" rows are void.** `M0MIN`, `M0FULL`, `v_read`, `v_fenv`, `v_pairs`, `v_io` patched `SdsLoad.lua` (not `PoliceMan.lua`) in broken archives, and their verdict only ever meant "the process was still alive at the timeout". Only the `drive2.py` runs are trustworthy.
-16. **New offline picture (2026-12-03/04):** the four Human2 configs the assert probes are resources #13–#16 of `ingame.sds` itself, after the patched resource #8 → the assert most likely means "the archive load was aborted before the configs were registered". The RAM-arena *interpretation* of `fieldA` is **confirmed** (it is the resource's slot in one shared arena); what is dead is the narrower claim that `fieldA` equals the section's Lua heap usage. The GUID is **exonerated** (not a content digest — keeping it unchanged is correct), and the RAM tag strings are referenced nowhere in the exe.
-17. **Every section carries its own declared RAM at payload+10**, equal to the XML `<SlotRamRequired>`, with a per-type u16 version at payload+8 — verified over 147 + 88 + 7 sections with **0 mismatches**.
-18. **The patcher's `fieldA` rule is wrong and must be fixed before the next patch is built.** `fieldA += delta` produces a **stale** value even for a +1 growth (alignment absorbs it), and it is wrong for every later Script section in the archive (their `ram_before` shifts). The correct rule is a **forward recompute of the whole chain**.
-19. **The engine's crash output is not reachable.** WER LocalDumps writes no dump, and the engine's own VEH swallows the breakpoint before any debugger sees it — running under `DEBUG_ONLY_THIS_PROCESS` produced **no** `EXCEPTION_DEBUG_EVENT` at all. Debugging this crash from inside is a dead end without patching the VEH.
-20. **The marker reports are not the game's.** The `m0_*.txt` files come from the offline `luamem32.exe` harness; the game writes no log file at all.
-21. **No size manifest exists anywhere.** Not in the exe (3 138 844 → 0 hits LE *and* BE as a u32), not in `sdsconfig.bin` (fully parsed: 55 names + a 938-byte binary tail, **no sizes**), not in `pc/sds/DataCL.txt` (`DataCL192488`), not in `pc/sds_XX/sds_list.txt`, not in `pc/sds_XX/dabing_resources.xml`, not in the name-table MemFiles.
-22. **The test copy currently holds a CRASHING variant** (`ingame.pad1.sds`). Reinstall before any run.
+15. **The "survived 90 s" rows are void.** `M0MIN`, `M0FULL`, `v_read`, `v_fenv`, `v_pairs`, `v_io` patched `SdsLoad.lua` in broken archives, and their verdict only meant process liveness [audit 4.4.2]. They are not M0 or marker-execution evidence.
+16. **Offline picture (2026-12-03/04):** the four Human2 configs are resources #13–#16 of `ingame.sds`, after patched resource #8; "archive loading aborted before config registration" is only a hypothesis [audit B-13]. The offline `fieldA` formula is confirmed, but the one-runtime-arena interpretation is not [audit B-13][audit 4.1.5]. Tested GUID digest constructions did not match; preserving the identifier after mutation is not proven sufficient [audit B-27]. RAM tag strings **do** have code references; whether their parsed values affect loading remains unknown [audit 4.7.6].
+17. **Every checked section carries its declared RAM at payload+10**, equal to XML `<SlotRamRequired>`, with a per-type u16 version at payload+8 — verified over the three pristine backups (147 + 88 + 7 sections, 0 mismatches).
+18. **The patcher's `fieldA` rule is wrong and must be fixed before the next patch is built** [audit B-21]. `fieldA += delta` can be stale even for +1 growth and for later Script sections; the correct rule is a **forward recompute of the whole chain**.
+19. **Checked debugger/WER probes were negative:** the surviving trace summary contains no `EXCEPTION_DEBUG_EVENT`, and the configured LocalDumps directory is empty [audit 4.5.5]. The claim that the engine's VEH swallows the breakpoint is **UNVERIFIED**; do not state a universal debugger dead end as established mechanism [audit 4.5.5].
+20. **The surviving marker reports are not the game's.** The `m0_*.txt` files examined come from offline Lua harnesses; no artifact checked demonstrates in-game marker execution [audit B-06][audit 4.6.4].
+21. **Bounded size-manifest negative result:** no expected stream-length manifest was found in the checked exe (3 138 844 as u32 LE/BE), `sdsconfig.bin`, `pc/sds/DataCL.txt`, checked `sds_XX/sds_list.txt`, checked `dabing_resources.xml`, name-table MemFiles or `vfs.bin` [audit B-14]. This does not prove universal nonexistence; the expected-length source remains unknown.
+22. **The test copy currently holds the `pad1` variant** whose preserved run crashed [audit B-02]. Restore a pristine test archive before any future owner-approved run.

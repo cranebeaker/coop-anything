@@ -1,6 +1,6 @@
 # DECISIONS_AND_FAILED_APPROACHES.md — Mafia II DE
 
-**Last updated:** 2026-12-04
+**Last updated:** 2026-12-05 (Phase 7 audit corrections; each changed sentence is tagged)
 
 ---
 
@@ -8,7 +8,7 @@
 
 ### 1. Build from Zero (Not Revive)
 
-**Decision:** No existing Mafia II DE co-op mod exists. Mafia II (2010) mods (M2-MP, m2o-reborn) are abandoned and incompatible with DE's Illusion Engine / SDS v19 / Lua 5.1. Mafia: DE (2020) co-op projects (MafiaMP, JustAddMP) target a different game (HavokScript, SDS v20+Oodle, static Steam) and are licence-restricted.
+**Decision:** No existing Mafia II DE co-op mod was found in the project research. Mafia II (2010) mods (M2-MP, m2o-reborn) are recorded as abandoned and incompatible with DE's SDS v19 / Lua 5.1; "Illusion Engine" is the project documentation's engine identification, not independently established by this audit, which directly checked only a 64-bit PE32+ exe with statically linked Lua 5.1.2. [audit A-10] Mafia: DE (2020) co-op projects (MafiaMP, JustAddMP) target a different game (HavokScript, SDS v20+Oodle, static Steam) and are licence-restricted.
 
 **Reasoning:**
 - Path 2 (build from zero) is the only viable path per AGENTS.md triage
@@ -32,7 +32,7 @@
 **Alternative considered:** Start with proxy DLL (version.dll/dinput8.dll) hooking Lua C API.
 **Rejected because:** R1 (archive rejection) would invalidate all downstream work. M0 is the gate.
 
-> **Status update 2026-12-03:** M0 did **not** pass — but not in the way R1 feared. The rebuilt archive is **accepted** (the game reaches Chapter 1 gameplay with it installed). The failure is an engine `int3` ~20 s later. R1 is therefore **narrower** than assumed: "the writer produces archives the engine loads" is proven; "the engine tolerates our *chunk edits*" is not.
+> **Status update 2026-12-03 (historical session record):** M0 did **not** pass — but not in the way R1 feared. The session record reports that the rebuilt archive is accepted (the game reached Chapter 1 gameplay with it installed) and the failure is an engine `int3` afterwards; the original visual evidence has since been deleted, so treat this as history, not independently reproduced proof. [audit B-24] R1 is therefore **narrower** than assumed: the historical record supports "the writer produces archives the engine loads"; "the engine tolerates our *chunk edits*" is not established.
 
 ---
 
@@ -80,8 +80,7 @@
 
 > **⚠️ CORRECTION 2026-12-04 — the invariant's *computation* was wrong, even though the invariant itself is right.**
 >
-> The implementation used the rule **`fieldA += delta`**. The actual formula (now confirmed, twice
-> independently, over 564 Script sections of all shipped archives — `RESEARCH_KNOWLEDGE.md` F8):
+> The implementation used the rule **`fieldA += delta`**. The actual formula (offline-confirmed; a fresh Phase 4 recheck matched 561/564 Script sections in the workspace as found, with the 3 mismatches in the installed `pad1` variant — `RESEARCH_KNOWLEDGE.md` F8): [audit 4.1.1]
 >
 > ```
 > b      = (sum of XML <SlotRamRequired> of all resources BEFORE this one) mod 4
@@ -102,8 +101,7 @@
 > **Correct rule:** recompute the whole chain **forward**, in section order.
 >
 > **This does NOT explain the crash.** `nilconst4` and `nilconst8` are formula-consistent and
-> still crash; `nilconst1_stale` has a stale `fieldA` and crashes for the same reason as the
-> consistent ones. See the axis table in `RESEARCH_KNOWLEDGE.md` §F10a.
+> still crash; the saved `nilconst1_stale` artifact is also formula-consistent despite its historical name, so its crash does not support a stale-`fieldA` explanation. [audit P5-003] See the axis table in `RESEARCH_KNOWLEDGE.md` §F10a.
 >
 > **The fix is NOT yet applied.** `patch_script.py` still uses `fieldA += delta` and its docstring
 > still states the old rule; `test_sds_writer.py` still asserts it and therefore still passes.
@@ -114,7 +112,7 @@
 
 ### 6. Facts / Hypotheses / Unknowns Kept Separate
 
-**Decision:** All documentation (NOTES.md, PHASE4_STATUS.md, handoff) explicitly labels F1–F12 (facts), H1–H8 (hypotheses), U1–U9 (unknowns), D1–D2 (disproven). Never present hypothesis as fact.
+**Decision:** All documentation (NOTES.md, PHASE4_STATUS.md, handoff) explicitly labels F1–F20 (facts), H1–H11 (hypotheses), U1–U13 (unknowns), D1–D2 (disproven); the former G1 label is folded into H9. [audit B-29] Never present hypothesis as fact.
 
 **Reasoning:** AGENTS.md rule 4. Critical for handoff integrity — next session must know what's proven vs. guessed.
 
@@ -126,7 +124,7 @@
 
 **Reasoning:** the first three rungs are already paid for and they already narrowed the problem to "the archive grows or the chunk structure changes". Rungs 4–5 exist (`expA_same_size.sds`, `expB_pad16.sds`, `expB_pad5721.sds`) but are **broken** (one-byte corruption of the `SdsLoad.lua` chunk / broken section table) and were never run. Without rung 4 the length-vs-structure axis stays confounded and every further hypothesis is guesswork.
 
-**Update (2026-12-03, offline re-verification):** rungs 4–5 have to be rebuilt. See the one-axis set in `NEXT_STEPS.md`; variant **C** (`ingame.police_same_size_struct.sds` — proto tree changed, byte count identical) is the missing rung. New offline evidence (RESEARCH_KNOWLEDGE.md F13) narrows the field further: the RAM-arena hypothesis is dead, the GUID is exonerated, the RAM tag strings are referenced nowhere, and the four Human2 configs are resources #13–#16 of the *same* archive — i.e. the assert most likely means "the archive load was aborted before the configs were registered".
+**Update (2026-12-03, offline re-verification):** rungs 4–5 have to be rebuilt. See the one-axis set in `NEXT_STEPS.md`; the gap is a valid length-preserving structural change, but variant C as later specified is **not** the decisive H8 test — a replacement needs a separate plan with one explicit structural axis and a valid same-length control. [audit B-16] Offline evidence narrows the field: the tested GUID digest constructions gave no matches (runtime sufficiency of GUID reuse remains UNVERIFIED), the RAM tag strings **do** have LEA references while their runtime consumption remains UNVERIFIED, and the four Human2 configs are resources #13–#16 of the same archive; the "archive load aborted before configs registered" reading is H9, a hypothesis, not a fact. [audit B-27][audit 4.7.6][audit B-29]
 
 **Concrete rule derived from it:** every future archive variant must differ from its control in **exactly one** measurable dimension (size, structure, or content), and the run must record the process exit code.
 
@@ -148,7 +146,7 @@
 >
 > **Remaining gap:** a **valid** length-preserving structural change has never been run
 > (`pm_broken` is length-preserving but *invalid*; `samesize` is valid but only 1 byte).
-> That single variant is the decisive missing rung.
+> The previously proposed Variant C is not decisive as specified, so the missing rung must be replanned rather than treated as already designed. [audit B-16]
 
 ---
 
@@ -250,7 +248,7 @@
 
 **Implication:** M0 marker in `PoliceMan.lua` (or any `/scripts/common/` script) will NOT run until Chapter 1 loads. Previous runs that stopped at main menu could not verify marker execution.
 
-**Evidence:** `drive2.py` run with 150s timeout reached gameplay; marker report checked at end.
+**Evidence:** the historical session record reports a `drive2.py` run with 150s timeout reaching gameplay, with the marker report checked at the end; the early run's screenshots/logs were later deleted, so this audit could not independently verify it [audit B-24].
 
 ---
 
@@ -274,25 +272,25 @@
 
 ---
 
-### 11. The M0 Marker as an Observation Channel (Failed — crashed before it could report)
+### 11. The M0 Marker as an Observation Channel (Failed — no report observed)
 
 **Attempt:** splice a 9-instruction marker prefix into `PoliceMan.lua` that reports through `io.open` / `print` / `logConsole` / `game.print` / `game.hud.DebugHint`, then drive to gameplay and look for the report.
 
-**Result:** **no report was ever produced.** The runs that carried the marker exited with `0x80000003` during the 20-second idle wait that follows the gameplay screenshot.
+**Result:** **no report was ever produced.** The historical runs that carried the marker exited with `0x80000003` during the 20-second idle wait that follows the gameplay screenshot; that post-gameplay timeline leaves a window in which the marker could have executed. [audit B-24][audit B-07]
 
-**What it still proved (and it is a lot):** the archive is accepted, the game reaches Chapter 1 gameplay with it, and the failure happens *after* gameplay — not at load, not at script enumeration.
+**What the historical record supports:** the archive was reported accepted, the game reached Chapter 1 gameplay with it, and the failure happened after gameplay in those original-M0 runs — not proof that every later axis crash has the same timing or fault. [audit B-24][audit B-02]
 
-**Resolution:** the marker question is currently unanswerable until the crash is fixed. Do not build more report channels; fix the crash first.
+**Resolution:** marker execution remains unproven, and the missing report cannot distinguish non-load, non-execution from a write/report failure. Do not build more report channels until the crash investigation gives a reliable execution window. [audit B-06][audit B-07]
 
 ---
 
-### 12. "The Marker Must Have Run — The Report File Just Wasn't Found" (Disproven)
+### 12. "The Marker Must Have Run — The Report File Just Wasn't Found" (Not Established Either Way)
 
 **Attempt:** explain the missing report by the marker writing to an unexpected place.
 
-**Disproven:** the crashing runs exited with `0x80000003` **before** the marker could have run — the process was dead during the wait that follows the gameplay screenshot. No channel, no path, no filename would have saved it.
+**Audit correction:** the record does not prove either that the marker ran or that the process died before it could run. The historical original-M0 timeline leaves a post-gameplay execution window, and absence of a report cannot distinguish non-load, non-execution, or write failure. [audit B-07]
 
-**Consequence:** treat "marker executed" as **not proven**, never as "probably ran but we missed the file".
+**Consequence:** treat "marker executed" as **not proven**, and do not replace that with the equally unsupported claim that it definitely never ran. [audit B-06]
 
 ---
 
@@ -322,7 +320,7 @@
 
 **Attempt:** assume the 16-byte per-file GUID is a hash of the path or the chunk, so a modified chunk invalidates it.
 
-**Disproven:** the GUID is stable per path across the original, rebuild-only and modified archives, and matches **none** of md5 / sha1 / sha256 / sha3-256 / blake2b / blake2s / crc32 over either the path or the chunk bytes.
+**Scoped result:** the GUID is stable per path across the examined original, rebuild-only and modified archives, and matches **none** of the tested md5 / sha1 / sha256 / sha3-256 / blake2b / blake2s / crc32 constructions over either the path or the chunk bytes. This disproves those tested constructions, not every possible derivation; whether preserving the identifier is sufficient at runtime remains UNVERIFIED. [audit B-27]
 
 ---
 
@@ -358,21 +356,21 @@
 
 **Attempt (implicit, and it must not be repeated):** treat `gui/pad*` crashing at ~8 s with `0xC0000005` as the same bug as the ingame `0x80000003` at ~20 s.
 
-**Status (2026-12-04): RESOLVED — there is no second crash family.** `gui/nopatch` and `gui/same` survive 75 s while `gui/pad`, `gui/pad1`, `gui/pad100`, `gui/pad1000`, `gui/pad2000` all crash with `0xC0000005`; `M0GUI`, `Gv_read`, `Gv_io` too. Offline re-verification showed: **every archive recorded as crashing has a broken section table** (`check_sections` → "broken section table at offset 871835"), and **every surviving one is intact**. The GUI rows were measuring our own broken archives, not the engine.
+**Status (2026-12-04): RESOLVED as a harness artefact.** The historical table records `gui/nopatch` and `gui/same` surviving 75 s and the listed `gui/pad*`/`M0GUI`/`Gv_*` rows crashing with `0xC0000005`; those runtime outcomes were not re-run and no GUI run logs survive. Offline re-verification confirmed that **every archive recorded as crashing has a broken section table** (`check_sections` → "broken section table at offset 871835"), and **every surviving one is intact**. [audit 4.4.2] The GUI rows therefore do not establish a second engine crash family; treat the offline correlation as confirmed and the runtime outcomes as historical. [audit 4.4.2]
 
 **Consequence:** the "binary-search the GUI padding threshold" idea is **dead** and must not be run. There is one crash family, the ingame one, and its rule is the 17-variant axis rule above. The separate bisection planned for the GUI family is cancelled.
 
 ---
 
-### 20. Debugging the Crash With a Debugger — **DEAD END**
+### 20. Debugging the Crash With the Checked Probe — **NEGATIVE OBSERVATION, MECHANISM UNVERIFIED**
 
 **Attempt:** run the game under `DEBUG_ONLY_THIS_PROCESS` and catch the `EXCEPTION_DEBUG_EVENT` to get the faulting RIP and a stack walk. Implemented in `local/mafia2de/m0/out/trace_crash.py` (a ctypes mini-debugger using `CreateProcessW` + `WaitForDebugEvent` + `GetThreadContext` + `ReadProcessMemory`, with the splash→menu→story keys sent from a helper thread exactly as `drive2.py` does).
 
-**Result:** the debugger received **only** `CREATE_PROCESS`, `LOAD_DLL` and `CREATE_THREAD` events, then `EXIT_DEBUG_EVENT`. **No `EXCEPTION_DEBUG_EVENT` at all** — not even the loader's initial breakpoint. The engine installs its own VEH and swallows the breakpoint **before** the debugger can see it, then exits with `0x80000003`.
+**Observed result:** the historical trace summary records only `CREATE_PROCESS`, `LOAD_DLL` and `CREATE_THREAD` events, then `EXIT_DEBUG_EVENT`, with **no `EXCEPTION_DEBUG_EVENT` recorded**. [audit 4.5.5]
 
-**Corroboration:** enabling WER `LocalDumps` for `Mafia II Definitive Edition.exe` produced **no dump file** either, for the same reason — the engine handles the exception itself.
+**Also observed:** the configured WER `LocalDumps` directory was empty when checked. [audit 4.5.5]
 
-**Resolution:** **this path is closed** without patching the engine's VEH, which is out of scope for now. Do not spend more time on `trace_crash.py`. The crash site is known from static analysis anyway (RVA `0xdb6178`); what is missing is the *reason*, which a debugger would only have shown at the failure site — a site we already have.
+**Audit correction:** these observations do not establish that an engine VEH swallowed the breakpoint or handled the exception; that mechanism, and a universal "debugger dead end", remain **UNVERIFIED**. [audit 4.5.5] Reassess another debugging approach if the build or evidence changes rather than treating this as a permanent prohibition. [audit B-30]
 
 > **Housekeeping:** the WER `LocalDumps` registry key
 > `HKCU:\Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\Mafia II Definitive Edition.exe`
@@ -390,15 +388,15 @@
 | SDS XML index | no size/CRC/hash fields at all (F13) |
 | `pc/sds/sdsconfig.bin` | fully parsed: 12-byte plaintext header (`psds`, ver 2, u32 = 668 = tail offset), XOR-0xFF body, **55** NUL-terminated names, **938-byte** binary tail — **no sizes anywhere** |
 | `pc/sds/DataCL.txt` | 12 bytes: `DataCL192488` — no sizes |
-| `pc/sds_XX/sds_list.txt` | 491 lines of resource names per locale — no sizes |
-| `pc/sds_XX/dabing_resources.xml` | 941 600 bytes of source paths — no sizes |
+| `pc/sds_XX/sds_list.txt` | 491 lines in br/jp/kr/latam/pl/sc/tc and 744 in cz/de/fr/it/ru/spa — no sizes; `sds_en` has neither this file nor `dabing_resources.xml` [audit 4.7.2] |
+| `pc/sds_XX/dabing_resources.xml` | 941 600 bytes of source paths in the checked locales — no sizes |
 | Name-table MemFiles (`legacySdsNameTable.txt`, `sdsNameTable.txt`) | plain `"alias" → "/path"` maps — no sizes |
 | `Data/vfs.bin` | nothing found |
 | **The exe itself** | **3 138 844 → 0 hits LE *and* BE as a u32.** 842 537 → 1 LE hit at file offset `0x777c3`, 0 BE — **unexplained, deliberately not chased** (stop-order 2026-12-04), labelled unknown |
 
 **Conclusion:** **no size manifest exists** in the places that were searched. This does **not** prove the engine does not check the length — it proves the expected value is not stored in any of the searched locations. Where it comes from is **unknown** (U11).
 
-**Also disproven along the way:** the **16-byte per-file GUID is not a content digest** — 180 (guid, hash) pairs over all 30 script files of pristine `ingame.sds` (md5/sha1 over the chunk, path+chunk and chunk+path) gave **0 matches**. Keeping the GUID unchanged when patching a chunk is **correct**.
+**Scoped GUID result:** 180 (guid, hash) pairs over all 30 script files of pristine `ingame.sds` (md5/sha1 over the chunk, path+chunk and chunk+path) gave **0 matches** for the tested constructions. That does not prove the GUID is never content-derived or that preserving it is sufficient at runtime; the latter remains UNVERIFIED. [audit B-27]
 
 ---
 
@@ -406,9 +404,9 @@
 
 **Attempt:** interpret the absence of a marker report as "the marker ran but wrote elsewhere".
 
-**Disproven:** the `m0_*.txt` files that `drive2.py` polls come from the **offline `luamem32.exe` harness**, not from the game. The game writes **no** log file at all — the Documents folder contains only `Data/profiles/<steamid>/settings.xml`, `Data/vfs.bin`, `Saves/<steamid>/profile.dat`, `sav1.dat`, `sav100.dat` and `Saves/last.dat`.
+**Scoped result:** the `m0_*.txt` files that `drive2.py` polls come from the **offline `luamem32.exe` harness**, not from an observed game write. No game-produced marker log was found in the searched Documents/test-install locations; that is a bounded negative, not proof that the game can never write any log. [audit B-06]
 
-**Consequence:** the marker question stays genuinely open. The game has never produced any observable output, so "no report" tells us nothing about whether the script ran — except that in the crashing variants the process was already dead.
+**Consequence:** the marker question stays genuinely open. No report was observed, and that absence does not establish whether the script executed or whether a write failed. [audit B-06][audit B-07]
 
 ---
 
@@ -416,15 +414,15 @@
 
 | Item | Status | Blocker |
 |------|--------|---------|
-| **M0 not passed** | **The patched archive loads and reaches gameplay, then the engine `int3`s ~20 s later. Marker execution never observed.** | Needs the crash root cause |
-| **Why length / `fieldA` changes are fatal** | The 17-run axis table gives a sharp *rule* but no *mechanism*. H8–H11 are labelled hypotheses. | Needs the decisive length-preserving content variant and/or Ghidra work |
-| **Valid length-preserving structural variant never run** | `samesize` (1 byte) and `pm_broken` (invalid chunk) both survived; a **valid** re-dump with a changed proto tree at identical length is untested. `expA`/`expB` are broken | Rebuild variant **C** |
+| **M0 not passed** | **The historical original-M0 record reports reaching gameplay before the crash; all 12 later axis crashes stopped before gameplay. Marker execution was never observed or proven, and equal exit codes do not establish one fault.** [audit B-24][audit B-02][audit B-06] | Needs the crash root cause |
+| **Why length / `fieldA` changes are fatal** | The 17-run axis table gives a sharp *correlation* but no *mechanism*. H8–H11 are labelled hypotheses. | Needs a properly planned length-preserving structural experiment and/or Ghidra work |
+| **Valid length-preserving structural variant never run** | `samesize` (1 byte) and `pm_broken` (invalid chunk) both survived; a **valid** re-dump with a changed proto tree at identical length is untested. `expA`/`expB` are broken; Variant C as specified is not decisive [audit B-16] | Replan the missing variant; do not treat C as specified as the H8 test |
 | **`patch_script.py` uses the disproven `fieldA += delta` rule** | Must become a forward recompute of the whole chain; `test_sds_writer.py` asserts the wrong rule and therefore passes with a buggy patcher | Fix both before building the M0 marker archive |
 | **`diff_sections.py` IndexError / `audit_axis.py` header-sum bug** | Known, unfixed; both are diagnostic tools | Fix when the tools are next needed |
 | **Why the Human2-config check is reached at all** | 8 rip-relative references to `0x14313a4c0` known; the **setter** not identified | Ghidra / xref work on the 8 sites |
 | ~~GUI crash family~~ | **RESOLVED — harness artefact.** Every crashing gui archive has a broken section table; every surviving one is intact | None — no separate bisection needed |
-| ~~Debugging the crash with a debugger~~ | **DEAD END.** The engine's VEH swallows the breakpoint before any debugger sees it; WER LocalDumps writes no dump | None — close the path |
-| ~~Looking for a size manifest~~ | **NEGATIVE.** Not in the exe (3 138 844 → 0 hits LE/BE as u32), not in `sdsconfig.bin`, `DataCL.txt`, `sds_list.txt`, `dabing_resources.xml`, the name tables or `vfs.bin` | Unknown where it lives (U11) |
+| Debugging the crash with the checked probe | **NEGATIVE OBSERVATION.** The trace summary recorded no exception event and the configured WER dumps directory was empty; VEH causality and a universal debugger dead end are UNVERIFIED [audit 4.5.5] | Reassess if evidence/build changes |
+| Looking for a size manifest | **BOUNDED NEGATIVE.** Not found in the exe (3 138 844 → 0 hits LE/BE as u32), `sdsconfig.bin`, `DataCL.txt`, checked locale files, name tables or `vfs.bin`; this is not a universal "none exists" proof [audit B-14] | Unknown whether an expected-length source exists elsewhere (U11) |
 | Ghidra headless scripts not run | Written, ready | Needs overnight run; owner hasn't executed |
 | `steam_api64.dll` exports not dumped | Need `dumpbin`/pefile | Can run anytime |
 | `game.delayed.CreateDelayedSynchroObject` semantics | 2494 calls, unknown | Needs Ghidra + bytecode trace |
@@ -452,18 +450,18 @@
 8. **Don't start M1 (DLL) before M0 passes** — R1 is existential
 9. **Don't run Ghidra headless without owner confirmation** — long-running, resource-heavy
 10. **Don't use `launch_and_wait.py` to prove marker execution** — it never clicks, so the game stays on the splash and `/scripts/common/` never loads. Use `drive2.py --steps ui_steps.json`.
-11. **Don't read result (b) "archive accepted" off process uptime** — read it off the `gameplay.png` screenshot.
+11. **Don't read result (b) "archive accepted" off process uptime** — the historical record used `gameplay.png`, but those screenshots are deleted and are not independently reproducible evidence today. [audit B-24]
 12. **Don't use `keybd_event(vk, …)` for the game** — it is silently dropped; use `SendInput` + `KEYEVENTF_SCANCODE`.
-13. **Don't treat a missing marker report as "the marker ran but wrote elsewhere"** — the crashing runs died before the marker could run.
+13. **Don't treat a missing marker report as proof either that the marker ran elsewhere or that it could not have run** — the historical original-M0 timeline leaves an execution window and a write failure remains possible. [audit B-07]
 14. **Don't go looking for a stale length field again** — there is none (F12).
 15. **Don't search the exe for the crash function's 8-byte VA** — the dispatch table stores 32-bit RVAs; search for the 4-byte RVA.
 16. **Don't treat `"Human2Config"` as the error message** — it is loaded on the success path.
-17. **Don't conclude the crash is a length assert** — it is a *type* check in the Human2 config subsystem.
+17. **Don't conclude every crash is a length assert or the same fault** — the statically mapped Human2-config site is a *type* check for the older-marker record; all 12 axis crashes stopped before gameplay and equal exit codes do not prove one site. [audit B-02]
 18. **Don't merge the GUI and ingame crash families** — there is only ONE family. The GUI rows were our own broken archives (broken section table). Don't build a separate GUI bisection.
 19. **Don't let one variant change two axes at once** — the current bisection is confounded because of exactly this.
 20. **Don't use `fieldA += delta` when patching** — it is disproven. Recompute the chain **forward** (see decision #5).
 21. **Don't trust `test_sds_writer.py` as evidence that the patcher is right** — it asserts the disproved rule, so it passes with a buggy patcher.
-22. **Don't try to catch the crash with a debugger** — the engine's VEH swallows the breakpoint; `trace_crash.py` gets zero `EXCEPTION_DEBUG_EVENT`s and WER writes no dump.
+22. **Don't claim the checked debugger trace proves a VEH mechanism** — it recorded zero `EXCEPTION_DEBUG_EVENT`s and the configured WER directory was empty, but the cause and any universal debugger dead end are UNVERIFIED; reassess if the build/evidence changes. [audit 4.5.5][audit B-30]
 23. **Don't look for the expected stream length in the exe, the XML, `sdsconfig.bin` or the name tables** — it is not there. Those searches are done; the remaining places are unknown.
 24. **Don't expect the game to write a log file** — it writes none. The `m0_*.txt` files come from the offline `luamem32.exe` harness.
 25. **Don't run a variant without reinstalling it first** — the test copy currently holds `ingame.pad1.sds`, a **crashing** variant.
@@ -490,9 +488,9 @@ Six further inaccuracies found while reconstructing the crash provenance, and fi
 
 1. **"The Dec-3 CRASHED verdicts were not independently corroborated"** — **wrong.** `2147483651` is the OS-provided NTSTATUS exit code (`0x80000003`), so the verdicts are OS-attested. The caveat has been removed.
 2. **"The single Application Error event belonged to the Dec-3 m0_v2 run"** — **wrong.** Local time is UTC+2, so 02.12.2026 23:21:44 local = 02.12 21:21:44 UTC = **02.12**, i.e. the **old-marker** run (`186bf26c…`), not the 03.12 runs. On 03.12 WER wrote no separate Application Error entries.
-3. **"The crash means the archive was rejected at load"** — **wrong.** The gameplay screenshot exists in all five bisection runs; the crash happens during the 20 s wait *after* it. The archive is accepted.
-4. **"`07_gameplay.png` is missing in the crashing runs, so they never reached gameplay"** — **wrong.** That filename comes from an older `drive2.py`; the current driver writes `gameplay.png`, which is present in every run. The absence proves nothing.
-5. **"The failing function asserts on a length"** — **wrong.** It is a *type* check in the Human2 config subsystem: byte at `[this+0x68]` vs. the runtime global `0x14313a4c0`, with the four `/config/human2*.xml` paths in the callee.
+3. **"The crash means the archive was rejected at load"** — **not supported by the historical original-M0 record.** The session record reported gameplay screenshots in all five bisection runs and a crash during the later wait, but those artifacts were deleted; do not present this as fresh proof or generalize the timing to the pre-gameplay axis crashes. [audit B-24][audit B-02]
+4. **"`07_gameplay.png` is missing in the crashing runs, so they never reached gameplay"** — **wrong inference.** That filename came from an older `drive2.py`; the historical session record says the newer driver wrote `gameplay.png`, but the deleted images cannot now be independently checked. [audit B-24]
+5. **"The failing function asserts on a length"** — **wrong for the statically mapped older-marker site.** It is a *type* check in the Human2 config subsystem: byte at `[this+0x68]` vs. the runtime global `0x14313a4c0`, with the four `/config/human2*.xml` paths in the callee; this does not identify the site of every later axis crash. [audit B-02]
 6. **"`Human2Config` is the assertion message"** — **wrong.** It is loaded on the success path; the branch polarity was misread.
 
 ---
@@ -516,41 +514,25 @@ handoff presented as settled. Every correction below is reflected in all six han
    `tools/mafia2de/python/patch_script.py` still uses `fieldA += delta`; `test_sds_writer.py`
    still asserts it and therefore still passes. **Fix both before building the M0 archive.**
 
-2. **"The RAM-arena hypothesis is dead"** — **wrong as stated, and the correction cuts the
-   other way.** `fieldA` **is** a RAM-arena budget: the engine lays all resources of an archive
-   into ONE arena in XML-index order, so a Script resource's block starts at offset
-   `ram_before` and its first chunk's 4-byte alignment is governed by `ram_before mod 4`.
-   What is dead is the narrower claim that `fieldA` equals the section's **Lua heap** usage
-   (measured 48 766 B vs `fieldA` 54 118 B).
+2. **"The RAM-arena hypothesis is dead"** — **wrong as stated, but the runtime mechanism is still unproven.** The offline arithmetic formula reproduces the declared `fieldA`; the claim that the engine lays all resources into ONE runtime arena in XML-index order remains a **hypothesis**, and no consumer was identified. [audit B-13][audit 4.1.5]
+   What the Lua measurement disproves is the narrower claim that `fieldA` equals the section's **Lua heap** usage (measured 48 766 B vs `fieldA` 54 118 B).
 
 3. **"The fieldA formula is unknown / `fieldA` is not a function of the chunk bytes"** —
-   **wrong.** The formula is confirmed, twice independently, over 564 Script sections of all
-   shipped archives (560/560 and 564/564, 0 mismatches). `fieldA - sum(chunk)` taking values
-   0…85 is exactly the accumulated alignment padding.
+   **wrong.** The formula is offline-confirmed; the fresh Phase 4 check matched 561/564 sections as the workspace stood, with all three mismatches in the installed `pad1` variant and every pristine section matching. [audit 4.1.1] `fieldA - sum(chunk)` taking values 0…85 is the accumulated alignment padding.
 
-4. **"The GUI archive is a second, independent crash family"** — **wrong.** Every archive
-   recorded as crashing has a **broken section table**; every surviving one is intact. It is
-   a **harness artefact**. There is one crash family, and the separate GUI bisection is
-   cancelled.
+4. **"The GUI archive is a second, independent crash family"** — **not supported.** Every archive recorded as crashing has a **broken section table** and every surviving one is intact (offline-confirmed); the runtime GUI outcomes are historical because no run logs survive. [audit 4.4.2] Treat it as a harness artefact and do not resume the separate GUI bisection without new evidence.
 
 5. **"The test install holds the surviving same-size archive `323cea21…`"** — **no longer
    true.** The axis runner left `ingame.pad1.sds` (`e1fab153d844fd02…`, 843 076 B), a
    **crashing** variant, in the test copy. Any run started without reinstalling a variant
    will crash for that reason alone.
 
-6. **"The crash is caused by the chunk's structure or content"** — **not supported.**
-   `pm_broken` (ncode corrupted, same length, chunk no longer parses) **survives**; a chunk
-   the game's Lua rejects is harmless. The correlation that fits all 17 rows is:
-   **stream length changing OR a Script section's stored `fieldA` changing ⇒ crash;
-   length-preserving content-only edit ⇒ survives.** The *mechanism* is unknown.
+6. **"The crash is caused by the chunk's structure or content"** — **not supported, but not disproven for valid chunks.**
+   `pm_broken` (ncode corrupted, same length) **survived**; this establishes only that one invalid-`ncode` corruption survived, not that runtime Lua rejection was observed or that valid structure/content changes are safe. [audit B-12] The observed 17-row correlation is: **stream length changing OR a Script section's stored `fieldA` changing ⇒ crash in the tested rows; the tested length-preserving content-only edits survived.** The *mechanism* is unknown.
 
-7. **"The 16-byte GUID might be a content digest"** — **disproven again, harder.** 180
-   (guid, hash) pairs over all 30 script files of pristine `ingame.sds` (md5/sha1 over the
-   chunk, path+chunk and chunk+path) → **0 matches**. Keeping the GUID unchanged when
-   patching is correct.
+7. **"The 16-byte GUID might be one of the tested content digests"** — **0 matches in the checked set.** 180 (guid, hash) pairs over all 30 script files of pristine `ingame.sds` (md5/sha1 over the chunk, path+chunk and chunk+path) matched none of those constructions; this does not prove every derivation impossible or runtime GUID reuse sufficient, which remains UNVERIFIED. [audit B-27]
 
-8. **"The `m0_*.txt` marker reports could have been written by the game"** — **wrong.** They
-   come from the **offline `luamem32.exe` harness**. The game writes **no** log file at all.
+8. **"The `m0_*.txt` marker reports could have been written by the game"** — **not supported.** The located files come from the **offline `luamem32.exe` harness**; no game-produced marker log was found in the searched paths, a bounded negative rather than proof that no game log can exist. [audit B-06]
 
 9. **"A size manifest must exist somewhere"** — **negative result, searched.** Not in the exe
    (3 138 844 → **0 hits** LE *and* BE as a u32), not in `sdsconfig.bin` (fully parsed: 55
@@ -559,11 +541,7 @@ handoff presented as settled. Every correction below is reflected in all six han
    `vfs.bin`. One unexplained LE hit for 842 537 at file offset `0x777c3` remains **unknown**
    and was deliberately **not chased** (stop-order 2026-12-04).
 
-10. **"The crash can be caught with a debugger"** — **dead end.** Under
-    `DEBUG_ONLY_THIS_PROCESS` the debugger receives only `CREATE_PROCESS` / `LOAD_DLL` /
-    `CREATE_THREAD` and then `EXIT_DEBUG_EVENT` — **no `EXCEPTION_DEBUG_EVENT` at all**, not
-    even the loader's initial breakpoint. The engine's own VEH swallows the breakpoint, and
-    WER `LocalDumps` writes no dump for the same reason.
+10. **"The checked debugger trace proves the engine's VEH swallows the crash"** — **UNVERIFIED.** The historical summary records only `CREATE_PROCESS` / `LOAD_DLL` / `CREATE_THREAD` and then `EXIT_DEBUG_EVENT`, with no exception event, and the configured WER dumps directory was empty. Those are the observations; VEH causality and a universal debugger dead end are not established. [audit 4.5.5]
 
 11. **"Every section's declared RAM lives only in the XML"** — **incomplete.** Every section
     (not just Script) carries its own u32 declared RAM at **payload+10**, equal to the XML
