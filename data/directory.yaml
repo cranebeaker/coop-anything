@@ -15773,3 +15773,142 @@
   - https://steamdb.info/app/1104390/patchnotes/
   - https://ravenfieldcommunity.github.io/docs/en/Projects/ravenm.html
   checked: '2026-11-18'
+- game: Find The Needle
+  year: 2026
+  engine: Godot 4
+  project: NEEDLE PARTY
+  url: https://github.com/Luna7070/needle-party
+  other_urls:
+  - https://www.nexusmods.com/findtheneedle/mods/54
+  kind: mod
+  status: playable
+  coop_scope:
+    players_visible: 'yes'
+    story: unknown
+    enemies: unknown
+    world_state: 'yes'
+    items: unknown
+  players: up to 8
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-11
+  qa: none
+  notes: For the full Early Access game (Steam app 5160800), not the demo. MIT. Fork of AleDev11's co-op mod with
+    ideas from xRangerDE's Multiplayer Enhanced. README says pile, buildings, machines, money, tech and missions are
+    synced. Release 1.3.1 on 2026-11-17; the Nexus page says 1.3.0 works with game V16.4. Ships opt-out anonymous
+    telemetry to the author's Discord. Loaded through autoload lines in override.cfg. The GitHub repo was archived
+    (read-only) by its owner on 2026-12-04; no reason given there. NEEDLE CREW is a maintained fork.
+  sources:
+  - https://github.com/Luna7070/needle-party
+  - https://github.com/Luna7070/needle-party/releases/tag/v1.3.1
+  - https://www.nexusmods.com/findtheneedle/mods/54
+  checked: '2026-12-06'
+- game: Find The Needle
+  year: 2026
+  engine: Godot 4
+  project: Find The Needle Co-op Multiplayer (AleDev11)
+  url: https://github.com/AleDev11/FindTheNeedle-Coop-Mod
+  other_urls:
+  - https://www.nexusmods.com/findtheneedle/mods/1
+  kind: mod
+  status: playable
+  coop_scope:
+    players_visible: unknown
+    story: unknown
+    enemies: unknown
+    world_state: 'yes'
+    items: unknown
+  players: unknown
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-11
+  qa: none
+  notes: For the Steam demo, not the full game. MIT. Nexus page says digging, buildings, money, tech tree and needles
+    stay in sync. Base of NEEDLE PARTY and Multiplayer Enhanced. Last Nexus file update 2026-09-30, last repo commit
+    2026-11-07.
+  sources:
+  - https://github.com/AleDev11/FindTheNeedle-Coop-Mod
+  - https://www.nexusmods.com/findtheneedle/mods/1
+  checked: '2026-12-06'
+- game: Find The Needle
+  year: 2026
+  engine: Godot 4
+  project: Find the Needle - Multiplayer Enhanced
+  url: https://www.nexusmods.com/findtheneedle/mods/33
+  other_urls: []
+  kind: mod
+  status: playable
+  coop_scope:
+    players_visible: unknown
+    story: unknown
+    enemies: unknown
+    world_state: 'yes'
+    items: unknown
+  players: up to 8
+  networking: unknown
+  open_source: unknown
+  last_activity: unknown
+  qa: none
+  notes: By xRangerDE. Windows Steam demo only, not adapted for the full release. Fork of AleDev11's mod (NEEDLE PARTY
+    credits it as MIT) with shared upgrades and more transport machines. Nexus page could not be fetched directly
+    (search result text only).
+  sources:
+  - https://www.nexusmods.com/findtheneedle/mods/33
+  checked: '2026-12-06'
+- game: Find The Needle
+  year: 2026
+  engine: Godot 4
+  project: Find The Needle - Multiplayer (launcher)
+  url: https://github.com/lionrealone/find-the-needle-multiplayer
+  other_urls:
+  - https://www.nexusmods.com/findtheneedle/mods/21
+  kind: mod
+  status: playable
+  coop_scope:
+    players_visible: unknown
+    story: unknown
+    enemies: unknown
+    world_state: unknown
+    items: unknown
+  players: unknown
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-11
+  qa: none
+  notes: For the Steam demo. MIT. Uses its own launcher so normal Steam starts stay vanilla. Last repo commit
+    2026-11-11.
+  sources:
+  - https://github.com/lionrealone/find-the-needle-multiplayer
+  - https://www.nexusmods.com/findtheneedle/mods/21
+  checked: '2026-12-06'
+- game: Find The Needle
+  year: 2026
+  engine: Godot 4
+  project: NEEDLE CREW
+  url: https://github.com/Xerionty/needle-crew
+  other_urls: []
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: unknown
+    enemies: unknown
+    world_state: 'yes'
+    items: unknown
+  players: up to 8
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: Fork of NEEDLE PARTY 1.3.1 (MIT) for the full game. Removes the anonymous log upload; guests keep backups of
+    the shared world (every 5 minutes and when the host leaves) and can restore the newest into a free save slot.
+    Sync code is NEEDLE PARTY's. Automated two-copy test passed 16 of 16 checks on 2026-12-06, and NEEDLE PARTY's
+    machine sync test ran on a real 414-machine save with only moment-to-moment values differing (see
+    games/find-the-needle). Both tests ran on 1.0.0 with game EA V19.16. 1.0.1 moves the player list off the game
+    HUD. Two players played 1.0.1 by hand on two PCs over Steam relay (2026-12-06 and 2026-12-07); some hay actions
+    a guest does by hand don't sync cleanly yet, the host's do. Not compatible with NEEDLE PARTY sessions.
+  sources:
+  - https://github.com/Xerionty/needle-crew
+  - https://github.com/Xerionty/needle-crew/blob/main/docs/QA.md
+  checked: '2026-12-07'
+  made_with_coop_anything: true

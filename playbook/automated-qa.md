@@ -64,6 +64,13 @@ animation checker.
 - **Hollow passes.** A test that ends early, or a mode that silently fell back to single
   player, still prints PASS. Assert the mode you think you're in at the start (number of
   players, flags, map), and assert that the step you care about actually happened.
+- **The test bot's clock can stop with the game's.** In Find The Needle (Godot 4), the guest
+  bot hung after the host left: it waited on a `get_tree().create_timer(s)` that never fired
+  while the game's menu was open. Godot's default timer already runs while the tree is paused,
+  but it follows `Engine.time_scale`. The likely cause (derived, not proven) is that the menu sets
+  time scale to 0. `create_timer(s, true, false, true)` (`ignore_time_scale`) fixed it in the
+  next two runs. Give bot waits a clock that the game can't stop, and a hard timeout that fails
+  the test.
 - **A crash at exit is still a crash.** Unreal Engine 1 games show a "Critical Error"
   box and never flush their log when they crash, so "no error in the log" proves nothing.
   The launcher must check whether each game window closes when asked, and read the
