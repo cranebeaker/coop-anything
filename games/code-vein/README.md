@@ -23,7 +23,8 @@ automatic re-hosting and re-joining remain as a fallback. In two-PC sessions (as
   his own game at the Mistle and when he leaves.
 - Home Base works together, including **vestige restoration**: either player picks a vestige, everyone is asked ("<name> wants to
   start a memory"), the host's game makes the trip, both loading screens lift together, the memory and the follow-up scene play in
-  step on both PCs. The restorer gets the vestige; a second player with the same parts does not get it yet.
+  step on both PCs. Only the host gets the vestige so far (from its own restoration); a guest who restores or has the same
+  parts gets nothing yet.
 - A private matchmaking group (a number derived from the shared password) keeps strangers out of the session.
 
 Seamless story co-op for 3+ players is the goal; it is not a release today. Code:
@@ -226,7 +227,7 @@ save swap and SHA-256 checks of the real saves before and after each run), with 
 | Boss memory together (Ridge, first boss, 12-09) | both walk the memory, start in step, host skips relayed, guest back next to the host |
 | Guest saves at his Mistle rest and on leaving (12-09) | his save holds his items after a restart |
 | Private matchmaking group (12-09) | only players with the same password find the host |
-| Vestige restoration at Home Base, host or guest picks (12-09) | vote, synced start, memory and follow-up scene in step, no crash on the way back; the second player's reward is still missing |
+| Vestige restoration at Home Base, host or guest picks (12-09) | vote, synced start, memory and follow-up scene in step, no crash on the way back; only the host gets the vestige so far |
 
 ## How to play
 
@@ -324,8 +325,8 @@ matching signal).
 
 ## Known issues
 
-- Vestige restoration: a second player with the same vestige parts does not get the vestige yet (the reward step's blood code
-  list came back empty).
+- Vestige restoration: only the host gets the vestige; a guest who restores or has the same parts gets nothing yet (the
+  reward step's blood code list came back empty).
 - Cutscenes on the guest's side are his own copies of the host's scenes (whose character plays the role is still the host's);
   a short jerk of the guest's character as the fade into the Home Base cutscene starts.
 - An involuntary session end makes the guest's mod forget that he was a guest (no automatic rejoin until set again).
