@@ -253,3 +253,39 @@ now waits until no jump is armed or running and no event dialog is open. Reloadi
 mod's screen code (a stale pointer to the previous game's ship) that the normal quit-to-menu path never hits; clear
 such pointers before loading. Version restarts with an epoch number so messages from the old run are dropped, and test
 that the drop is needed: without it, hashes from before the restart were compared with the new run (games/faster-than-light).
+
+102. **In UE2, a body's aim bone can turn at a rate that falls with frame rate.** In Republic Commando,
+`APawn::UpdateSkeletalAiming` passes `AimSpeed * DeltaTime` as the bone director's rate, and
+`USkeletalMeshInstance::UpdateAnimation` multiplies by `DeltaTime` again when it adds that rate up each tick, so the
+bone turns `AimSpeed * dt^2` radians a frame. At 30 fps that is about 12 degrees a frame; at 250 fps it is 0.18, and a
+partner's body looked up and down seconds behind their view. A log of view pitch, `DesiredRotation` and the gun bone
+per frame separated the cases: the target was right every frame, the bone was slow. Script could not fix it
+(`AimSpeed` is a "static" property there), so a DLL patches the two reads of `AimSpeed` to return a speed divided by
+`dt` for player bodies only, after checking the original bytes. When a body or camera lags only on fast PCs, look for a
+rate multiplied by `dt` twice (games/star-wars-republic-commando).
+
+103. **In one-copy split screen, an actor made after your manager's `Tick` is drawn once before you can hide it.**
+Republic Commando's split-screen mods hide each player's real first-person shot from the other half
+(`bOnlyOwnerSee`) and show a copy from the third-person gun instead. Player 2's input runs after the manager ticks, so
+each of Player 2's bolts was visible on Player 1's half for one frame, as a second bolt inside Player 2's gun. Player
+1's bolts were fine, which hid the cause. Moving the hiding pass to an `Interaction`'s `PreRender` on the main
+viewport, which runs after every actor has ticked and before the scene is drawn, removed it. The interaction keeps no
+actor reference between frames, so it survives level changes (games/star-wars-republic-commando).
+
+104. **In one-copy split screen, switch a light off for the other half by its brightness, not its type, and give each
+player's light its priority only in that player's half.** Republic Commando's night vision lights a `DynamicLight` at
+the player's eye (`PlayerController.PlayerSpotLight`, radius 4000, brightness 200, `bLightPriorityOverride`). The
+original split-screen mod's helper turns Boss's light off while Player 2's half is drawn (`LightType` 0, brightness 0)
+and back on after. `Engine.dll` keeps a light list per object: up to 32 lights in the order they arrived, of which only
+the first 4 light it for real; a light whose priority falls to 0 leaves every list, and an override light always has
+the top priority. That gave four bugs, each seen in the owner's recorded play: meshes drew black in Player 2's half
+where Boss looked (the dead light kept its override and its slot); with the override cleared, the dead light left
+the lists every frame and came back at the end in Boss's half, behind bolt and muzzle-flash lights, so walls went dark
+on every shot; with Boss's light left on, its brightness lit Player 2's half in the dark; and with Player 2's light
+holding the override in Boss's half too, Player 2's walls flickered as Boss moved. Wall lighting is drawn once and
+shared by both halves, so the wall light of one half must be redrawn for the other. What worked: the helper sets only
+the brightness to 0, so the light keeps its place; Player 2's light gets the override, and its revision is bumped, only
+while Player 2's half is drawn; and an override light always takes one of an object's 4 real places. Each step was a
+small `dinput8.dll` or `Engine.dll` patch after checking the original bytes. Wrong guesses came first (the HUD flashlight
+projector, motion blur, body shadows); per-half brightness from recorded videos, counted frame by frame, told the
+real fixes from the guesses (games/star-wars-republic-commando).
