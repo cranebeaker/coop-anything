@@ -229,7 +229,7 @@ like a pad. Example: `games/thronefall/qa/CoopQaDriver/Bot.cs`.
 
 97. **A copy you spawn misses the values the level set on the original.** Shrek 2 maps set values on the hero they place: double jump 128 for the Steed of one level, fall distance 1000 for Puss in his factory, other run speeds in Castle Siege. Guest heroes spawned from the class got the defaults, so a guest could fail a jump the host made, or die from a fall the host survived. Read the retail maps' placed actors (UELib reads `.unr` exports and their properties) to list such overrides. Copy them from the original at spawn, and send the values the client predicts with (jump heights) to the guest's machine too. Example: Shrek 2 (`EnhancedGame.CopyHeroValues`).
 
-98. **In UE2, a network client that opens a local map can crash while painting the old level's loading screen.** In Shrek 2 a guest sent from the host's level to play the same level's opening alone crashed in `ATerrainInfo::UpdateVertices`, called from `UGameEngine::PaintProgress` <- `LoadingScreen` <- `LoadMap`. A stop in a menu map on the way did not help. Skipping `PaintProgress` (an export of `Engine.dll`, hooked through its jump thunk) while the process is still a network client did. Example: Shrek 2 (`hook_PaintProgress` in shrek2-enhanced).
+98. **In UE2, a network client that opens a local map can crash while painting the old level's loading screen.** In Shrek 2 a guest sent from the host's level to play the same level's opening alone crashed in `ATerrainInfo::UpdateVertices`, called from `UGameEngine::PaintProgress` <- `LoadingScreen` <- `LoadMap`. A stop in a menu map on the way did not help. Skipping `PaintProgress` (an export of `Engine.dll`, hooked through its jump thunk) while the process is still a network client did. Correction from Ghidra (2026-11-22): the terrain is the network level's own, drawn for the first time by that loading screen, and its heightmap data pointer is NULL because the level's lazy loaders are already detached. Arm such a skip before the trip starts, not in a per-frame tick: the host sent the guest away the moment he joined, and the skip was missing on 4 of 7 trips. Keep the flag and its time in separate variables; `GetTickCount() | 1` with an unsigned age test failed when the draw came in the same timer tick. Example: Shrek 2 (`hook_PaintProgress` in shrek2-enhanced).
 
 99. **In lockstep, cosmetic code can draw from the simulation's random generator, and how often it draws can depend on
 rendering.** FTL's sprite animations (random flicker frames, random frame sounds), particle emitters and background
@@ -289,3 +289,35 @@ while Player 2's half is drawn; and an override light always takes one of an obj
 small `dinput8.dll` or `Engine.dll` patch after checking the original bytes. Wrong guesses came first (the HUD flashlight
 projector, motion blur, body shadows); per-half brightness from recorded videos, counted frame by frame, told the
 real fixes from the guesses (games/star-wars-republic-commando).
+
+105. **Check that the script engine keeps what you write: Shrek 2's UE2 lost writes into an `array<bool>`.** The mod kept
+"this guest's hero is hidden for the host's cutscene" in a dynamic array of bool. The compiler accepted it, but the writes
+were lost, so the code that shows the hero again never ran. For three weeks every guest stayed hidden, still and without
+collision after each host cutscene. Logs had "hidden" up to 269 times per run and "back" 0 times, and nobody counted
+them. `array<byte>` fixed it. Pair every hide/lock/hold line in a log with its release line, and let the test fail when
+the counts differ. When a script value matters, read it back once after the first write in a debug build. Example:
+Shrek 2 (games/shrek-2, NOTES "A play-test bot plays both sides").
+
+106. **A "missing import" warning at load is a crash waiting to happen.** A mod compiled against an editor's stub packages
+can reference a function the stubs have and the game lacks. UE2 loads it with "Warning: Missing Function
+KWGame.KWPawnNative.CM" in `Game.log` and leaves the reference NULL. The first `Super.CM()` call crashed the host in
+`UObject::CallFunction`, and even an empty override imported the parent function as missing again. Count such warnings
+in every test run's log and fail the run on any. Never override a function whose nearest definition is in a stub-only
+class. Example: Shrek 2.
+
+107. **When a stock state runs only on the server, send it the input the stock client sets.** Shrek 2's hanging state
+(vines, ledges) is not simulated. For a remote player's hero it runs on the server and reads `ShimmyControlRight`/`Up`,
+which only the stock input class sets, on the player's own machine. The mod's guest input class neither set nor sent
+them, so a guest who caught a vine hung there. List the fields the stock input class writes, find every server-side
+state that reads them, and replicate them on change. Also tell the player's machine that the state is running (here a
+replicated flag), or its bot and HUD never know. Example: Shrek 2 (`ServerShimmy`).
+
+108. **A bot that plays both sides like players finds what scripted checks miss.** For three weeks most of Shrek 2's tests
+started a level from the command line and checked joins, pawns and log lines. Then a bot played host and guest, from the
+main menu (both copies started with no arguments, menus and lobby clicked through) and level by level. In one night it
+found the hidden guest (lesson 105), a join crash on 2 in about 20 joins, a gate on a trigger that plays no scene, and a
+level restart while the host watched a cutscene. To make
+it walk at all, it had to steer the way the game steers: a Shrek 2 hero moves along the camera's axes, not the
+controller's, so the first bot walked into rocks. It also needed a map of the level from the engine's own traces, since
+the dumps hold no geometry. Log each stall the bot cannot solve as its own limit (a HOP that moves the hero), never as a
+game result. Example: Shrek 2 (`EnhancedPlayBot`, `EnhancedNav` in shrek2-enhanced; [bots-and-playbooks.md](bots-and-playbooks.md)).
