@@ -6,22 +6,28 @@
 | Versions tested | Steam (app 678960), ProductVersion 1.53.93354, game exe SHA-256 `8fa550fe00a8c28c8947a9511128c21924860be0bb4ebf5a09b8a6cf50e0e172` |
 | Projects | [eight8pac/codevein-coop](https://github.com/eight8pac/codevein-coop) (code, MIT; claim: cranebeaker/coop-anything#207); Nexus mod 192 (older, partial) |
 | QA level | none (manual two-PC sessions only) |
-| Last updated | 2026-11-04 |
+| Last updated | 2026-12-10 (kit v0.395) |
 
 ## Where things stand
 
 Code Vein ships online co-op for a host and **one** guest, matched by distress signals. Vanilla ends the session on host
 death, on a guest's final death in a boss room and after every boss kill, and it forbids co-op in areas whose boss is dead.
 This project keeps one session running through those ends. A native hook DLL (C, MinHook) and UE4SS Lua mods do the work;
-automatic re-hosting and re-joining remain as a fallback. In two-PC sessions: a guest who dies for good stays in the host's
-world, spectates the host and respawns next to the host at the host's next Mistle rest; the host can rest at a Mistle with a
-guest connected, and enemies respawn on that rest; the guest gets his own Mistle menu and can level up there; a Mistle teleport by
-the host takes the guest along, also into another stage, with the game's own fade; after a boss kill both watch the outro and
-**walk through the host's memory together**, with the host's skips relayed to the guest. The guest's story position, story flags,
-post-memory ending and blood codes follow the host's, and story NPCs, side-quest characters and mist walls follow the host's
-state on his screen.
-Seamless story co-op for 3+ players is the goal;
-it is not playable as a release today. Code: [eight8pac/codevein-coop](https://github.com/eight8pac/codevein-coop).
+automatic re-hosting and re-joining remain as a fallback. In two-PC sessions (as of 2026-12-09):
+
+- A guest who dies for good stays in the host's world, spectates and respawns next to the host at the host's next Mistle rest;
+  resting resets the enemies as in single player; the guest has his own Mistle menu and levels up there.
+- Mistle teleports are voted on by everyone and take the whole group, with the loading screen kept until the destination is loaded.
+- After a boss kill both watch the outro and walk through the host's memory together, the memory start synced on both PCs.
+- The guest's story position, story flags and blood codes follow the host's, including the Home Base story scenes; the guest saves
+  his own game at the Mistle and when he leaves.
+- Home Base works together, including **vestige restoration**: either player picks a vestige, everyone is asked ("<name> wants to
+  start a memory"), the host's game makes the trip, both loading screens lift together, the memory and the follow-up scene play in
+  step on both PCs. The restorer gets the vestige; a second player with the same parts does not get it yet.
+- A private matchmaking group (a number derived from the shared password) keeps strangers out of the session.
+
+Seamless story co-op for 3+ players is the goal; it is not a release today. Code:
+[eight8pac/codevein-coop](https://github.com/eight8pac/codevein-coop).
 
 ## Existing work
 
@@ -217,6 +223,10 @@ save swap and SHA-256 checks of the real saves before and after each run), with 
 | Host Mistle teleport (`group_teleport`) | guest stays and appears next to the host, within a stage and into another stage; guest sees the world unload for a few seconds |
 | Guest falls deep (`keep_dying`) | straight to spectating, back at the host's rest |
 | Boss kill with the kick removed | intro, fight and outro start; host waits before the memory until the guest leaves |
+| Boss memory together (Ridge, first boss, 12-09) | both walk the memory, start in step, host skips relayed, guest back next to the host |
+| Guest saves at his Mistle rest and on leaving (12-09) | his save holds his items after a restart |
+| Private matchmaking group (12-09) | only players with the same password find the host |
+| Vestige restoration at Home Base, host or guest picks (12-09) | vote, synced start, memory and follow-up scene in step, no crash on the way back; the second player's reward is still missing |
 
 ## How to play
 
@@ -277,27 +287,54 @@ matching signal).
   unrelated access violation showed it as the error. Read the `Unhandled Exception` line and the call stack in the crash log.
 - **Session search:** `FindSessionsCallbackProxy:GetServerName` returns a numeric ID here, not the player name.
 
+## Findings 2026-11-05 to 2026-12-09 (two-PC sessions)
+
+- **Blueprint functions and the Denuvo stubs:** a script `UFunction`'s native pointer (`Func`, here at +0xB0) holds the *original*
+  address of `UObject::ProcessInternal`, a 5-byte `jmp` stub (`0x140E9EAF0` -> `0x149F365F0`). Code that looks for the relocated
+  body never finds it; compare against both when swapping `Func` (we gate a memory's zone events to the host's character this way).
+- **Server hides a streaming level, the client loses its actors:** when the host's game hides its Home Base levels (a vestige
+  memory), the closed actor channels make the guest's game destroy the replicated actors of his still-loaded copy, including a
+  level's `WorldSettings`. When the levels are shown again the engine stops at `check(WorldSettings)` in `ULevel::SortActorList`
+  (Level.cpp:442). Fix: on the guest, unload those levels (`bShouldBeLoaded = false`) once his memory runs, then one garbage
+  collection; they load fresh from disk at the return. Not earlier: a Home Base character still in setup holds the game's appear
+  lock, and unloading its level leaves the lock held for good.
+- **Starting a memory in step:** `MuseumUtilityActor:IsPlayerPlayable` (the level script's "start the intro?" poll) only says yes
+  once the screen's fade is gone. A usable ready point is "the level script is ticking and our character's appear unfade (usage
+  101) is held"; hold every unfade on both PCs, give the go when both are ready, then replay the held unfades - the intro starts on
+  both after the same 0.5 s. The guest's copy of the level's `BeginPlay` scene can miss its sequence actor (load race); replay it.
+- **Special-poly scenes on the guest** (`PlaySpecialPoly`, e.g. a Home Base talk after a memory) run as his own copy and wait for the
+  host's character's "playing" state (`0x140901280`) at several points, which comes only after the host's turn and fade - his copy
+  runs ~4.6 s behind, one `WaitForOnlineMultiplaySynced` step behind, and deadlocks at its last step once the host's copy is gone.
+  Answering that check with yes for a few seconds after the host's go aligns both copies; a copy still waiting after the host's
+  ended gets the game's own skip.
+- **Vestige restoration:** the restoration screen's `JumpToMemory` (on `BP_BCRestorationUIComponent`) is `RequestLoadingFade`, then
+  at its fade end `SetPlaceToGoBack`, `SetForceDisableAll`, `GetSubLevelAndPlayerStartInfo`, `LoadStreamLevel`, `RequestPlayerSpawn`.
+  A component made with UE4SS `StaticConstructObject` (kept rooted while its latent trip runs) makes that trip for any memory name,
+  so the host's game can start a memory the guest picked. The confirm's Yes can be held for a vote by rewriting the Blueprint's
+  `EX_ByteConst` option byte for that one call; after the vote the list's own `RestoreItem()` runs.
+- **Server authority:** client-side movement changes on the guest's own character (flying to hold him) are corrected by the host;
+  holds and moves of a guest's character must happen on the host.
+- **Session restarts:** `OpenOnlineSession(Field)` on a host with a guest connected restarts the session (the guest is dropped). A
+  memory closes the Field channel; reopen it only when alone.
+- **Private matchmaking:** the game's matchmaking password is the lobby value `CUSTOMSEARCHINT3_i` (99999999 by default). Replacing
+  it in `ISteamMatchmaking::SetLobbyData` and in the numeric search filter with a number derived from a shared password keeps
+  strangers' signals and searches apart.
+- **Guest saving:** `AppSaveManager:SaveASync(ctx, -1)` on the guest writes his own save (his Mistle rest, his leave); hold the
+  window close until the save file changes.
+
 ## Known issues
 
-- Without a matchmaking password a guest's automatic search can join a stranger's signal.
-- A guest whose host stopped on purpose keeps searching every 25 s.
-- Vestige restoration in co-op: the entry checks are answered "not multiplayer" now; whether the screen opens and the memory plays is untested.
-- A guest's rest does not reset the host's world yet (the request reaches the host; the reset entry point is still to find).
-- A guest cannot open chests and does not see ground items in the host's world.
-- Cutscenes are rough on the guest's side: no subtitles, characters missing, scenes out of step with the host, his weapon invisible
-  after the memory until he switches it.
-- Occasional crashes inside UE4SS (null reads from Lua calls), at the title screen and in the world.
-- While spectating, the low-health screen filter and heartbeat keep playing; a respawned guest flashes once before the appear effect.
-- Home Base: a teleport there keeps the vanilla behaviour (`teleport_skip_fields=0`), which ends co-op; going there together is not done.
-- A guest joining while the host sits at a Mistle crashes.
-- If a distress signal "fails to go through", Steam lobby creation is timing out (`k_EResultTimeout` in the game log); restarting the
-  Steam client fixed it once.
+- Vestige restoration: a second player with the same vestige parts does not get the vestige yet (the reward step's blood code
+  list came back empty).
+- Cutscenes on the guest's side are his own copies of the host's scenes (whose character plays the role is still the host's);
+  a short jerk of the guest's character as the fade into the Home Base cutscene starts.
+- An involuntary session end makes the guest's mod forget that he was a guest (no automatic rejoin until set again).
+- A guest joining at Home Base can hit an engine assertion (`Davis`) on his first join with some saves.
+- Occasional crashes inside UE4SS (null reads from Lua calls).
 
 ## Next steps
 
-1. Chest loot for the guest (written, needs its two-PC test), then the guest opening chests himself, then visible drops.
-2. Everything the host can do for the guest too: one relay for world objects (chests, ladders), purifying Mistles.
-3. Cutscene sync through the game's own ready reports (`ServerSetReadyToPlay`, `ServerSetReadyToFinish`), reported for the guest.
-4. Host death in a boss fight while the guest lives (the host spectates until everyone is dead).
-5. Vestige restoration, enemy reset on the guest's rest, NPC interaction for the guest.
-6. Group teleport vote, Home Base together (with the Home Base mode on the guest), a 3-player cap.
+1. Rewards for every player who has the vestige's parts and watched the memory.
+2. A kit with the new settings (v0.396), then playthrough tests with friends.
+3. Cutscene and loading-screen jank on the guest's side; the guest's own copies of cutscenes.
+4. A join check on top of the private group, then a 3-player cap.
