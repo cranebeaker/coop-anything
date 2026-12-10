@@ -7746,7 +7746,7 @@
   project: Modern Warfare 2 Enhanced (mw2_enhanced, formerly mw2_coop)
   url: https://github.com/stxlvn/mw2_enhanced
   other_urls:
-  - https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.0.1
+  - https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.7.5
   - https://www.nexusmods.com/codmw2/mods/99
   kind: mod
   status: playable
@@ -7759,25 +7759,27 @@
   players: 2
   networking: direct-ip
   open_source: 'yes'
-  last_activity: 2026-11
+  last_activity: 2026-12
   qa: automated
-  notes: Release 1.0 (v1.0.0, 2026-11-13; fixes in v1.0.1 the same day). MIT mod for the 64-bit Steam build (an archive for the older 32-bit game and the
-    iw4x-sp client too). A winmm.dll proxy plus load-time GSC patches on top of the game's own lockstep Spec Ops co-op netcode,
+  notes: v1.7.5 (2026-12-07; release 1.0 was v1.0.0 on 2026-11-13). GPL-3.0-or-later mod since 2026-12-07 (releases up to v1.7.5 are MIT) for the
+    64-bit Steam build (an archive for the older 32-bit game and the iw4x-sp client too). A winmm.dll proxy plus load-time GSC patches on top of the game's own lockstep Spec Ops co-op netcode,
     hosted and joined from the game's menus (lobby, LAN list, address, Steam invite, optional Steam relay), or split screen on
     one PC (one process, two client contexts, also without internet and in Special Ops). Every set piece is reworked for two
     players (S.S.D.D., Team Player, Wolverines!, the rope and rappel scenes, Takedown's car, Cliffhanger's climb and snowmobiles,
     No Russian, Second Sun, Loose Ends' betrayal, Endgame's boat and knife fight, the Museum); enemies fight both players, both
     play the difficulty the host picks, friendly fire is a lobby switch and every level has checkpoints. Also a Settings >
     Enhanced page, a developer console, FSR 1 / FSR 3 / DLSS upscalers and, experimental and off by default, the mod's own
-    Direct3D 11 and 12 renderers. QA is automated on two copies (bots fail every section of every campaign mission and check the
+    Direct3D 11 and 12 renderers. Since 1.0 it adds a network co-op watch with resync at a shared checkpoint, text chat, push-to-talk
+    voice, markers, rejoin after a broken connection, updates from the game, PlayStation and Switch pads, and address
+    signatures for game builds it was not made for. QA is automated on two copies (bots fail every section of every campaign mission and check the
     restart, a bot tour of all 19 levels, split screen with simulated gamepads, 8 campaign maps on each native renderer); two people
     played the story on two PCs up to and including No Russian; the rest was checked by bots and nobody has played the whole
     campaign through together yet. Write-up in games/modern-warfare-2.
   sources:
   - https://github.com/stxlvn/mw2_enhanced
-  - https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.0.1
+  - https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.7.5
   - https://github.com/cranebeaker/coop-anything/tree/main/games/modern-warfare-2
-  checked: '2026-11-13'
+  checked: '2026-12-07'
   made_with_coop_anything: true
 - game: Celeste
   year: 2018
@@ -9843,15 +9845,53 @@
     games/xcom-2) extends it to missions and 2-4 players - the host makes campaign decisions and gives soldiers to guests, who manage their own; in missions each
     player moves their own soldiers in turn (host, guests in slot order, aliens) while the others watch; the host takes over a dropped
     guest's soldiers until it rejoins; host-only saves incl. mid-mission and Ironman; host/join buttons, mod list check, pings, chat,
-    owner tags on unit flags, turn banner. 40 scripted scenarios pass with 2-4 game copies on one PC over direct IP (Steam buildid 8270065,
-    WotC + DLC), including guests moving and shooting, enemy overwatch and AI turns, Chosen missions and 8 missions in a row; on two PCs
+    owner tags on unit flags, turn banner; a main menu with a lobby and three modes (campaign, balanced campaign, one-off scenario
+    missions). Scripted scenarios pass with 2-4 game copies on one PC over direct IP (Steam buildid 8270065,
+    WotC + DLC), including guests moving and shooting, enemy overwatch and AI turns, Chosen missions, and 16 missions in a row with three
+    players and a guest joining late (whole histories sent in 400-byte chunks past the engine's ~670 KB limit); on two PCs
     over a home network (direct IP, one Steam account) join, a mission and its end passed. Not tested - Steam invites, Workshop
     auto-subscribe, a whole campaign.
   sources:
   - https://github.com/Santonus-not-bot/xcom2-wotc-coop-campaign
   - https://github.com/EvilMask587/xcom2-wotc-coop-campaign
   - https://github.com/cranebeaker/coop-anything/blob/main/games/xcom-2/README.md
-  checked: '2026-11-21'
+  checked: '2026-11-27'
+  made_with_coop_anything: true
+- game: 'XCOM 2: War of the Chosen'
+  year: 2017
+  engine: Unreal Engine 3
+  project: WOTC Co-op Campaign (MagicCat3022 fork)
+  url: https://github.com/MagicCat3022/xcom2-wotc-coop-campaign
+  other_urls:
+  - https://github.com/MagicCat3022/xcom2-wotc-coop-campaign/releases/tag/v0.1.0
+  - https://magiccat3022.github.io/xcom2-wotc-coop-campaign/guide/
+  - https://github.com/Santonus-not-bot/xcom2-wotc-coop-campaign
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: partial
+    enemies: 'yes'
+    world_state: 'yes'
+    items: shared
+  players: 2-4
+  networking: direct-ip
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: Separately developed fork of Santonus-not-bot's WOTC Co-op Campaign (forked at its 2026-11-21 commit; the third
+    URL in other_urls). Pre-release v0.1.0 (2026-12) ships a PowerShell installer that finds the game in the Steam libraries,
+    installs the mod and turns it on, plus a player's guide with a screenshot of every co-op screen. Over the base it adds a
+    Steam invite for one friend (tested with one Steam account and two game copies), a roll call that gives a restarted
+    guest its slot back, Avenger control between guests with 3-4 players, a guest's mission report, Stop waiting on stuck
+    loading screens, and handling of the host exiting to the main menu or quitting. A lab of two to four game copies on one
+    PC (direct IP) runs the scripted scenarios; a 34-test batch passed on 2026-12-01. Not tested - two Steam accounts,
+    Steam between two PCs, a finished campaign. MIT.
+  sources:
+  - https://github.com/MagicCat3022/xcom2-wotc-coop-campaign
+  - https://github.com/MagicCat3022/xcom2-wotc-coop-campaign/blob/master/CONTRIBUTING.md
+  - https://github.com/MagicCat3022/xcom2-wotc-coop-campaign/releases/tag/v0.1.0
+  checked: '2026-12-01'
   made_with_coop_anything: true
 - game: Cult of the Lamb
   year: 2022
@@ -15480,12 +15520,13 @@
     d3d8.dll engine layer. Players host and join from the book menu (LAN search, direct address, UPnP) and play the story
     levels in the host's world with shared checkpoints and inventory. Each guest plays a level's opening in his own game
     while the host waits paused. Enemies, traps and pickups see every player. Guests cannot use potions, shops or posters.
-    Tested only with bots and up to four copies on one PC; no full playthrough and no public release yet. Write-up in
-    games/shrek-2.
+    Tested with a play-test bot that plays host and guest from the main menu (13 levels toured, up to four copies on one
+    PC) and in one real two-player session over a VPN. No full playthrough and no public release yet (sources at commit
+    1ef07c5, 2026-11-22). Write-up in games/shrek-2.
   sources:
   - https://github.com/stxlvn/shrek2-enhanced
   - https://github.com/cranebeaker/coop-anything/tree/main/games/shrek-2
-  checked: '2026-11-20'
+  checked: '2026-11-29'
   made_with_coop_anything: true
 - game: Shrek 2
   year: 2004
@@ -15773,6 +15814,287 @@
   - https://steamdb.info/app/1104390/patchnotes/
   - https://ravenfieldcommunity.github.io/docs/en/Projects/ravenm.html
   checked: '2026-11-18'
+- game: Find The Needle
+  year: 2026
+  engine: Godot 4
+  project: NEEDLE PARTY
+  url: https://github.com/Luna7070/needle-party
+  other_urls:
+  - https://www.nexusmods.com/findtheneedle/mods/54
+  kind: mod
+  status: playable
+  coop_scope:
+    players_visible: 'yes'
+    story: unknown
+    enemies: unknown
+    world_state: 'yes'
+    items: unknown
+  players: up to 8
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-11
+  qa: none
+  notes: For the full Early Access game (Steam app 5160800), not the demo. MIT. Fork of AleDev11's co-op mod with
+    ideas from xRangerDE's Multiplayer Enhanced. README says pile, buildings, machines, money, tech and missions are
+    synced. Release 1.3.1 on 2026-11-17; the Nexus page says 1.3.0 works with game V16.4. Ships opt-out anonymous
+    telemetry to the author's Discord. Loaded through autoload lines in override.cfg. The GitHub repo was archived
+    (read-only) by its owner on 2026-12-04; no reason given there. NEEDLE CREW is a maintained fork.
+  sources:
+  - https://github.com/Luna7070/needle-party
+  - https://github.com/Luna7070/needle-party/releases/tag/v1.3.1
+  - https://www.nexusmods.com/findtheneedle/mods/54
+  checked: '2026-12-06'
+- game: Find The Needle
+  year: 2026
+  engine: Godot 4
+  project: Find The Needle Co-op Multiplayer (AleDev11)
+  url: https://github.com/AleDev11/FindTheNeedle-Coop-Mod
+  other_urls:
+  - https://www.nexusmods.com/findtheneedle/mods/1
+  kind: mod
+  status: playable
+  coop_scope:
+    players_visible: unknown
+    story: unknown
+    enemies: unknown
+    world_state: 'yes'
+    items: unknown
+  players: unknown
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-11
+  qa: none
+  notes: For the Steam demo, not the full game. MIT. Nexus page says digging, buildings, money, tech tree and needles
+    stay in sync. Base of NEEDLE PARTY and Multiplayer Enhanced. Last Nexus file update 2026-09-30, last repo commit
+    2026-11-07.
+  sources:
+  - https://github.com/AleDev11/FindTheNeedle-Coop-Mod
+  - https://www.nexusmods.com/findtheneedle/mods/1
+  checked: '2026-12-06'
+- game: Find The Needle
+  year: 2026
+  engine: Godot 4
+  project: Find the Needle - Multiplayer Enhanced
+  url: https://www.nexusmods.com/findtheneedle/mods/33
+  other_urls: []
+  kind: mod
+  status: playable
+  coop_scope:
+    players_visible: unknown
+    story: unknown
+    enemies: unknown
+    world_state: 'yes'
+    items: unknown
+  players: up to 8
+  networking: unknown
+  open_source: unknown
+  last_activity: unknown
+  qa: none
+  notes: By xRangerDE. Windows Steam demo only, not adapted for the full release. Fork of AleDev11's mod (NEEDLE PARTY
+    credits it as MIT) with shared upgrades and more transport machines. Nexus page could not be fetched directly
+    (search result text only).
+  sources:
+  - https://www.nexusmods.com/findtheneedle/mods/33
+  checked: '2026-12-06'
+- game: Find The Needle
+  year: 2026
+  engine: Godot 4
+  project: Find The Needle - Multiplayer (launcher)
+  url: https://github.com/lionrealone/find-the-needle-multiplayer
+  other_urls:
+  - https://www.nexusmods.com/findtheneedle/mods/21
+  kind: mod
+  status: playable
+  coop_scope:
+    players_visible: unknown
+    story: unknown
+    enemies: unknown
+    world_state: unknown
+    items: unknown
+  players: unknown
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-11
+  qa: none
+  notes: For the Steam demo. MIT. Uses its own launcher so normal Steam starts stay vanilla. Last repo commit
+    2026-11-11.
+  sources:
+  - https://github.com/lionrealone/find-the-needle-multiplayer
+  - https://www.nexusmods.com/findtheneedle/mods/21
+  checked: '2026-12-06'
+- game: Find The Needle
+  year: 2026
+  engine: Godot 4
+  project: NEEDLE CREW
+  url: https://github.com/Xerionty/needle-crew
+  other_urls: []
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: unknown
+    enemies: unknown
+    world_state: 'yes'
+    items: unknown
+  players: up to 8
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: Fork of NEEDLE PARTY 1.3.1 (MIT) for the full game. Removes the anonymous log upload; guests keep backups of
+    the shared world (every 5 minutes and when the host leaves) and can restore the newest into a free save slot.
+    Sync code is NEEDLE PARTY's. Automated two-copy test passed 16 of 16 checks on 2026-12-06, and NEEDLE PARTY's
+    machine sync test ran on a real 414-machine save with only moment-to-moment values differing (see
+    games/find-the-needle). Both tests ran on 1.0.0 with game EA V19.16. 1.0.1 moves the player list off the game
+    HUD. Two players played 1.0.1 by hand on two PCs over Steam relay (2026-12-06 and 2026-12-07); some hay actions
+    a guest does by hand don't sync cleanly yet, the host's do. Not compatible with NEEDLE PARTY sessions.
+  sources:
+  - https://github.com/Xerionty/needle-crew
+  - https://github.com/Xerionty/needle-crew/blob/main/docs/QA.md
+  checked: '2026-12-07'
+  made_with_coop_anything: true
+- game: Call of Duty 2
+  year: 2005
+  engine: IW 2.0 (Call of Duty)
+  project: CoD2SP-coop
+  url: https://github.com/CreativeNa/CoD2SP-coop
+  other_urls: []
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: partial
+    enemies: partial
+    world_state: partial
+    items: unknown
+  players: '2'
+  networking: direct-ip
+  open_source: 'yes'
+  last_activity: 2026-11
+  qa: none
+  notes: Two-player co-op for the single-player campaign on the Steam build (appid 2630) or the retail 1.3 exe, through
+    an injected bridge DLL and a GSC mod built on the player's PC from their own files. Checkpoints are host-authoritative
+    and mission flags are mirrored; named enemies, tanks and flak guns are synced by key, but the guest does not see the
+    host's NPC crowds. Author says missions were finished on two PCs over Radmin VPN (host address typed in the in-game
+    CO-OP menu or found by LAN beacon) and puts about a third of the campaign as played through. MIT licence. Latest
+    release v0.7.9 (2026-11-21).
+  sources:
+  - https://github.com/CreativeNa/CoD2SP-coop
+  - https://github.com/CreativeNa/CoD2SP-coop/blob/main/STATUS.md
+  - https://github.com/CreativeNa/CoD2SP-coop/releases/tag/v0.7.9
+  checked: 2026-11-28
+- game: 'Saints Row: The Third Remastered'
+  year: 2020
+  engine: 'Proprietary CTG / Geo-Mod engine + Havok'
+  project: (none found)
+  url: ''
+  other_urls: []
+  kind: gap
+  status: none
+  coop_scope: {}
+  players: unknown
+  networking: unknown
+  open_source: unknown
+  last_activity: unknown
+  qa: none
+  notes: 'The Remastered game ships 2-player campaign co-op. No 3+ player campaign co-op mod was found. SR3MP is a separate sandbox multiplayer project that explicitly does not do co-op missions and is closed source/abandoned. A read-only scan of Steam build 7026541 found native multi_core matchmaking/global-sync modules and SteamMatchMaking009/SteamNetworking006 strings; player-slot limit is still untested. Volition said in 2014 that adding players to original SR3/SR4 was a non-starter because gameplay systems assumed two players.'
+  sources:
+  - https://store.steampowered.com/app/978300/Saints_Row_The_Third_Remastered/
+  - https://www.pcgamingwiki.com/wiki/Saints_Row:_The_Third_Remastered
+  - https://www.co-optimus.com/game/7247/pc/saints-row-the-third-remastered.html
+  - https://www.saintsrowmods.com/forum/threads/more-co-op-players-or-any-type-of-multiplayer-support.6196
+  - https://steamdb.info/app/978300/info
+  checked: '2026-11-27'
+  searched:
+  - 'Co-op Anything DIRECTORY.md, games/, issues and PRs; repo-wide grep for Saints Row/SR3MP, 2026-11-27'
+  - 'GitHub repo and code search for sr3mp, saints row 3 multiplayer, saints row remastered, 2026-11-27'
+  - 'Web searches in English and Russian for 3/4 player campaign co-op mods, 2026-11-27'
+  - 'SR3MP forum, org README and GitBook docs read directly, 2026-11-27'
+  - 'Steam, SteamDB, PCGamingWiki, Co-Optimus, guides, Volition forum thread, Portforward and original-SR3 Wireshark article, 2026-11-27'
+  - 'Read-only PE strings/import scan of SRTTR.exe, 2026-11-27'
+  - 'Not checked: Discord, archive.org, individual Nexus/ModDB file pages, YouTube transcripts'
+- game: 'Saints Row: The Third Remastered'
+  year: 2020
+  engine: 'Proprietary CTG / Geo-Mod engine + Havok'
+  project: SR3MP
+  url: https://github.com/SR3-MP
+  other_urls:
+  - https://www.saintsrowmods.com/forum/threads/sr3mp-multiplayer-mod.19447/
+  - https://github.com/SR3-MP/.gitbook
+  kind: mod
+  status: abandoned
+  coop_scope:
+    players_visible: 'yes'
+    story: 'no'
+    enemies: unknown
+    world_state: partial
+    items: unknown
+  players: 'up to 127 (author claim)'
+  networking: dedicated-server
+  open_source: 'no'
+  last_activity: '2024-08'
+  qa: none
+  notes: 'Custom standalone sandbox multiplayer client for the Remastered game (Steam/Epic/GOG), not campaign co-op. FAQ says it does not use the original netcode; org README says closed source and officially abandoned. Transport uses ENet; 0.1.4 changelog describes a 50 Hz network thread. Latest public docs commit 2024-08-11; sr3mp.net did not resolve on 2026-11-27.'
+  sources:
+  - https://github.com/SR3-MP
+  - https://www.saintsrowmods.com/forum/threads/sr3mp-multiplayer-mod.19447/
+  - https://raw.githubusercontent.com/SR3-MP/.gitbook/main/docs/home/f.a.q.md
+  - https://raw.githubusercontent.com/SR3-MP/.gitbook/main/docs/home/changelogs/alpha/0.1.4.md
+  checked: '2026-11-27'
+- game: 'Saints Row: The Third Remastered'
+  year: 2020
+  engine: 'Proprietary CTG / Geo-Mod engine + Havok'
+  project: 'sr3mp-Abandoned (prototype)'
+  url: https://github.com/RootKiller/sr3mp-Abandoned
+  other_urls: []
+  kind: mod
+  status: abandoned
+  coop_scope:
+    players_visible: unknown
+    story: unknown
+    enemies: unknown
+    world_state: unknown
+    items: unknown
+  players: unknown
+  networking: unknown
+  open_source: 'no'
+  last_activity: '2018-12'
+  qa: none
+  notes: 'Older abandoned Saints Row 3 multiplayer prototype, credited by SR3MP for reversed NPC/vehicle spawn functions. Source is visible publicly but the repo declares no license, so code must not be copied without permission. Last commit 2018-12-29.'
+  sources:
+  - https://github.com/RootKiller/sr3mp-Abandoned
+  checked: '2026-11-27'
+- game: Raft (prototype)
+  year: 2016
+  engine: Unity
+  project: MacRaft
+  url: https://github.com/Manas-Taneja/MacRaft
+  other_urls:
+  - https://raft.itch.io/raft
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: 'no'
+    enemies: 'yes'
+    world_state: 'yes'
+    items: partial
+  players: '2'
+  networking: direct-ip
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: Online co-op for the free itch.io Raft prototype V1.04, Mac Universal only (Unity 5.5, Mono), not the 2022
+    Steam game. No mod loader; an installer hash-checks Assembly-CSharp.dll and injects hooks with Mono.Cecil into a
+    copy of the app. Two Macs host and join over TCP (LAN or VPN). Syncs avatars, raft building and block health,
+    floating items, chests, crops, cooking and one host-owned shark; inventory and saves are per player. Tested with
+    an in-game bot on two copies on one Mac, not yet on two Macs. MIT. Write-up in games/raft.
+  sources:
+  - https://raft.itch.io/raft
+  - https://github.com/Manas-Taneja/MacRaft
+  - https://github.com/cranebeaker/coop-anything/blob/main/games/raft/README.md
+  checked: '2026-12-04'
+  made_with_coop_anything: true
 - game: 'Call of Duty 4: Modern Warfare'
   year: 2007
   engine: IW 3.0 (Call of Duty)
@@ -15780,7 +16102,7 @@
   url: https://github.com/stxlvn/cod4_enhanced
   other_urls:
   - https://gitea.com/JerryALT/iw3sp_mod
-  - https://github.com/stxlvn/cod4_enhanced/releases/tag/nightly
+  - https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.0-beta
   kind: mod
   status: alpha
   coop_scope:
@@ -15792,13 +16114,22 @@
   players: 2
   networking: direct-ip
   open_source: 'yes'
-  last_activity: 2026-11
+  last_activity: 2026-12
   qa: automated
-  notes: Early alpha, no release yet; test builds are the rolling nightly pre-release (GitHub Actions, tested only by compiling) or a build from source. GPL-3.0 fork of IW3SP-MOD's game.dll for the Steam game with IW3SP-MOD 4.1.5. Adds a second client to the single-player server and runs both PCs in lockstep (the MW2 Spec Ops design), hosted and joined from the game's menus (lobby, LAN list, address, UDP 28960). Bodies, last stand and revive, checkpoints for two kept apart from single-player saves, continue from the last co-op checkpoint, resync by loading it. Scenes reworked for two in 13 missions (F.N.G., Crew Expendable, The Coup, Blackout, Charlie Don't Surf, The Bog, Hunted, Death from Above, Shock and Awe, All Ghillied Up, Ultimatum, All In, Game Over); elsewhere scripted scenes follow player 1. QA is automated with bot pairs on two copies on one PC (all 21 missions from their start, hash equal on every tick, scene, checkpoint, reload and resync tests); never played between two real PCs. Write-up in games/call-of-duty-4.
+  notes: First release v0.1.0-beta (2026-12-10). GPL-3.0 fork of IW3SP-MOD's game.dll for the Steam game (the full archive holds
+    IW3SP-MOD 4.1.5). Adds a second client to the single-player server and runs both PCs in lockstep (the MW2 Spec Ops
+    design), hosted and joined from the game's menus (lobby, LAN list, address, UDP 28960, UPnP), or split screen on one PC
+    (one process, two client contexts; gamepads, or two keyboards and mice). Bodies, last stand and revive, the game's
+    checkpoints for two with a save per playthrough kept apart from single-player saves, rejoin after a broken connection,
+    markers, text chat, push-to-talk voice, friendly fire switch, bug report zip. All 21 missions have scenes reworked for two;
+    some scripted scenes may still follow player 1. QA is automated with bot pairs on two copies on one PC (state hash equal on
+    every tick, scene, checkpoint, reload, resync and bad-network tests); on two real PCs only older builds and a few missions
+    were played, and nobody is known to have finished the campaign with it. Write-up in games/call-of-duty-4.
   sources:
   - https://github.com/stxlvn/cod4_enhanced
+  - https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.0-beta
   - https://github.com/cranebeaker/coop-anything/tree/main/games/call-of-duty-4
-  checked: '2026-11-30'
+  checked: '2026-12-10'
   made_with_coop_anything: true
 - game: 'Call of Duty 4: Modern Warfare'
   year: 2007
@@ -15806,7 +16137,7 @@
   project: CoD4 Coop Campaign (cod4-coop-campaign)
   url: https://github.com/simowment/cod4-coop-campaign
   other_urls:
-  - https://github.com/simowment/cod4-coop-campaign/releases/tag/v0.2.11
+  - https://github.com/simowment/cod4-coop-campaign/releases/tag/v0.2.12
   kind: mod
   status: alpha
   coop_scope:
@@ -15818,13 +16149,13 @@
   players: 2-4
   networking: direct-ip
   open_source: partial
-  last_activity: 2026-11
+  last_activity: 2026-12
   qa: none
-  notes: Source public but no licence. Dual simulation for the retail 1.0 iw3sp.exe; each PC runs the whole campaign, a d3d9.dll proxy syncs events and poses over UDP 28970 (join codes, UPnP, Tailscale or ZeroTier optional), one GSC module per mission; down and revive, checkpoints from the host, AI bots, custom skins. The author reports tests with two instances and automated scene tests; per its README the AI runs separately on each PC (positions drift) and remote gunfire is cosmetic. Not re-tested here. Details in games/call-of-duty-4.
+  notes: Source public but no licence. Dual simulation for the retail 1.0 iw3sp.exe; each PC runs the whole campaign, a d3d9.dll proxy syncs events and poses over UDP 28970 (join codes, UPnP, Tailscale or ZeroTier optional), one GSC module per mission; down and revive, checkpoints from the host, AI bots, custom skins, and since 0.2.12 an in-game menu (cheats, bot orders) and emotes. The author reports tests with two instances and automated scene tests; per its README the AI runs separately on each PC (positions drift) and remote gunfire is cosmetic. Not re-tested here. Details in games/call-of-duty-4.
   sources:
   - https://github.com/simowment/cod4-coop-campaign
-  - https://github.com/simowment/cod4-coop-campaign/releases/tag/v0.2.11
-  checked: '2026-11-30'
+  - https://github.com/simowment/cod4-coop-campaign/releases/tag/v0.2.12
+  checked: '2026-12-10'
 - game: 'Call of Duty 4: Modern Warfare'
   year: 2007
   engine: IW 3.0 (Call of Duty)
@@ -15849,4 +16180,4 @@
   sources:
   - https://github.com/vicking20/cudcampaign
   - https://github.com/github/dmca/blob/master/2026/11/2026-11-12-activision-publishing.md
-  checked: '2026-11-30'
+  checked: '2026-12-10'

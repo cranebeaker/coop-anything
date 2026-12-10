@@ -116,6 +116,14 @@ checks, as described in [automated QA](automated-qa.md): turn the fix off and th
 - **Lag is not loss.** A txn that has not arrived yet is not "missing" until the machine applied a later one or kept recording for 2 more seconds.
 - **Cut datagrams cannot be decoded or replayed.** Keep the size limit above your biggest message, or accept the gap.
 - **Traces hold raw datagrams.** They can contain player names and chat. Look before you attach one to a public issue.
+- **A value the engine never wrote can differ per process.** A function that fills an output only when it succeeds, called by code that
+  uses the output on failure too, hands over leftover stack bytes. In a 64-bit exe with ASLR (DYNAMICBASE, HIGH_ENTROPY) those bytes are
+  often pointer bits that differ in each process, so two lockstep games with the same inputs take different branches. When the logs show
+  equal state and equal inputs but a different result, log the suspect engine call's inputs and outputs on both PCs in the frame that
+  diverges, and the buffers it is given before the call. A 32-bit exe of the same game at a fixed address can hide the bug. From:
+  Modern Warfare 2 (2009), [games/modern-warfare-2](../games/modern-warfare-2/README.md#a-desync-from-an-uninitialized-engine-value-v173):
+  a helicopter turret's failed aim passed angles it never wrote to the fire state, so the turret fired on one PC only and the script's
+  random draws diverged.
 
 ## Where to go next
 

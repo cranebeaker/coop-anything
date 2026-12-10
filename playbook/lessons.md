@@ -229,7 +229,7 @@ like a pad. Example: `games/thronefall/qa/CoopQaDriver/Bot.cs`.
 
 97. **A copy you spawn misses the values the level set on the original.** Shrek 2 maps set values on the hero they place: double jump 128 for the Steed of one level, fall distance 1000 for Puss in his factory, other run speeds in Castle Siege. Guest heroes spawned from the class got the defaults, so a guest could fail a jump the host made, or die from a fall the host survived. Read the retail maps' placed actors (UELib reads `.unr` exports and their properties) to list such overrides. Copy them from the original at spawn, and send the values the client predicts with (jump heights) to the guest's machine too. Example: Shrek 2 (`EnhancedGame.CopyHeroValues`).
 
-98. **In UE2, a network client that opens a local map can crash while painting the old level's loading screen.** In Shrek 2 a guest sent from the host's level to play the same level's opening alone crashed in `ATerrainInfo::UpdateVertices`, called from `UGameEngine::PaintProgress` <- `LoadingScreen` <- `LoadMap`. A stop in a menu map on the way did not help. Skipping `PaintProgress` (an export of `Engine.dll`, hooked through its jump thunk) while the process is still a network client did. Example: Shrek 2 (`hook_PaintProgress` in shrek2-enhanced).
+98. **In UE2, a network client that opens a local map can crash while painting the old level's loading screen.** In Shrek 2 a guest sent from the host's level to play the same level's opening alone crashed in `ATerrainInfo::UpdateVertices`, called from `UGameEngine::PaintProgress` <- `LoadingScreen` <- `LoadMap`. A stop in a menu map on the way did not help. Skipping `PaintProgress` (an export of `Engine.dll`, hooked through its jump thunk) while the process is still a network client did. Correction from Ghidra (2026-11-22): the terrain is the network level's own, drawn for the first time by that loading screen, and its heightmap data pointer is NULL because the level's lazy loaders are already detached. Arm such a skip before the trip starts, not in a per-frame tick: the host sent the guest away the moment he joined, and the skip was missing on 4 of 7 trips. Keep the flag and its time in separate variables; `GetTickCount() | 1` with an unsigned age test failed when the draw came in the same timer tick. Example: Shrek 2 (`hook_PaintProgress` in shrek2-enhanced).
 
 99. **In lockstep, cosmetic code can draw from the simulation's random generator, and how often it draws can depend on
 rendering.** FTL's sprite animations (random flicker frames, random frame sounds), particle emitters and background
@@ -254,7 +254,75 @@ mod's screen code (a stale pointer to the previous game's ship) that the normal 
 such pointers before loading. Version restarts with an epoch number so messages from the old run are dropped, and test
 that the drop is needed: without it, hashes from before the restart were compared with the new run (games/faster-than-light).
 
-102. **Reset every per-sequence counter where the engine restarts that sequence.** CoD4's single-player client numbers its
+102. **In UE2, a body's aim bone can turn at a rate that falls with frame rate.** In Republic Commando,
+`APawn::UpdateSkeletalAiming` passes `AimSpeed * DeltaTime` as the bone director's rate, and
+`USkeletalMeshInstance::UpdateAnimation` multiplies by `DeltaTime` again when it adds that rate up each tick, so the
+bone turns `AimSpeed * dt^2` radians a frame. At 30 fps that is about 12 degrees a frame; at 250 fps it is 0.18, and a
+partner's body looked up and down seconds behind their view. A log of view pitch, `DesiredRotation` and the gun bone
+per frame separated the cases: the target was right every frame, the bone was slow. Script could not fix it
+(`AimSpeed` is a "static" property there), so a DLL patches the two reads of `AimSpeed` to return a speed divided by
+`dt` for player bodies only, after checking the original bytes. When a body or camera lags only on fast PCs, look for a
+rate multiplied by `dt` twice (games/star-wars-republic-commando).
+
+103. **In one-copy split screen, an actor made after your manager's `Tick` is drawn once before you can hide it.**
+Republic Commando's split-screen mods hide each player's real first-person shot from the other half
+(`bOnlyOwnerSee`) and show a copy from the third-person gun instead. Player 2's input runs after the manager ticks, so
+each of Player 2's bolts was visible on Player 1's half for one frame, as a second bolt inside Player 2's gun. Player
+1's bolts were fine, which hid the cause. Moving the hiding pass to an `Interaction`'s `PreRender` on the main
+viewport, which runs after every actor has ticked and before the scene is drawn, removed it. The interaction keeps no
+actor reference between frames, so it survives level changes (games/star-wars-republic-commando).
+
+104. **In one-copy split screen, switch a light off for the other half by its brightness, not its type, and give each
+player's light its priority only in that player's half.** Republic Commando's night vision lights a `DynamicLight` at
+the player's eye (`PlayerController.PlayerSpotLight`, radius 4000, brightness 200, `bLightPriorityOverride`). The
+original split-screen mod's helper turns Boss's light off while Player 2's half is drawn (`LightType` 0, brightness 0)
+and back on after. `Engine.dll` keeps a light list per object: up to 32 lights in the order they arrived, of which only
+the first 4 light it for real; a light whose priority falls to 0 leaves every list, and an override light always has
+the top priority. That gave four bugs, each seen in the owner's recorded play: meshes drew black in Player 2's half
+where Boss looked (the dead light kept its override and its slot); with the override cleared, the dead light left
+the lists every frame and came back at the end in Boss's half, behind bolt and muzzle-flash lights, so walls went dark
+on every shot; with Boss's light left on, its brightness lit Player 2's half in the dark; and with Player 2's light
+holding the override in Boss's half too, Player 2's walls flickered as Boss moved. Wall lighting is drawn once and
+shared by both halves, so the wall light of one half must be redrawn for the other. What worked: the helper sets only
+the brightness to 0, so the light keeps its place; Player 2's light gets the override, and its revision is bumped, only
+while Player 2's half is drawn; and an override light always takes one of an object's 4 real places. Each step was a
+small `dinput8.dll` or `Engine.dll` patch after checking the original bytes. Wrong guesses came first (the HUD flashlight
+projector, motion blur, body shadows); per-half brightness from recorded videos, counted frame by frame, told the
+real fixes from the guesses (games/star-wars-republic-commando).
+
+105. **Check that the script engine keeps what you write: Shrek 2's UE2 lost writes into an `array<bool>`.** The mod kept
+"this guest's hero is hidden for the host's cutscene" in a dynamic array of bool. The compiler accepted it, but the writes
+were lost, so the code that shows the hero again never ran. For three weeks every guest stayed hidden, still and without
+collision after each host cutscene. Logs had "hidden" up to 269 times per run and "back" 0 times, and nobody counted
+them. `array<byte>` fixed it. Pair every hide/lock/hold line in a log with its release line, and let the test fail when
+the counts differ. When a script value matters, read it back once after the first write in a debug build. Example:
+Shrek 2 (games/shrek-2, NOTES "A play-test bot plays both sides").
+
+106. **A "missing import" warning at load is a crash waiting to happen.** A mod compiled against an editor's stub packages
+can reference a function the stubs have and the game lacks. UE2 loads it with "Warning: Missing Function
+KWGame.KWPawnNative.CM" in `Game.log` and leaves the reference NULL. The first `Super.CM()` call crashed the host in
+`UObject::CallFunction`, and even an empty override imported the parent function as missing again. Count such warnings
+in every test run's log and fail the run on any. Never override a function whose nearest definition is in a stub-only
+class. Example: Shrek 2.
+
+107. **When a stock state runs only on the server, send it the input the stock client sets.** Shrek 2's hanging state
+(vines, ledges) is not simulated. For a remote player's hero it runs on the server and reads `ShimmyControlRight`/`Up`,
+which only the stock input class sets, on the player's own machine. The mod's guest input class neither set nor sent
+them, so a guest who caught a vine hung there. List the fields the stock input class writes, find every server-side
+state that reads them, and replicate them on change. Also tell the player's machine that the state is running (here a
+replicated flag), or its bot and HUD never know. Example: Shrek 2 (`ServerShimmy`).
+
+108. **A bot that plays both sides like players finds what scripted checks miss.** For three weeks most of Shrek 2's tests
+started a level from the command line and checked joins, pawns and log lines. Then a bot played host and guest, from the
+main menu (both copies started with no arguments, menus and lobby clicked through) and level by level. In one night it
+found the hidden guest (lesson 105), a join crash on 2 in about 20 joins, a gate on a trigger that plays no scene, and a
+level restart while the host watched a cutscene. To make
+it walk at all, it had to steer the way the game steers: a Shrek 2 hero moves along the camera's axes, not the
+controller's, so the first bot walked into rocks. It also needed a map of the level from the engine's own traces, since
+the dumps hold no geometry. Log each stall the bot cannot solve as its own limit (a HOP that moves the hero), never as a
+game result. Example: Shrek 2 (`EnhancedPlayBot`, `EnhancedNav` in shrek2-enhanced; [bots-and-playbooks.md](bots-and-playbooks.md)).
+
+109. **Reset every per-sequence counter where the engine restarts that sequence.** CoD4's single-player client numbers its
 reliable commands from the start again at every level load (a death reload, a resync, the next mission), but the co-op
 mod's "newest command already run" mark for each player was reset only when a session started. After each load the new
 commands looked old and were dropped, so weapon switches, grenades and the key presses that drive scripted scenes did
@@ -262,7 +330,7 @@ nothing for as long as the previous level had sent commands, then started workin
 PCs dropped the same commands. A test that sends commands right after a reload and a level change, and checks each one
 ran, found it (seq 13 after 95 in the log); the fix resets the mark at every level start (games/call-of-duty-4).
 
-103. **Keep co-op saves away from the save the main menu resumes.** Writing co-op checkpoints into the game's normal save
+110. **Keep co-op saves away from the save the main menu resumes.** Writing co-op checkpoints into the game's normal save
 folder overwrites the player's own saves, and the engine's "last save" pointer (CoD4: the archived dvar `sv_lastSaveGame`,
 loaded by the main menu's Resume) then points at a co-op save. Patch the save path so co-op saves go to their own folder,
 keep single player's last-save value aside when a session starts and put it back when it ends (also on the next start,
@@ -270,7 +338,7 @@ after a crash). Test it: a single-player save, a co-op session that takes checkp
 single-player game and the player's save files must be unchanged. MW2 had the same bug before CoD4 (games/call-of-duty-4,
 games/modern-warfare-2).
 
-104. **Keep script patches as data, and prove a rework of them by comparing what the game compiles.** CoD4's co-op mod
+111. **Keep script patches as data, and prove a rework of them by comparing what the game compiles.** CoD4's co-op mod
 first kept its 185 load-time GSC patches as text inside C++ string literals: hard to read and review, and checked only at
 run time. They now sit in one patch file per game script (`@find` / `@with` / `@end`), with the logic moved into the
 mod's own script modules, so most patches are a one-line call. Two checks made the move safe. A dump of every script the
@@ -279,7 +347,7 @@ so the move changed nothing. And an offline checker run on the game's original s
 found exactly once, every co-op function a patch calls exists. CI runs the half that needs no game files; a mutation test
 (a missing `@end`, a misspelt call, a misspelt function name) must be caught (games/call-of-duty-4).
 
-105. **A function replacement registered from a level's script `main()` is gone after a savegame load into a new
+112. **A function replacement registered from a level's script `main()` is gone after a savegame load into a new
 level.** Loading a save in CoD4 restores the compiled scripts from the save and runs no level `main()`, so a GSC
 `ReplaceFunc` made there survives a death reload but not "continue from the checkpoint" in a new session. Register
 replacements from native code after every script compile, the savegame path included, by looking the functions up by name.
@@ -287,7 +355,7 @@ Also load the module that holds the replacement: once a text patch that called i
 Shot, One Kill loaded the co-op radiation module, and its replacement did not happen; only a log line said so. The regression
 run's check for that line found it (games/call-of-duty-4).
 
-106. **Values the mod's scripts hand to its native code are not in a savegame: derive them again every frame.** CoD4's
+113. **Values the mod's scripts hand to its native code are not in a savegame: derive them again every frame.** CoD4's
 co-op scripts spawn a body for each player and tell the mod's DLL its entity through a dvar, so the DLL can hide each player's
 own body on that player's screen. A save restores the scripts' variables and threads but not dvars a script set. After "continue
 from the checkpoint" in a fresh game process those dvars were unset on one level, and each player saw their own body's model
@@ -295,7 +363,7 @@ around the camera. On another level they happened to be set; why is unknown. The
 its own state every frame and sets the ones that differ. A test that logs the values right after a load, and a frame of each
 screen, found it (games/call-of-duty-4).
 
-107. **List every save the engine writes before you hook one.** The co-op checkpoint record in CoD4 hung on the game script's
+114. **List every save the engine writes before you hook one.** The co-op checkpoint record in CoD4 hung on the game script's
 level-start save function, which turned out to have no caller. The engine writes its own start-of-level save
 (`sv_saveOnStartMap`), and on many levels a second "levelstart" autosave follows a few seconds later; neither was recorded. A
 session that went on to the next mission and stopped before that mission's first numbered autosave therefore continued in the
@@ -303,7 +371,7 @@ previous mission. The engine's log names every write (CoD4: `G_WriteGame '<name>
 save restored from disk does not run the "record this save" code again: here a thread waiting for the start save came back with
 the save and tried to record it a second time (games/call-of-duty-4).
 
-108. **To decide whether a partner can continue a save, compare what both PCs hold, not who the players are.** CoD4's co-op
+115. **To decide whether a partner can continue a save, compare what both PCs hold, not who the players are.** CoD4's co-op
 continues a playthrough by loading each PC's own copy of the same checkpoint, so only a partner who holds that copy can continue
 it. MW2 Enhanced kept members per save, by a player id and a Steam ID, and asked the host about a partner who was not one. CoD4
 runs without Steam and had no player ids. Instead, the partner's lobby ping lists the playthroughs it holds (a random key per
@@ -311,41 +379,86 @@ playthrough and the tag of its last checkpoint), and the host starts one from it
 and tag; the member names stored with each playthrough are only for the menu. A copied game folder or a changed nickname cannot
 match the wrong save, and a player whose saves are gone is never offered one the game cannot load (games/call-of-duty-4).
 
-109. **When a test fakes "another player", take away everything the two players share, and check that the log shows the path
+116. **When a test fakes "another player", take away everything the two players share, and check that the log shows the path
 ran.** The first CoD4 test of a new partner moved away only the partner's copy of the newest playthrough. The partner still held
 an older checkpoint both copies shared, so the lobby, as designed, moved to that one, and the test never reached "your partner
 did not play this save". Both games exited cleanly; only the log line of the move showed what had happened. The rerun moved the
 partner's whole co-op save folder aside (games/call-of-duty-4).
 
-110. **Test the menus with a fresh profile, not only with the test copies' profile.** CoD4's co-op mission select reused the
+117. **Test the menus with a fresh profile, not only with the test copies' profile.** CoD4's co-op mission select reused the
 single-player act pages, where a mission opens only once the player's own profile has reached it in the campaign. The test
 copies carried a profile that had reached Act I, so every menu test could pick its mission. The first players with a fresh
 profile found every mission greyed out. The co-op pages now open every mission, and a test sets the progress to zero first
 (games/call-of-duty-4).
 
-111. **Find every menu a level opens during a session, and send what it changes through the lockstep.** At the end of CoD4's
+118. **Find every menu a level opens during a session, and send what it changes through the lockstep.** At the end of CoD4's
 first mission the game opens a difficulty popup on player 1's screen, and its buttons run the difficulty commands on that PC
 only. The next mission then read a different difficulty on each PC. The tests had stopped one step before that popup, at the
 last briefing, so no test saw it. A real pair of players found it. Now the host's choice is sent as a command in the lockstep
 frames, and both PCs set it at the same tick (games/call-of-duty-4).
 
-112. **Before hooking a console command, read how the engine runs it.** CoD4's difficulty commands are server commands: their
+119. **Before hooking a console command, read how the engine runs it.** CoD4's difficulty commands are server commands: their
 entry in the client's command list points to `Cbuf_AddServerText_f`, which is a marker, and the command executor checks for that
 marker to run the server's own entry (KisakCOD, `qcommon/cmd.cpp`). A hook that replaced the client entry broke the marker.
 The command then silently did nothing everywhere, single player included. The hook now sits on the server list's entry. A test
 of the command outside a session caught it (games/call-of-duty-4).
 
-113. **To give a second player a copy of a map's movable brush, clone the entity in native code; do not look for a model.**
+120. **To give a second player a copy of a map's movable brush, clone the entity in native code; do not look for a model.**
 F.N.G. has one plywood sheet, a `script_brushmodel` of the map, and the second station needed its own. A script cannot spawn
 that class, and the level's wooden models did not look like plywood. The models were a green chalkboard with no back face,
 pallets and a fence with gaps, and crates. A script model also collides as an unrotated box with no surface type. The game's
 `spawn()` (`G_Spawn`, the class name, the class's spawn function) with the source's brush model index gave an entity with the
 sheet's look and its wood collision. In lockstep both PCs give it the same entity number (games/call-of-duty-4).
 
-114. **Static props are invisible to scripts: read them from the world asset in game, and never look an asset up every
+121. **Static props are invisible to scripts: read them from the world asset in game, and never look an asset up every
 frame.** The concrete bases at F.N.G.'s first station are static models of the map, with no entity and no script name. A
 console command that walks the `GfxWorld` asset's static model list found them by position (layout from KisakCOD). The
-second station got them as script models, and the decorative ones in its way were hidden by setting their cull distance to
-0. The first build looked the world asset up from the per-frame network pump. At quit the game unloaded the map, the asset
+second station got them as script models, and the decorative ones in its way were hidden by setting their cull distance
+to 0. The first build looked the world asset up from the per-frame network pump. At quit the game unloaded the map, the asset
 search waited for it, and the game hung until the test runner's timeout. It now runs only when a level life starts
 (games/call-of-duty-4).
+
+122. **In lockstep, count button presses; do not trust that the commands carry them.** While CoD4's partner waits for a frame
+from the host, his game time stands still, so every command he makes during the wait has the same time stamp and the engine
+runs only the first. On a bad link most short clicks fell into a wait: 2 to 8 of 40 shots happened. A burst of loss longer than
+the commands in one packet lost clicks the same way, and so did more than 8 commands in one 50 ms tick at an uncapped frame
+rate. Each PC now counts the presses of each button, the partner sends the counts with his input, and the host adds the missing
+presses to the next commands of the frame, which both PCs run. The same test then ran 40 of 40 (games/call-of-duty-4).
+
+123. **After a wait for the other PC, do not run every queued frame at once.** CoD4's partner, like MW2's Spec Ops, ran all the
+frames that had piled up in one go and was left with none, so the next late packet stopped the picture again: on a bad relay
+profile it stood still 69 to 70 % of the time, with steps up to 950 ms. Now the frames above a cushion of 100 ms run at up to twice
+the speed, and the cushion grows up to 350 ms while waits keep coming: 7 %, steps up to 58 ms, for up to a third of a second of
+delay on the partner's own moves. The state hash is not touched, because only the speed of the replay changes
+(games/call-of-duty-4).
+
+124. **Split screen with two client contexts in one process: list what stays shared, and give it one owner.** CoD4's split screen
+swaps the whole client state (cgame, entities, client, connection) around player 2's frame, as MW2's does. What is not swapped
+broke, each in its own way. Characters were jerky: both contexts stepped and set back one table of animations, 20 times a
+second. Models and dying soldiers stretched across the screen: the cache stamp that says "these bones are fresh" was shared while
+the memory holding the bones was swapped. A body vanished: the second context freed a model the first one still drew. Guns took
+odd poses: one set of first-person weapon models for two players. Before the second context runs, write down for every table it
+touches: swapped, or shared and then which context may change it (games/call-of-duty-4).
+
+125. **A Direct3D 9 clear stops at the viewport.** CoD4's split screen cleared each half with a rectangle, but D3D9 clips a clear's
+rectangles to the current viewport, which was still the other half's. Player 2's half was never cleared, and the film filter ran
+over the same pixels every frame, so the half slowly turned black, white or pink. It came and went with the scene, and switching
+glow off "fixed" it once by chance. Set the half's viewport first, clear, put the old one back (games/call-of-duty-4).
+
+126. **An overlay can crash the game with its overlay switched off.** Discord puts `DiscordHook.dll` into every game it knows, and
+its `Present` hook raced the game's texture loader after a `vid_restart` on an NVIDIA card: a deadlock, a crash inside the
+driver or a failed texture lock, in 3 of 4 runs of a test copy that Discord knew. Turning off the renderer's second thread did
+not help. The mod now listens for DLL loads (`LdrRegisterDllNotification`) and makes that one DLL fail to load before its code
+runs: 7 of 7 runs passed. Keep a setting that lets it back in. When only some players crash on a settings change, compare the
+module lists first (games/call-of-duty-4).
+
+127. **Test the release archive, not the build folder.** CoD4's first release was about to go out without a script the host's
+firewall check runs: the packing list had never named it, so every nightly lacked it too, and the test copies did not notice
+because they were filled from the source tree. Build from a clean clone, unpack the archives into test copies whose old mod
+files were moved away first, run a session from them, and after publishing download them again and compare the hashes
+(games/call-of-duty-4).
+
+128. **Two trigger zones that set and clear one flag fight each other once there are two players.** A single-player map turns
+something on in one zone and off in the next, because the player is only ever in one. With a player in each, CoD4's flag flipped
+every frame, and the scene it drives spawned 260 entities a second until the game ran out of them. Let the "set" zone win while
+anybody stands in it (games/call-of-duty-4).
