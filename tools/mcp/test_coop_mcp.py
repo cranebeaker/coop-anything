@@ -64,6 +64,11 @@ class Signatures(unittest.TestCase):
         self.assertIsNone(best({"Audio/SFX.pck": b"AKPK"}))  # Wwise sound bank package
         self.assertEqual(best({"game.pck": b"GDPC"}), "Godot")
 
+    def test_godot_pack_embedded_in_the_exe(self):
+        # Upload Labs (Steam 3606890) ships one exe: PE image, pack, u64 pack size, b"GDPC".
+        self.assertEqual(best({"Game.exe": b"MZ" + b"\0" * 64 + b"GDPC" + b"\0" * 32 + b"\x10\0\0\0\0\0\0\0GDPC"}), "Godot")
+        self.assertIsNone(best({"Game.exe": b"MZ" + b"\0" * 64}))
+
     def test_archive_headers(self):
         self.assertEqual(best({"Data00.packed": b"BFPK"}), "MercurySteam ScrapEngine")
         self.assertEqual(best({"txd/gui.txd": b"\x16\x00\x00\x00"}), "RenderWare")
