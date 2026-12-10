@@ -16095,3 +16095,35 @@
   - https://github.com/cranebeaker/coop-anything/blob/main/games/raft/README.md
   checked: '2026-12-04'
   made_with_coop_anything: true
+- game: Upload Labs
+  year: 2025
+  engine: Godot 4.7
+  project: Upload Labs Together
+  url: https://steamcommunity.com/sharedfiles/filedetails/?id=3854088494
+  other_urls: []
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: n/a
+    enemies: n/a
+    world_state: 'yes'
+    items: shared
+  players: up to 4
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: Godot Mod Loader ZIP (the game ships Mod Loader 7.0.1), version 0.3.1 for game 3.0.16 (Steam build 26834449),
+    on the Steam Workshop. Host-authoritative shared lab; guests load the host's save and their own autosave is never
+    written. Nodes and cables sync both ways (layout diff on the game's EditHistory model, live dragging and cable
+    previews), money, levels, node contents and the tutorial come from the host, and guest purchases (upgrades,
+    research, perks, node upgrades, token shop, claims, Collect/Sell buttons) run on the host's own handlers. Effects,
+    crypto markets and floating tokens are rolled on the host. Achievements earned on any player's game are awarded
+    once for everyone. Steam lobby plus ISteamNetworkingMessages (cursors unreliable at 30 Hz), TCP 27310 fallback.
+    Two-copy headless lab tours with a mutant per check; a two-account playtest found six bugs, all fixed.
+  sources:
+  - https://store.steampowered.com/app/3606890/Upload_Labs/
+  - https://tajsmods.github.io/
+  checked: '2026-12-10'
+  made_with_coop_anything: true

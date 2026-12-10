@@ -78,6 +78,24 @@ def _magic(files, ext, magic):
     return hits
 
 
+def _tail_magic(files, ext, magic):
+    """Names ending in ext whose last bytes are magic. A Godot export can embed its pack in the exe
+    (one file, no .pck); the exe then ends with the pack size and b"GDPC"."""
+    hits = []
+    for name in sorted(f for f in files if f.endswith(ext))[:3]:
+        try:
+            with open(files[name], "rb") as fh:
+                fh.seek(0, 2)
+                if fh.tell() < len(magic):
+                    continue
+                fh.seek(-len(magic), 2)
+                if fh.read(len(magic)) == magic:
+                    hits.append(name + " (embedded pack)")
+        except OSError:
+            pass
+    return hits
+
+
 def _family_keys(family):
     """Engine names a family covers: 'id Tech 2 to 4' -> id tech 2, 3, 4 and
     'Unreal Engine 4/5' -> unreal engine 4, 5. A bare '4' would match any engine with a 4 in it."""
@@ -134,7 +152,7 @@ SIGNATURES = [
     ("Build engine", None, lambda f, d: _ext(f, ".grp")),
     ("REDengine 4", None, lambda f, d: _ext(f, ".archive") if "archive" in d else None),
     ("LithTech", None, lambda f, d: _ext(f, ".rez")),
-    ("Godot", None, lambda f, d: _magic(f, ".pck", b"GDPC")),
+    ("Godot", None, lambda f, d: _magic(f, ".pck", b"GDPC") or _tail_magic(f, ".exe", b"GDPC")),
     ("GameMaker", "GameMaker", lambda f, d: _has(f, "data.win")),
     ("RPG Maker", None, lambda f, d: _ext(f, ".rgss3a", ".rgss2a", ".rgssad") or _has(f, "rpg_core.js", "rmmz_core.js")),
     ("XNA / FNA / MonoGame", None, lambda f, d: _has(f, "fna.dll", "monogame.framework.dll", "microsoft.xna.framework.dll")),
