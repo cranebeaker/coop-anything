@@ -376,7 +376,7 @@ continues a playthrough by loading each PC's own copy of the same checkpoint, so
 it. MW2 Enhanced kept members per save, by a player id and a Steam ID, and asked the host about a partner who was not one. CoD4
 runs without Steam and had no player ids. Instead, the partner's lobby ping lists the playthroughs it holds (a random key per
 playthrough and the tag of its last checkpoint), and the host starts one from its checkpoint only when both hold the same key
-and tag; the member names stored with each playthrough are only for the menu. A copied game folder or a changed nickname cannot
+and tag (later the host's lobby learnt to send its copy to a partner who lacks it); the member names stored with each playthrough are only for the menu. A copied game folder or a changed nickname cannot
 match the wrong save, and a player whose saves are gone is never offered one the game cannot load (games/call-of-duty-4).
 
 116. **When a test fakes "another player", take away everything the two players share, and check that the log shows the path
@@ -462,3 +462,39 @@ files were moved away first, run a session from them, and after publishing downl
 something on in one zone and off in the next, because the player is only ever in one. With a player in each, CoD4's flag flipped
 every frame, and the scene it drives spawned 260 entities a second until the game ran out of them. Let the "set" zone win while
 anybody stands in it (games/call-of-duty-4).
+
+129. **In lockstep, find every player setting the simulation reads, and test with different settings on the two copies.** CoD4's
+server reads `ai_corpseCount`, each player's own archived option, every tick: with 3 bodies on one PC and 16 on the other, the
+state differed at the first wave of enemies and no resync could hold. Every earlier test pair had run on one PC with one set of
+options, so none could show it. Give the simulation a fixed value and leave the player's setting alone, then keep a test pair
+whose two copies have different options (games/call-of-duty-4).
+
+130. **A test process should outlive one mission and one session.** Each of CoD4's tests started the game, loaded one mission
+and quit. Two bugs lived exactly in what those tests skipped. A second session in the same process still held the first one's
+map name, and the partner loaded the old mission. In a second mission, player 2 of the split screen stood without a weapon,
+because the last input from the old level, with the old level's clock, ran in the new one. A test did host twice, but on the same
+mission, where the wrong map name cannot be seen. Keep one test that plays two different missions in a row and one that hosts
+twice, with another mission the second time (games/call-of-duty-4).
+
+131. **Click every row of the pause menu on both PCs.** In CoD4's lockstep session "Last Checkpoint" and "Restart Level" ran on
+the PC where they were clicked only, and any server command on the partner's PC, the difficulty row too, made the engine run
+its prepared frame early: both PCs then waited for good. No test opened that menu, so a first release went out with it. Send the
+host's restarts through the frames, make the partner's do nothing but say so, and test every row from both sides
+(games/call-of-duty-4).
+
+132. **When things vanish in split screen, look for the engine's fixed limits before its logic.** CoD4 sizes many tables for one
+view: lit models, effects' indices, effect pieces, decal surfaces. Over the limit it leaves the rest out and writes one line to the
+console, so "invisible enemies" and "missing tracers" were limits, not bugs in visibility. Collect those lines from every test
+("alloc failed", "exceed", "LIMIT"), count them, and log how full each table gets. A pool that goes into the saves whole can still
+grow in memory if the save is packed back to the old size (games/call-of-duty-4).
+
+133. **Repeat what players do by the hundred: resets, restarts, loads.** A test that resets the graphics device in a loop hung CoD4
+at the 157th reset. The original game adds 13 images to a table of 2048 places at every reset and never takes them out, so an
+evening of Alt+Tab in full screen ends in a hang nobody can explain. The same loop with the fix ran 450 times. A counter for
+the suspect table, printed at every round, shows a leak long before the hang (games/call-of-duty-4).
+
+134. **Test an updater twice: against a fake server before the release, against the real one after it.** CoD4's updater takes its
+address and "the version I am" from environment variables. A small local server played a new release, a wrong checksum, an archive
+with a path outside the game folder, a pre-release and an older release before anything was public; once the release was out, a test copy that claimed to be the version before it ran the real update, with
+one file taken away first to see that it comes back. The first version that has an updater still has to be installed by hand, so
+say so in its notes (games/call-of-duty-4).
