@@ -498,3 +498,14 @@ address and "the version I am" from environment variables. A small local server 
 with a path outside the game folder, a pre-release and an older release before anything was public; once the release was out, a test copy that claimed to be the version before it ran the real update, with
 one file taken away first to see that it comes back. The first version that has an updater still has to be installed by hand, so
 say so in its notes (games/call-of-duty-4).
+
+135. **Test the step from the release players have.** Lesson 134's updater test pretended to be the older version, but it is
+the older version's own code that carries out the update. Before CoD4's 0.1.2-beta went out, the published 0.1.1-beta was
+unpacked into a test copy, made a co-op checkpoint, updated itself from a local server to the new archives, and the new version
+then loaded that checkpoint. It also showed that files the new release no longer has were taken out (games/call-of-duty-4).
+
+136. **A finer texture breaks whatever the engine counts in that texture's pixels.** CoD4 draws its text glow as copies of a
+letter moved by two pixels of the font. With a replacement font 2.3 times finer the copies moved too little and showed as
+ghosts. Scale such numbers with the font. To match the original look, take the same screenshot in the original game and compare
+brightness at set distances from a letter: the first fix looked smooth, but the numbers showed that it filled the holes of the
+letters, which the original leaves dark (games/call-of-duty-4).
