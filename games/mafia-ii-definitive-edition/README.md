@@ -4,17 +4,21 @@
 |---|---|
 | Engine | Illusion Engine (2K Czech / Hangar 13) |
 | Versions tested | Steam AppID 1030830, build 5172789, FileVersion 1.0.0.1 |
-| Projects | none found; this entry is a gap, see [data/directory.yaml](../../data/directory.yaml) |
-| QA level | none |
-| Last updated | 2026-11-30 |
+| Projects | none found from others; this repo's own ScriptHook prototype is in progress, see [data/directory.yaml](../../data/directory.yaml) |
+| QA level | automated (position-sync prototype scope only; assertions read from run logs, no packaged suite yet) |
+| Last updated | 2026-12-08 |
 
 ## Where things stand
 
-Nobody can play the story of Mafia II: Definitive Edition together: no co-op mod exists for
-this game, and no project for it was found in the hub's directory. The work so far is static
-research plus tooling: the script archive format was reverse engineered well enough to read,
-rewrite and patch the game's Lua story scripts, and the game was not modified and not launched
-yet.
+Nobody can play the story of Mafia II: Definitive Edition together yet: no co-op mod exists
+for this game, and no project for it was found in the hub's directory. This repo now has a
+working **position-sync prototype**: two real game instances on one PC each show the other
+player as a non-story human puppet driven over UDP, and the wire protocol survived simulated
+packet loss, delay and reordering in both directions (chaos runs on the M3 protocol; not yet
+re-run for the M4 non-story puppet). The prototype lives in `local/` (gitignored, not packaged), syncs
+positions only — no facing, animations, health, shooting, story state or level transitions —
+and is not yet something a second person can install and play. The SDS v19 script archive
+tooling from the earlier phase is unchanged and still passing its tests.
 
 ## Existing work
 
@@ -54,7 +58,14 @@ yet.
   singletons. A second player needs either a second actor driven from a script or a change at
   the C++ level.
 - **Saves and data.** Saves live under `Documents\My Games\Mafia II Definitive Edition\`. The
-  game reads live data from `../EDIT` relative to `pc/`.
+  game reads live data from `../EDIT` relative to `pc/`; a copied install without its own `EDIT`
+  directory exits during early initialisation, and the game's single-instance check is the
+  `Mafia2 Launcher Super Mutex` mutex.
+- **Native entities (build 5172789 only).** The native EntityManager (global at exe+0x1caf788)
+  can be walked from an injected DLL: 4096 buckets, class-id byte at entity+0x24, `0x0e` = human,
+  `0x10` = player. Any live entity can be wrapped into its script wrapper through the engine's
+  own CreateWrapper (exe+0x10cdc90) and pushed to Lua. A non-story ambient human accepts SetPos
+  and holds it without ScriptControl; story NPCs get reclaimed by their mission script.
 - **Tools and formats.** The reader, writer and script patcher for SDS v19 are in
   [tools/mafia2de](../../tools/mafia2de), with the derivation in
   [NOTES.md](NOTES.md). The format itself is written up for other games in
@@ -62,8 +73,10 @@ yet.
 
 ## What we changed
 
-Nothing in the game yet. No file of the install was modified; all work was done against an
-isolated copy. What exists is the tooling:
+No shipped game file is modified: the original install and saves were never touched, and the
+test copy's protected files (exe, `ingame.sds`) are hash-checked unchanged after every run. The
+mod is runtime-only so far: a `dxgi.dll` ScriptHook plus an isolated `version.dll` redirect
+profile inside the test copy. What exists:
 
 - A reader for SDS v19 that walks all 2498 archives of the install without an error and
   rebuilds their resource streams.
@@ -73,40 +86,68 @@ isolated copy. What exists is the tooling:
 - A disassembler and validator for the game's Lua 5.1 chunks, and a map of the engine's Lua
   API surface recovered from the shipped scripts.
 - Ghidra headless scripts and a runner for the executable analysis.
+- A native ScriptHook (source in `tools/mafia2de/mafia2de_script_hook`) that runs an external
+  Lua tick script in the live game state and exposes native entity access to Lua
+  (`coopProbeEntities`, `coopWrapSample`, `coopWrapEntity`).
+- A two-instance prototype harness (in `local/`, gitignored): isolated per-instance profiles,
+  a renamed single-instance mutex, a scripted menu-to-gameplay UI drive, a UDP relay pair that
+  plugs into the hub's chaos relay for loss/lag/reorder, and marker-log oracles. Milestones
+  M0-M4 — external Lua, story puppet, UDP transport, bidirectional sync, non-story puppet with
+  clean host-stop and self-healing recapture — are confirmed; run IDs and hashes are in
+  [NOTES.md](NOTES.md) and `local/mafia2de/m0/hook_m0_20261206/M4E_RESULTS_20261207.md`.
 
 ## QA
 
-- Command: `python -I tools/mafia2de/python/test_sds_writer.py`
-- What it asserts: a synthetic archive survives a write and read cycle; a real archive keeps
-  its stream, type table, XML index and every script record through a rebuild; replacing one
-  script changes only that script; a rebuild is deterministic.
-- Last run: 2026-11-30, 31 checks, all pass.
-- This is a test of the archive tooling, not of co-op. The game has never been launched with
-  these tools, and a rebuilt archive has never been loaded by the game, so the QA level of
-  this game stays `none`.
+- Archive tooling: `python -I tools/mafia2de/python/test_sds_writer.py` — a synthetic archive
+  survives a write/read cycle; a real archive keeps its stream, type table, XML index and every
+  script record through a rebuild; replacing one script changes only that script; a rebuild is
+  deterministic. Last run 2026-11-30, 31 checks, all pass.
+- Co-op prototype: the harness in `local/mafia2de/m0/hook_m0_20261206/` starts two real game
+  instances (`dual_menu_test.py --stage coop --udp`), drives both to Chapter 1 gameplay, moves
+  the host player in a circle and asserts from marker logs that each side's puppet position
+  equals the remote player position +2.0 x with advancing remote ticks. Puppet loss ->
+  blacklist -> recapture and host-stop (puppet stays, no mission reclaim, no cascade) are
+  asserted the same way. Last runs 2026-12-07/08: solo and dual clean, UI 14/14 on every run,
+  original profile and protected hashes unchanged. Chaos `bad_wifi` and `hell` passed in both
+  directions for the M3 wire protocol; they were not re-run for the M4 non-story puppet.
+- Scope: `automated` for position sync only. No test yet covers animations, health, story
+  state, saves or transitions, and no co-op mission has ever been finished, so
+  `verified-playthrough` does not apply. Assertions are evaluated from run logs; there is no
+  packaged one-command PASS/FAIL suite yet.
 
 ## How to play
 
-There is nothing to play yet. This entry is a gap.
+There is nothing to install yet: the prototype is not packaged and has no host/join flow for
+two PCs. For players this entry remains a gap.
 
 ## Known issues
 
+- The puppet is a 2 Hz SetPos teleport at remote+2.0 x: no facing, no locomotion animation, no
+  interpolation. Ambient AI can resume walking after minutes; the harness drops and re-captures
+  the puppet (self-healing), which is a workaround, not animation control.
+- The `ScriptControl(bool, string)` wrapper exists, but the string argument's semantics are
+  unknown; it is not used.
+- No health, death, shooting, story/quest, save or level-transition sync. After the host stops,
+  the remote puppet simply freezes; there is no disconnect/reconnect flow. UDP records have no
+  checksum, so a bit-flipped position could apply for one tick.
+- The game-thread Lua tick is only available for roughly the first 135 ticks; afterwards a
+  watcher-thread fallback runs the sync (empirically stable in every run so far, not proven
+  race-free). A client whose window loses focus can pause.
 - A rebuilt archive is valid for the engine's zlib inflate but is not byte identical to the
-  original, because the original compressor's exact output is not reproducible. The game
-  accepting a rebuilt archive is untested.
+  original, because the original compressor's exact output is not reproducible. ScriptHook made
+  the SDS patch path unnecessary for the prototype, so runtime acceptance of rebuilt archives
+  remains untested.
 - The 16 byte identifier in front of a script record is stable per path but its algorithm is
-  unknown. Replacing a shipped script keeps the existing bytes and works; inventing a brand
-  new script record does not.
-- How to reach the statically linked Lua state from an injected module is unknown, as is the
-  game's threading model.
-- The probe DLL that would hook the engine exists only as an unfinished skeleton outside this
-  repository. It has never been compiled.
+  unknown. Replacing a shipped script keeps the existing bytes and works; inventing a brand new
+  script record does not.
 
 ## Next steps
 
-- Confirm that the game loads a rebuilt archive, using a copy of the install.
-- Find the thread that owns the game loop and the safe way to hand work to it.
-- Work out how a second full character is created and driven, given `GetActivePlayer`.
-- Design the network layer on the legacy `ISteamNetworking` interface the game already
-  initialises.
-- Build the automated QA harness with bots, so no playtest needs a human.
+- Complete the puppet stage of the hub build order (Stage 2): facing, locomotion animation,
+  interpolation, with [tools/animcheck](../../tools/animcheck) oracles. This milestone waits
+  for the owner's decision.
+- Then authority and combat (Stage 3), story/quest state (Stage 4), transitions and saves
+  (Stage 5).
+- Turn the harness into a one-command suite with PASS/FAIL output and mutation checks.
+- Package host/join for two PCs (direct IP or the legacy `ISteamNetworking` relay the game
+  already initialises) only once the prototype is a game two people can actually play.

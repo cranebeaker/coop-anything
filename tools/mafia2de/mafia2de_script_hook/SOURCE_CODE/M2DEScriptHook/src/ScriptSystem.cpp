@@ -94,6 +94,19 @@ void ScriptSystem::ReloadScripts()
 
 bool ScriptSystem::s_gameTickHookActive = false;
 
+// M5b.3 game-thread scope. Written by the game's script thread only; read by
+// natives from the same thread inside a tick script. Order matters: id first,
+// flag last on entry, so a reader that sees the flag sees the id too.
+volatile bool ScriptSystem::s_inGameThreadTick = false;
+volatile unsigned long ScriptSystem::s_gameThreadTickId = 0;
+
+bool ScriptSystem::InGameThreadTickScope()
+{
+	if (!s_inGameThreadTick)
+		return false;
+	return GetCurrentThreadId() == s_gameThreadTickId;
+}
+
 static long long TickNowMs()
 {
 	return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -139,7 +152,10 @@ void ScriptSystem::MaybeRunTickInGameThread(lua_State *L)
 
 	if (!this->TryBeginTick())
 		return;
+	this->s_gameThreadTickId = GetCurrentThreadId();
+	this->s_inGameThreadTick = true;
 	this->RunTickScript(L);
+	this->s_inGameThreadTick = false;
 	this->EndTick();
 	this->lastGameTickMs = TickNowMs();
 	++this->diagGameTickCount;

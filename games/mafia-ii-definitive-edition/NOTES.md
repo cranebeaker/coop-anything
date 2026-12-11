@@ -1017,3 +1017,557 @@ U6. Есть ли у движка фиксированный лимит на RAM
   отключают тик). Следующий прогон прошёл полностью. Остаток M4: выбрать N-ю
   human-сущность 0x0e (не story), проверить SetPos-удержание, подключить к
   puppet_sync, solo+dual.
+
+---
+
+## 2026-12-08: M4 complete — non-story human puppet, dual UDP sync, clean host-stop
+
+Full evidence: `local/mafia2de/m0/hook_m0_20261206/M4E_RESULTS_20261207.md`; handoff
+with the owner-decision stop: `M4_HANDOFF_20261207.md` (same directory). Note: the live
+ScriptHook-track numbering (M0 hook, M1 position sync, M2 UDP, M3 bidirectional sync,
+M4 own puppet) differs from the Phase 4 plan's M0-M5 above; this entry uses the live one.
+
+- **M4e diagnostic (`m4_9ae7775d913c40e9bc3a6720698169c2`, 320 s):** new native
+  `coopWrapEntity(cid, ordinal)` (fresh EntityManager walk per call, guards, no cached
+  pointers) returned 40 human wrappers; story-guid exclusion left `M4_POOL n=4`.
+  Candidate ord=11 guid=187918 (non-story, 9.2 m from the player): two 30-tick SetPos
+  holds (hold #1 dist=0.000; hold #2 maxdrift=0.795, non-growing), `M4_CONTROL_OK
+  sc=false` — ScriptControl was NOT needed. Observe to tick 540 with `story_now=false`:
+  the mission never reclaims the entity.
+- **Solo stability (`coop_fcd87951017f4039b7fedade7c3c6d0e`, 340 s + `solo_peer.py`
+  fake remote):** `COOP_PUPPET_M4 ord=29 guid=184078 tick=100`; puppet_pos ==
+  remote_pos+2.0 x on every HSYNC line (ticks 100..580), including the host circle;
+  0 PUPPET_LOST/MISS/IOERR/*_ERR; no legacy story-NPC fallback.
+- **Dual A+B UDP + host-stop (A `coop_e5677758768f45389f253458b4a0acc5`, B
+  `coop_8d492d48ae64403a989f62380d549ed5`, staggered 120 s, 330 s each):** both sides
+  captured `COOP_PUPPET_M4 ord=11 guid=187918 tick=130` (the same ambient human in two
+  independent worlds); B tracked the moving A player and A tracked B with exact
+  remote+2.0 x on every SYNC/HSYNC line. Self-healing on A: `PUPPET_MISS tick=452`
+  (the ambient AI resumed walking after ~160 held ticks) -> `M4_BLACKLIST` -> recapture
+  `ord=8 guid=182286 tick=473` -> sync continued, no recapture cascade. After A stopped,
+  B kept the puppet at the last position for >100 ticks with 0 errors, 0 recaptures and
+  no mission reclaim. All runs: UI 14/14, original profile and protected hashes
+  unchanged, tickFailures=0.
+- **DLL:** `native_build5/dxgi.dll` SHA-256
+  `cdabf3bceeb8d11d1bf06048e342537794341e0223a66ab9c042dbf8356fee87` (352768 bytes).
+  `PUPPET_MIN_TICK=90`; an empty candidate pool now causes up to 4 rescans, the legacy
+  story fallback only after `M4_CAPTURE_FAILED`.
+- **Open (not M4 blockers):** ambient AI can resume walking after minutes of holding
+  (handled by MISS->blacklist->recapture); the ScriptControl string argument's semantics
+  remain unknown and unused; M4-puppet sync was NOT re-run under chaos (M3 chaos v9/v10
+  covered the same wire protocol with the story puppet); B pauses when its window loses
+  focus after A dies.
+- **Next (owner decision pending, no milestone started):** complete Stage 2 of
+  `playbook/how-coop-mods-work.md` — facing, locomotion animation, interpolation, with
+  `tools/animcheck` oracles — then Stage 3 authority/combat. The M4-puppet sync is still
+  2 Hz teleports at remote+2.0 x without rotation, animations or interpolation.
+
+## M5a discovery — facing + native locomotion (2026-12-08)
+
+Local evidence: `local/mafia2de/m0/hook_m0_20261206/M5_RESULTS_20261208.md`, runs
+`m5a_29c781a11c9c4bb899432cf55853017d` (run 1) and
+`m5a_dd36bc4bfad1470f96173b46c4cc5a44` (run 2). Same DLL as M4
+(`cdabf3bceeb8d11d1bf06048e342537794341e0223a66ab9c042dbf8356fee87`). Both runs:
+UI 14/14, unique marker confirmed, original profile and exe/`ingame.sds` hashes
+unchanged, no Lua errors, probe reached `M5A_DONE` and kept observing.
+
+- **`angle_between()` fixed + real game-Lua regression.** The old code indexed the
+  first return of `norm2d()` as a table (Lua 5.1 multiple returns are not a table);
+  fixed to capture `(nx, ny, axis)` separately, with type/nil/zero-length/axis-mismatch
+  guards and a clamped `acos`. Up-axis tie-break now favours Z (axis vectors gave 0°
+  instead of 90°). Offline regression runs the EXTRACTED helpers through the real game
+  Lua (`luahost32.exe` + `Lua_ReleaseDLL.dll`), not a Python port: 0/90/180°, clamping
+  (`±1.00000001`), nil/zero/malformed vectors, and the `rot_dir` Z-up convention
+  (+X → −Y, pinned, unchanged). Late-init regression covers the run-1 `S.m4=nil` bug
+  (init now fires at tick>=90 when `S.m4==nil`; asserted inside the fake
+  `coopWrapEntity` callback because the script top-level-returns without a candidate).
+  Suite: `offline/hook_runner_tests15.json` passed.
+- **CONFIRMED facing (run 1, `ScriptControl(false)`).** Four absolute `SetDir` targets
+  (base rotated 90° each) measured by a following `GetDir`: `err_deg=0,0,0,0`,
+  `M5A_FACE_DONE measured=4 pass=4 tolerance_deg=5`. `pcall ok=true` alone is never
+  counted as proof. This is the first measured `SetDir` confirmation on an ambient
+  human.
+- **CONFIRMED native locomotion (run 2, `ScriptControl(true,'DesireMainScript')` +
+  unit dir).** `MoveVec(target, style, unit_dir)` 4-arg, 4 units, both styles.
+  WALK measured `travelled` 0.389→4.207 over 7 ticks then flat, `remain=1.041`, sync
+  object `IsDone` false→true at tick 11 and stays true. RUN 0.606→4.041 over 4 ticks,
+  `remain=0.604`, `IsDone=true` from tick 5. No overshoot, no stuck sync object. The
+  per-tick `travelled` delta differs (WALK ~0.6–0.84, RUN ~1.1–1.8 on acceleration) —
+  a MEASURED speed difference, so `style` genuinely drives native locomotion. Arrival
+  stops ~1 unit short of target (game arrival tolerance, not a probe defect).
+- **Facing did NOT reproduce under continuous `ScriptControl(true)` (run 2):**
+  `measured=4 pass=2` (i=1,2 err 0; i=3 err 9.36; i=4 err 134.42) vs 4/4 in run 1.
+  Observation, not cause: with scripted control held on, measured `GetDir` diverges on
+  later turns. Cause UNKNOWN (candidates: AI desire over scripted control, or measuring
+  before the turn settles). Implication for M5b: re-apply facing every tick, or don't
+  hold `ScriptControl(true)` continuously.
+- **`ScriptControl` semantics confirmed three ways.** M01 shipped scripts call
+  `ScriptControl(true,'DesireMainScript')` immediately before scripted movement
+  (lines 1122/1218) and `ScriptControl(false,...)` when returning the actor to AI
+  (906–909/1285–1286). Decompiled `FUN_140dccd70` packs the bool WITHOUT inversion.
+  And run 1(false)=MoveVec FAILED vs run 2(true)=MoveVec CONFIRMED is a direct A/B.
+- **MoveVec overload chain (read-only stage2).** 2-arg `0x1410bba00`, 3-arg
+  `0x1410bbf90`, 4-arg `0x1410bc040`, 5-arg `0x1410bc120`; 3→`FUN_1410ccaa0`→
+  `FUN_1410cc9e0`, 4→`FUN_1410cc9e0`, both converge in the shared impl
+  `FUN_1410cca10`. `ScriptControl` and `MoveVec` both address the SAME
+  `param_1[2]+0xf0` human script-controller — which is why MoveVec only runs after
+  `ScriptControl(true)`.
+- **Animation oracle disproved for two proxies (decompiled, not guessed).**
+  `AnimIsFinished` (`FUN_140dadc20`) returns 1 when `*(ctrl+0xe0)==0` (no active
+  scripted AnimPlay node); locomotion uses a state machine, not an AnimPlay node, so
+  it reads `true` throughout MoveVec — NOT a locomotion oracle. `GetPhysState`
+  (`FUN_140da7560`, virtual `+0x1a8`) is physics ground-state; idle/WALK/RUN all
+  returned 0 (on ground) — does not distinguish locomotion. `0x140dff050` is a
+  debug/save serializer (`CameraPos`/`DoorName`/`HumanAnimationName`/... via virtual
+  property getters), not a live current-animation getter.
+- **M5a net:** native facing (SetDir→measured GetDir) and native locomotion
+  (MoveVec WALK/RUN→measured position+IsDone) are CONFIRMED but under different
+  ScriptControl configs. Open for M5b: stable facing under scripted control,
+  game-thread interpolation (watcher ~2 Hz is race-prone), and a real animation
+  oracle (bones/pose probe or an in-object field; current-animation name still
+  UNKNOWN). M5b/M5c/M5d not started.
+
+### M5b solo closed-loop drive (2026-12-08/09, in progress)
+
+Same non-story ambient puppet (`ord=11`) in M5a and every M5b run; same DLL.
+Phases: settle (one SetPos next to the player) → face (4 commanded headings,
+measured by later GetDir) → track (waypoint MoveVec) → idle (drift) → negctl
+(mutation twin: drive fully disabled) → done. All motion in track is native
+MoveVec, never SetPos.
+
+- **Facing CONFIRMED every run:** 4/4 commanded headings measured via GetDir
+  (err 0 deg), including per-tick SetDir under continuous `ScriptControl(true)`
+  (run 4). negctl VALID every run (0 displacement with drive off); idle drift 0.
+- **MoveVec signature decompiled (not guessed):** 4-arg `0x1410bc040` parses
+  arg2=target (`C_LuaVector`; a non-vector arg silently becomes (0,0,0)),
+  arg3=style string→enum `FUN_1410bf470` (NONE=-1, BREATH=0 default, STEP=1,
+  WALK=2, RUN=3, SPRINT=4, END=5), arg4=dir. Real impl `FUN_140dc9200` always
+  builds a move-to-target task; dir is optional (`has_dir` flag). The dir
+  steering mechanism is UNKNOWN (task Update not a recognised Ghidra function
+  read-only).
+- **Isolation matrix (track failures runs 1-5):** m5a=dir+target-ahead → stops
+  on target; run2=dir+target-sideways → drifts to the ambient-AI goal; run3/4=
+  no-dir → drift; run5=no-dir+face-first → drift. The actor always drifts to a
+  FIXED ambient-AI goal (DesireMainScript), not randomly. Conclusions: the dir
+  argument is REQUIRED to suppress the ambient AI, and the target must be AHEAD
+  of facing at issue time.
+- **Run 6 (face-then-move + 4-arg dir): first measured waypoint arrivals** —
+  wp1 REACHED 0.781 m, wp2 REACHED 0.215 m (WALK, dot 0.995/1.000). But the
+  face-first wait ticks between waypoints opened an AI window: the actor ended
+  up ~49 m away, and MoveVec issued at ~50 m returned `IsDone=true` INSTANTLY
+  with no motion. A bolted actor cannot be recovered by MoveVec.
+- **Run 7 (zero AI window, any-dot issue) confirmed the mirror condition:**
+  wp2 issued at `dot=-0.183` (target BEHIND facing) → instant AI takeover,
+  actor bolted to ~55 m and froze; every later MoveVec at 51–65 m returned
+  IsDone with zero displacement. reached=1/5. First attempt of run 7 died in
+  the engine during scene load (tick pcalls=0, not the Lua drive) — retried.
+- **Oracles:** `reached` counts ONLY measured arrival (`d<=1.0 m`), never
+  `IsDone` (run 2: done at dist 64+; runs 6/7: instant done at ~50 m with no
+  motion). Waypoints advance on measured arrival or timeout only. Run 8 adds a
+  fail-fast abort at d>20 m (a bolted actor is unrecoverable).
+- **Run 8 (straight-ahead legs + per-tick SetDir): reached=0 (abort).** wp1
+  issued at `dot=0.997`: the actor walked to 2.35 m, then the ambient AI
+  snatched the body mid-stride (`IsDone=false` throughout) and ran it NW at
+  ~5 m/s. **Run 9 (no per-tick SetDir): reached=0 (abort).** The actor hovered
+  ~2.7 m off target, dashed, OVERSHOT it at 5 m/s and kept running (not toward
+  the NW AI goal — simply past the target). Per-tick SetDir was NOT the cause.
+- **Root-cause (owner-confirmed): the ambient puppet keeps its live game AI
+  (DesireMainScript + reactions) regardless of `ScriptControl(true)`/MoveVec.**
+  The owner independently sees the co-op puppet flee when story shooting
+  starts. The fix is to SUPPRESS the puppet AI, not to overpower it with
+  MoveVec.
+- **AI-suppression API (game wrapper dump + read-only decompile):**
+  `GetReactions()`->string, `GetAIType()`->number, `Forget()` no args,
+  `SwitchFarAmbient(bool)`, `SetAIVision(bool,num,num)`,
+  `SetReactions(arg2,bool,bool)`; also `EscapeMode()`, `PanicRunAway`,
+  `Wander`, `InitializeAIParams`, `SetAggressivity`. Run 10 diagnoses the
+  puppet AI state and tries `Forget` + `SwitchFarAmbient(false)` +
+  `SetAIVision(false,0,0)` in settle, re-reading the state after. Wrapper
+  addresses from string xref + registration-pair dump (`m5_ghidra/`).
+- **Run 11 (native input-controller probe) CRASHED `0xC0000005`.** build6 added
+  `coopMakeController(cid, ordinal, type)` calling `FUN_140e003f0(entity, 3)`
+  to bolt an input controller onto the ambient human. The game died inside the
+  native call (marker stops after `M5B_AI after`, `M5B_MAKECTRL` never logged,
+  em_stats `ctrl_before=0x0`). **An ambient human cannot be turned into a
+  player by attaching a controller.** Hygiene clean up to the crash (UI 13/14,
+  profile/hashes unchanged). Negative result kept, not deleted.
+- **Owner directive (second-player research):** the second player must be a REAL
+  player entity (Vito), a copy of the first player but a separate entity — NO
+  NPC model, NO NPC AI. Not "ambient human + silence its AI".
+- **Run 12 (read-only player/human structural diff, build7 `8fe483e5…`).** Added
+  `coopInspectPlayer()` (walks GetActivePlayer) + `coopInspectEntity(cid,ord)`;
+  no writes, no creation, no crash (returncode=1, UI 13/13, hygiene clean).
+  em_stats, same tick/scene:
+  - **Player: cid=0x10, vtable=0x14184c060, ctrl(+0xf10)=0x6fc82998.**
+  - **Human:  cid=0x0e, vtable=0x1418e5188, ctrl(+0xf10)=0x0.**
+  - Both have an AI controller at +0xf0 with `*(ai)=entity` back-pointer.
+  - **Player is a DISTINCT class (0x10), not human (0x0e)** — different vtable,
+    different +0x28. This is the root cause of the run 11 crash: the
+    controller/`C_WrapperPlayer` APIs are class-0x10 APIs.
+- **Player vtable xref + dump (read-only `m5_ghidra/find_player_ctor`):**
+  constructors writing vtable `0x14184c060` are **FUN_1400b9ea0 / FUN_1400b9160**.
+  Player and human vtables share the base-class slots (+0x08/+0x10/+0x18/+0x48/
+  +0x50/+0x58/+0x68/+0x70/+0x80/+0x88/+0x90/+0x98 identical) and differ at
+  +0x00/+0x20/+0x28/+0x30/+0x38/+0x40/+0x60/+0x78 → player is a subclass of the
+  same actor base, overriding the AI/control virtuals.
+- **Player-spawn RE (read-only `decompile_player_ctor`/`_spawn`/`find_player_factory_callers`):**
+  constructor `FUN_1400b9160` calls base `FUN_1403b99f0(param_1, 0x10)` (cid=0x10
+  confirmed in code). Factory `FUN_1400bf4c0` = `operator new(0x528)` + ctor →
+  **player entity is 0x528 (1320) bytes**. Factory is reached ONLY via data-table
+  pointers `0x1431a4294` (factory-by-cid) / `0x141c27db8` (class registration), no
+  direct call → classic EntityManager `factory[cid]()` + register. **A real second
+  player = `EntityManager.createEntity(0x10, pos)`; its exact signature is NOT yet
+  decompiled** — `find_create_entity` found **no xrefs to the factory-table entry
+  0x1431a4294** (the table is unmarked in Ghidra), so the remaining read-only
+  routes are an EntityManager vtable dump (needs one more in-game inspect) or a
+  string search for the spawn API; scope expansion stopped pending the owner.
+  A bare `new Player()` gives a C++ object but NOT a live (updated/rendered)
+  entity. UNKNOWN whether a second class-0x10 entity conflicts with the single
+  active player and whether its player-mode AI idles without local input (the
+  ideal puppet) — only an in-game test can tell, and that is a separate
+  sub-milestone with crash risk (cf. run 11). No blind game calls; the go/no-go
+  is the owner's decision.
+- M5c/M5d not started. Production coop stage unchanged (2 Hz SetPos teleport
+  sync). No PR, no next milestone without the owner's decision.
+- **M5b.1 EntityManager/Player factory RE — complete (2026-12-10, static-only
+  `em_stage13…43`; no game runs, no native calls).** The older "Player-spawn RE"
+  bullet above is superseded by the corrections below but kept as history.
+  - **Factory registry is a global singly linked list `DAT_141cae228`** of static
+    class descriptors `{next, +0x08 cid, +0x10 FNV-1a(name), +0x18 entity
+    factory(), +0x20 property deserializer, +0x28 align helper, +0x30 magic
+    0x12345678}`; registrar `FUN_1403b6fc0` (dedup by cid/hash, priority insert),
+    ~48 static initializers (Player: `FUN_14002e6c0`, descriptor `0x141c27da0`).
+  - **`FUN_1403a4de0(int cid)` is the entity factory dispatch**: linear cid match,
+    `desc->factory()` with 0 args, returns entity/0; 16 code callers. By-name
+    variant `FUN_1403a4ac0` dispatches the property deserializer (save restore).
+  - **Canonical first-player creation**: game-open `FUN_1403efe50` (after
+    ingame.sds load) → `FUN_1403ddda0(gameMode)`: load `/sds/player/<model>.sds`
+    + world object (`FUN_1403f0fb0`) → `FUN_1403a4de0(0x10)` → flags `+0x28`
+    (`&=~0x40`, `|=0x10000`) → name hash (`FUN_1403b9570`) → virtual `+0x160`
+    attach world object (`entity+0x78`) → resource id (`FUN_1403e9350`) →
+    virtual `+0x18` Init (`FUN_140dac9c0`, health=100).
+  - **Player ctor chain (all bodies confirmed)**: `FUN_1400bf4c0` factory =
+    `new(0x528)` + `FUN_1400b9160` (vtable 0x14184c060) → Human `FUN_140d712e0`
+    → Actor `FUN_140d730b0` → GameObject `FUN_14039a7e0` → **Entity base
+    `FUN_14039b710`, which itself assigns the serial (`DAT_141c2d450++`, wrap
+    0x1000000→0x1000), packs `+0x24=(serial<<8)|cid` and calls manager
+    `+0x08` register** — the factory returns an already-registered entity.
+  - **EntityManager**: instance `DAT_141caf788` (0x2c0f0 bytes, hash storage
+    0x1000 buckets + 6000 direct slots + overflow vector), **active manager
+    pointer `DAT_141cae1d8`** (set by base init `FUN_14039c1e0`, cleared by
+    `FUN_14039e7d0`); vtable 0x14186f360: +0x08 register, +0x10 unregister,
+    +0x18 rename, +0x20 remove-named, +0x28 count, +0x30 by-index, +0x38
+    by-handle, +0x50 broadcast to listeners, +0x58 add-listener. Lifecycle
+    events via +0x50: 1 create, 2 destroy, 0x40/0x80 deactivate/activate,
+    0x100 name.
+  - **Player virtual +0x20 `FUN_1400c2510` = "become THE active player"**:
+    writes `DAT_141ca1de0 = entity` (its only writer), binds HUD
+    (`DAT_1431355c0`), camera/controls (`DAT_143139ad0`), input
+    (`entity+0x428`), fires gameplay event 0x66. The canonical spawn path does
+    NOT call it; generic spawn helpers `FUN_1400b81f0`/`FUN_1400b82b0` DO — they
+    are unsafe for a puppet as-is.
+  - **Second class-0x10 entity**: nothing in the manager forbids it (storage is
+    serial-keyed); the "one player" rule lives in the game-mode object
+    (`gameMode+0x20` guard) and the activation singletons. Whether an
+    unactivated second Player renders/ticks/runs AI is UNKNOWN — in-game test
+    only, separate sub-milestone with crash risk (cf. run 11). Owner decides.
+  - **CORRECTIONS to the earlier bullet (old text kept):** `0x1431a4294` is
+    `.pdata`, not a factory table (real registry = the linked list above);
+    `FUN_1403b99f0` is NOT a base ctor, it only writes the cid low byte of
+    `entity+0x24`; there is no single `EntityManager.createEntity(0x10,pos)` —
+    use `FUN_1403a4de0(cid)` plus the post-ctor steps of `FUN_1403ddda0`; a bare
+    `new Player()` IS manager-registered by its base ctor (but still needs
+    world-object/resource init to be renderable); BST `DAT_141c9bc68` +
+    `FUN_140766530` are the component registry, unrelated to entity factories.
+  - Detailed 9-section report (addresses, pseudocode, evidence lists):
+    `local/.../hook_m0_20261206/M5B1_ENTITY_MANAGER_20261210.md`; raw decompiler
+    output `local/.../m5_ghidra/em_stage13…43.log`.
+
+### M5b.2 second-Player spawn: stage A + read-only preflight (2026-12-10)
+
+Owner's full task text received (stage B items 6-13 now complete). Stage A
+closed statically (`em_stage36/44/45/46/47/48/49/50/51/52/53/54`), plus one read-only
+runtime preflight run. Spawn itself is NOT run - the plan stops at
+`M5B2_SPAWN_PLAN` and waits for explicit owner approval.
+
+- **Canonical spawn `FUN_1403ddda0` fully decoded** (em_stage36): guard
+  `mode+0x20 == 0` (fires only when the game mode has NO player); model/
+  MissionPackId/EntityDataStorage resolution from the profile mission tables
+  with "VITPRA" defaults; `FUN_1403f0fb0(mode, model)` one-shot SDS load;
+  factory `FUN_1403a4de0(0x10)`; flags `&= ~0x40` then `|= 0x10000`; mission
+  pack from SDS wrapper `+0x218` into `entity+0xa0`; conditional re-handle
+  `FUN_1403b91c0` (only when `mode+0x48 != 0` - re-serial helper, call site
+  passes an unresolved second argument: SKIPPED in the plan, fresh serial from
+  the ctor is already unique); name hash `FUN_1403b9570(entity, name)` (hash
+  via `FUN_140a76940`, EM+0x18 reindex, event 0x100 - NOT plain FNV-1a-64);
+  template-side setup (name, zeros at +100/+0x74/+0x84, `FUN_140702510(t,2)`);
+  virtual `+0x160` attach; resource lookup `FUN_1403e9350(*(DAT_141caf760+0xa0),
+  0x10, storageName)`; virtual `+0x18` init `FUN_140dac9c0`. NO `+0x20`
+  activation in this path (the generic helpers `FUN_1400b81f0`/`FUN_1400b82b0`
+  DO call it - still banned for a puppet).
+- **Virtual +0x160 `FUN_1403b91b0` is a 9-byte setter**: swap `entity+0x78`
+  with the argument, return the old value. Player and Human share it.
+- **EM+0x18 rename `FUN_1403fbca0` duplicate path is benign** (em_stage49):
+  on a name-hash collision both entities are appended to a duplicates vector
+  at `EM+0x2c0d8` (`FUN_1403dee10`); the existing entry keeps the name slot.
+  The plan still gives the second Player its own name ("coop2") to keep the
+  duplicates list empty and to get a script-side handle.
+- **Player dtor chain FULLY audited** (em_stage50-54): `FUN_1400baea0` →
+  Player `FUN_1400b9ea0` (input binding `+0x428`, `+0x518`/`+0x508`/`+0x520`)
+  → Human `FUN_140d75010` (slot index `+0x19c`, sub-objects) → actor
+  `FUN_140d76150` (sub-objects `+0xb8..+0x138`) → entity `FUN_14039cf60`:
+  **the ONLY `+0x78` access in the whole chain is gated on flags bit 0x800**
+  (`if (world && (flags & 0x800)) { FUN_14070f880(); world=0; }`) - the
+  planned second-Player flags keep 0x800 clear (assert before destroy; the
+  live active player's flags 0x59021 also lack it), so the shared template
+  is never released → root `FUN_14039dde0` (listener/component cleanup,
+  EM+0x20 remove-named + EM+0x10 unregister). Canonical destroy
+  `FUN_1403b7750`: EM broadcast 2, `flags |= 0x400`, `+0x28` deactivate only
+  when flags bit5 set (second Player never activated - skipped), then the
+  deleting dtor above. Delete operator `FUN_1400ab050` is null-safe.
+- **Read-only runtime preflight run** `runs/m5b2_db52d63bb44f40c184c0e060997e76e5`
+  (new native `coopSpawnPreflight`, pure memory reads, 3 probes at ticks
+  90/140/190, UI 14/14, profile + installed hashes unchanged, planned kill):
+  live values at gameplay - mode=0x74ffb28, wrapper `/sds/player/vitvop.sds`
+  missionPack=0x6, model "VITVOP", player vtable 0x14184c060, flags 0x00059021,
+  nameHash 0x332cf0527b968501, **`player+0x78 == mode+0x28` (shared template,
+  same=1 - actor-activation render-instance replacement does NOT happen in
+  gameplay; render-create gate `DAT_141c2c3c8 == 1` blocks it)**, ctrl `+0xf10`
+  points into the exe image (0x141a00000), **`+0x3b0 == 0` on the healthy
+  active player (the run-11 null-deref field is legitimately null even for a
+  real Player - `FUN_140e003f0` stays banned unconditionally)**, renderMgr
+  vtable 0x141861d20 (+0x178 → 0x14029ee60, +0x290 → 0x1402a0660 resolved),
+  EM 997-998 entities, **census cid=0x10 total=1**, activePlayer
+  `DAT_141ca1de0` == `mode+0x20` == census[1]. All static assumptions held.
+- **Plan**: `local/.../hook_m0_20261206/M5B2_SPAWN_PLAN_20261210.md` (exact
+  native-call sequence, per-step checks, cleanup incl. partial-init case,
+  Go/No-Go). Spawn run itself awaits the owner's explicit go.
+
+### M5b.3 controlled second-Player spawn run (2026-12-10, owner-approved): FAIL at S1, fail-safe clean
+
+- New native `coopSpawnSecond(phase)` in `native_build9` + a game-thread
+  scope guard in `ScriptSystem` (flag+thread id set ONLY around
+  `RunTickScript` inside `MaybeRunTickInGameThread`; watcher/keybind paths
+  are rejected by the native). One-shot, per-step abort, canonical destroy
+  cleanup, no activation, no generic helpers, no `FUN_140e003f0`.
+- Run `runs/m5b3_b2d630cda252456b8e0d219b71c8cb2b` (UI 14/14, profile and
+  installed hashes unchanged, 475 game ticks, planned kill). An earlier run
+  `m5b3_87b1f65bbc5a450e8917b1fd0453c186` was an infrastructure failure
+  (wrong UI steps file; the game died `0xC0000409` during save load BEFORE
+  any tick/native call - no spawn happened there).
+- **Observed**: S0 preconditions all passed; `FUN_1403a4de0(0x10)` returned
+  entity=0x81d788 with the correct Player vtable, cid=0x10 and a handle
+  different from player1 (a real new Player with a unique serial).
+  **FAIL: the entity was NOT visible in the EM hash-chain census**
+  (`CoopFindEntity(0x10,2)`), so the protocol aborted at S1.
+  `FUN_1403b7750(entity)` then destroyed it cleanly at flags=0x00040040
+  (0x800 clear - shared template untouched), every later phase was
+  ignored (`M5B3_HALTED`), the game lived ~300 more ticks, and the final
+  screenshot shows live gameplay with player1 HUD/control intact.
+- **Most likely root cause is the census tool, not the registration**:
+  `FUN_1403d8e80` (em_stage17) puts entities with serial>=6000 into the
+  EM overflow vector `EM+0x20/+0x28` (stride 0x10, `{entity*, serial}`),
+  which `CoopFindEntity` never scans. Registration inside base ctor
+  `FUN_14039b710` is mandatory, S0 verified activeEM==EM, and the destroy
+  path handled the object without crashing. Alternative "never registered"
+  is not strictly excluded but contradicts the mandatory ctor registration.
+- **Update (M5b.3a, 2026-12-10): the overflow hypothesis was tested and
+  REFUTED.** A read-only census run (`runs/m5b3a_…`) at the same game point
+  (tick 90) shows `nextSerial=1000`, `directCounter=997`, overflow never
+  allocated; the serial counter never approaches 6000. A normally
+  registered second Player would have landed in the hash part and been
+  found by the old census. See the M5b.3a section below; the retry items
+  below were implemented in build10, but a retry is NO-GO until the real
+  cause is identified.
+- **For a retry (needs fresh owner approval)**: extend `CoopFindEntity`
+  with the overflow vector, log the second entity's serial + full census
+  right after the factory, and test membership instead of a fixed ordinal.
+
+### 2026-12-10 — M5b.3a: read-only census repair and validation (overflow hypothesis REFUTED)
+
+- **What changed (build10, dxgi `b7737a75…f3`)**: `CoopFindEntity` now walks
+  the EM overflow vector `EM+0x20/+0x28` (stride 0x10, `{entity*, u32 serial}`)
+  in addition to the 4096 hash buckets — always both parts, since unregister
+  swap-remove can move serial>=6000 entities back into the hash. The old
+  silent guard now logs `EMWALK guard abort`. New read-only native
+  `coopEmCensus` dumps directCounter, nextSerial (`base+0x1c2d450`),
+  overflow begin/end/cap, per-part live/mismatch counters, all cid=0x10
+  entities with handle/serial, and cross-checks the game's own GetCount
+  formula (`directCounter + overflowCount`). The (never called) spawn path
+  switched from ordinal checks to membership and now logs
+  handle2/serial2/nextSerialAfter plus a full census right after the factory.
+- **Run** `runs/m5b3a_5b3a0000000000000000000000000001`: 8/8 census calls
+  OK (ticks 30–240, tick 90 = the failed run's spawn point), game alive
+  until the planned timeout kill (412 game ticks, tickFailures=0), UI 14/14,
+  profile and installed hashes unchanged, no Mafia processes afterwards,
+  gameslot slots free, both M5b.3 run dirs preserved. Full extract:
+  `runs/m5b3a_…/census_extract.log`.
+- **Observed**: directCounter 933→1021 (never 6000), nextSerial 936→1035,
+  nextTarget=hash on every tick, overflow `begin=end=cap=0` (never
+  allocated), em==activeEM everywhere, players=1 (same player1 handle
+  0x2410). Hash walk complete: live==directCounter, badPtr=0, keyMismatch=0,
+  liveTotal==GetCount formula, zero guard aborts.
+- **Conclusion**: the census fix is correct and future-proof, but the
+  overflow hypothesis does NOT explain the M5b.3 S1 FAIL — a normally
+  registered second Player would have been in the hash part and found even
+  by the old code. Overflow entry layout is proven statically (register /
+  GetCount / GetBySerial / unregister) but was NOT exercised on live
+  overflow entries (vector always empty; cannot be filled without spawning).
+- **Refined statics from existing Ghidra logs**: base ctor `FUN_14039b710`
+  assigns serial + registers via activeEM `+0x08` UNCONDITIONALLY (the
+  +0x28 flag gate covers a different registry). Canonical spawn
+  `FUN_1403ddda0` performs post-factory steps M5b.3 skipped (conditional
+  SetHandle `FUN_1403b91c0`, name-reindex `FUN_1403b9570`, attach `+0x160`,
+  Init). The cid 0x10 descriptor create function (`desc+0x18`, dispatched
+  by `FUN_1403a4de0`) was never decompiled — the leading hypotheses are now
+  C1 (factory returns a recycled/deactivated Player without running the
+  base ctor; nextSerial would NOT increment) vs C2 (ctor ran but the object
+  is unregistered/registered elsewhere by return; nextSerial increments).
+- **Verdict: NO-GO for M5b.3b as originally scoped.** Next step (read-only):
+  decompile the cid 0x10 descriptor create function (via registrar
+  `FUN_1403b6fc0` / xrefs to Player ctor `FUN_140d730b0`). If statics stay
+  inconclusive, re-scope M5b.3b as a DIAGNOSTIC spawn — build10's
+  nextSerial-delta + handle2 + census logging separates C1 from C2 in one
+  run. No spawn/factory/state-changing native calls were made in M5b.3a,
+  production protocol unchanged, no commits/PRs.
+
+### 2026-12-10 — M5b.3a.2: static RE of the Player create function (C1 and C2 REFUTED)
+
+Static-only stage (Ghidra stages 55–59 + existing logs; no game runs, no
+state-changing calls, no native/build changes). Full document:
+`local/mafia2de/m0/hook_m0_20261206/M5B3A2_FACTORY_20261210.md`.
+
+- **Descriptor** at `0x141c27da0` (data dump, em_stage55): cid=0x10,
+  create=`0x1400bf4c0`, second slot=`0x1400bf3c0` (a property helper
+  reading "HealthMax", NOT a create path). Registrar `FUN_1403b6fc0`
+  rejects duplicates, so exactly one cid 0x10 descriptor exists.
+- **Create function** `FUN_1400bf4c0` (36 B): `new(0x528)` + Player ctor
+  `FUN_1400b9160`, no cache/pool/singleton. The Player ctor has exactly
+  ONE caller — the create function; no alternate creation paths.
+- **Ctor chain reaches the serial-assigning base ctor unconditionally**:
+  `FUN_1400b9160` → `FUN_140d712e0` (Human, cid=0xe) → `FUN_140d730b0`
+  (Actor) → `FUN_14039a7e0` → `FUN_14039b710`. In the base ctor
+  serial=`DAT_141c2d450++`, handle write and `activeEM+0x08` registration
+  are UNCONDITIONAL; the `+0x28&0x60000!=0x40000` gate covers a different
+  registry (`DAT_141caddb0`). EM vtable cross-check (em_stage57): base
+  abstract EM uses vtable `0x14186cf50` (all slots → stub `FUN_141540258`);
+  the concrete manager uses `0x14186f360` with +0x08=`FUN_1403d8e80`
+  (register) and +0x10=`FUN_1403f6600` (unregister) — no contradiction.
+- **C1 refuted**: base ctor always runs, a fresh serial is always assigned.
+- **C2 refuted**: no unregister between base-ctor registration and factory
+  return. SetCid `FUN_1403b99f0` (11 B) only writes the cid byte;
+  all five entity-taking component ctors (em_stage59) touch no EM;
+  unregister has ZERO direct callers in the binary (virtual slot only).
+  activeEM can switch only in EM ctor/dtor (scene load/unload), never
+  inside the Player ctor chain.
+- **Old build9 walker audited** (recovered from the session transcript):
+  offsets match the hash-insert exactly, guard limits unreachable, pointer
+  filter accepts 0x81d788, em read fresh per call. No bug found; in the
+  failed run S0 proved the same walker DID find player1.
+- **Net result**: statics predict the factory product MUST be registered
+  and visible; the M5b.3 S1 miss is NOT explained by static analysis.
+  Remaining unknowns (handle2/serial2, nextSerial delta, post-factory
+  EM state in the failed run, the unusually low 0x81d788 address) are
+  exactly what build10's diagnostic logging captures.
+- **Verdict: GO for a DIAGNOSTIC M5b.3b** (one spawn, existing build10
+  abort protocol) — awaiting the owner's decision. No runtime calls were
+  made in this stage, no commits/PRs.
+
+---
+
+## 2026-12-11: M5b.3b — one diagnostic spawn, S0–S9 PASS (second Player exists)
+
+Owner-approved single run `m5b3b_5b3b0000000000000000000000000001`,
+unchanged build10 dxgi (`b7737a75…f34ed1f3`), test copy only. Runner-only
+instrumentation (stage `m5b3b`): read-only full census + preflight before
+the single factory call, after it, and after cleanup. Full raw values:
+`local/…/hook_m0_20261206/M5B3B_DIAGNOSTIC_20261211.md`.
+
+Observed (native log, per phase):
+
+- **One factory call** → `entity=0x151d8b030`; `nextSerial 1000→1001`,
+  second handle `0x0003e810` (serial 1000, cid 0x10).
+- **EM registered it**: `directCounter 997→998`, hash part, overflow empty,
+  `badPtr=0 keyMismatch=0`, membership `total=2 p1=1 p2=1`.
+- **S1–S9 all PASS** (`M5B3_SPAWN_OK`): flags→0x00050000, SetName "coop2",
+  attach to the template world, single Init (S6 modelName lookup empty →
+  VITPRA fallback, as planned). S8 activation calls were NOT made (owner ban).
+- **9/9 survival verifies** (~45 s): both players present, player1 intact.
+  Second player's `ctrl` field changed `0x100000001→0x100000003` around
+  tick 140 (meaning unknown, no ill effect).
+- **Cleanup**: canonical destroy ran, second unregistered (`p2=0`).
+  Anomaly: census immediately after destroy saw a **transient cid-0x10
+  entity that was neither p1 nor p2** (`total=2 expect=1`) → conservative
+  HALT 'cleanup verification' (the logged `templateVtable=0x14188e270`
+  actually EQUALS the expected value; the census caused the FAIL label).
+  By tick 200 the transient was gone with zero intervention: `players=1`,
+  `live=1000`, player1 matched its S0 baseline on every field, template
+  vtable unchanged all run.
+
+Derived:
+
+- **The old M5b.3 S1 contradiction did NOT reproduce.** The M5b.3a.2
+  static model (unconditional serial + registration in the base ctor) is
+  now confirmed at runtime. The build9 failure (`entity=0x81d788`, not in
+  census) stays unexplained: that run lacked handle2/serial2 logging and
+  differed in scene state (p1 `ctrl 0x141a00000` vs `0x3b`, marker at
+  26.2 s vs 8.1 s). No repair was attempted; raw values preserved.
+- A registered + initialized second Player is stable in the live scene.
+  Visibility/controllability were NOT tested (no activation, no input
+  controller) — "registered" is not yet "playable".
+
+Safety: `original_profile_unchanged=true`, `installed_hashes_unchanged=true`,
+UI 14/14, planned timeout kill, all prior run dirs kept. Offline suite +
+game-Lua order test passed (`offline/hook_runner_tests28.json`: exactly one
+phase-1 call, census/preflight ordering). No M5c/M5d, no commits/PRs —
+stopped for the owner's decision.
+
+Unknowns: identity of the transient cid-0x10 entity at the cleanup tick
+(no full census at that instant); the `ctrl` bit change; the original
+build9 S1 failure cause.
+
+## 2026-12-11: M5b.3c — transient CID-0x10 audit (read-only, no game launch)
+
+Full report: `local/mafia2de/m0/hook_m0_20261206/M5B3C_TRANSIENT_AUDIT_20261211.md`.
+New static evidence: `m5_ghidra/em_stage60.log`, `em_stage61.log` (Ghidra
+headless `-noanalysis -readOnly`; the game was NOT launched, nothing was built
+or installed).
+
+**ERRATUM to the M5b.3b section above: the "transient entity that was neither
+p1 nor p2" was p2 itself.** Two protocol mistakes produced the phantom:
+
+- `M5B3_CLEANUP_census ... p2=0` is a CONSTANT, not an observation:
+  `SpawnPhaseCleanup` calls `SpawnCensusExactly(base, g_spawnPlayer1, 0, ...)`
+  and the matcher is `if (p2 && found[i]==p2) has2=true` — p2 was never searched
+  for (`LuaFunctions.cpp`).
+- Canonical destroy `FUN_1403b7750` has a deferred-removal branch
+  (`DAT_141caddb0->+0x98(entity)`, flags `&~0x40|0x400`, return) that runs NO
+  destructor. The EM unregister lives only in the base Entity dtor
+  `FUN_14039dde0` (EM+0x20/+0x10), so on the deferred path the record survives
+  the destroy call. Our cleanup census demanded `total==1` immediately → false
+  CLEANUP_FAIL/HALT, not corruption.
+
+Arithmetic proof from the existing logs (ticks 100→200): new serials N=3
+(1001–1003, all cid 0x24 at tick 200), live 998→1000 ⇒ exactly ONE record was
+deleted in the whole window. If p2 had been unregistered at tick 190 and the
+second cid-0x10 record were someone else, either that record would still be
+alive at tick 200 (`cid10=2`, observed 1) or two deletions would be needed.
+Contradiction either way ⇒ the tick-190 second record was p2, deleted by the
+game's deferred queue between ticks 190 and 200. Same arithmetic refutes a
+game-spawned temporary Player and census-duplicate artifacts.
+
+Dtor chain now fully closed (no level creates entities):
+`FUN_1400baea0` → `FUN_1400b9ea0` → `FUN_140d75010` → `FUN_140d76150` →
+`FUN_14039cf60` → `FUN_14039dde0` (EM unregister). Deferred-removal manager
+`DAT_141caddb0`: ctor `FUN_14039c200`, vtable `0x14186d9f8`, self-registers in
+`DAT_141caddc0[]` (cap 0x80); +0x98 target and drain site not decompiled
+(observed drain latency ≤10 ticks).
+
+Consequences: no EM/p1/template damage; p1 matched S0 on every field at tick
+200; profile/install unchanged. Cleanup verification in future stages must poll
+the census on later ticks until `players==1` (bounded wait), log the actual
+`found[]` pointers with the real p2 pointer, and name the failing sub-check —
+recommended, NOT changed under M5b.3c. GO for M5c from the anomaly's side, with
+the standing reminder that visibility/controllability of the second Player were
+never tested (activation +0x20 forbidden) and the old build9 S1 failure stays
+unexplained. Stopped for the owner's decision; no M5c/M5d, no commits/PRs.

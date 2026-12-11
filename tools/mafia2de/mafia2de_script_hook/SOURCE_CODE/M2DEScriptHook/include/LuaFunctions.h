@@ -44,6 +44,13 @@ private:
 	static int32_t FNV32a(lua_State*);
 	static int32_t ProbeEntities(lua_State*);
 	static int32_t WrapSample(lua_State*);
+	static int32_t WrapEntity(lua_State*);
+	static int32_t MakeController(lua_State*);
+	static int32_t InspectPlayer(lua_State*);
+	static int32_t InspectEntity(lua_State*);
+	static int32_t SpawnPreflight(lua_State*);
+	static int32_t SpawnSecond(lua_State*);
+	static int32_t EmCensus(lua_State*);
 public:
 	LuaFunctions();
 	virtual ~LuaFunctions() = default;

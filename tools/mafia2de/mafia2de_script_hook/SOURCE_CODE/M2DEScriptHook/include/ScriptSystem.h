@@ -47,6 +47,12 @@ private:
 	long long nextGameTickMs = 0;
 	long long lastGameTickMs = 0;
 	static bool s_gameTickHookActive;
+	// M5b.3: set ONLY around RunTickScript inside MaybeRunTickInGameThread
+	// (the lua_pcall detour path). The watcher fallback calls RunTickScript
+	// directly and never sets this, so natives performing game mutations can
+	// prove they execute on the engine's own script thread.
+	static volatile bool s_inGameThreadTick;
+	static volatile unsigned long s_gameThreadTickId;
 	// Diagnostics for the dual v4 tick stall (host ticks froze at ~tick 136
 	// while the process stayed alive). Written by the script thread, read by
 	// the watcher; 64-bit aligned accesses are atomic enough for this use.
@@ -82,6 +88,10 @@ public:
 	// (hybrid fallback, see LuaStateManager::WatcherThread).
 	static bool GameTickHookActive() { return s_gameTickHookActive; }
 	static void MarkGameTickHookActive() { s_gameTickHookActive = true; }
+
+	// M5b.3 game-thread proof for spawn/cleanup natives: true only while the
+	// calling thread is inside RunTickScript on the lua_pcall detour path.
+	static bool InGameThreadTickScope();
 
 	// Shared re-entrancy guard for both tick paths (game thread and watcher
 	// fallback). Not a full lock: a tiny check-then-set window remains, which
