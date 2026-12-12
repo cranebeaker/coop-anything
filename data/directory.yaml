@@ -16102,7 +16102,7 @@
   url: https://github.com/stxlvn/cod4_enhanced
   other_urls:
   - https://gitea.com/JerryALT/iw3sp_mod
-  - https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.2-beta
+  - https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.3-beta
   kind: mod
   status: alpha
   coop_scope:
@@ -16116,7 +16116,7 @@
   open_source: 'yes'
   last_activity: 2026-12
   qa: automated
-  notes: Newest release v0.1.2-beta (2026-12-11; the first was v0.1.0-beta, 2026-12-10). GPL-3.0 fork of IW3SP-MOD's
+  notes: Newest release v0.1.3-beta (2026-12-12; the first was v0.1.0-beta, 2026-12-10). GPL-3.0 fork of IW3SP-MOD's
     game.dll for the Steam game (the full archive holds IW3SP-MOD 4.1.5). Adds a second client to the single-player
     server and runs both PCs in lockstep (the MW2 Spec Ops design), hosted and joined from the game's menus (lobby,
     LAN list, address, UDP 28960, UPnP), or split screen on one PC (one process, two client contexts; gamepads, or two
@@ -16125,13 +16125,14 @@
     markers, text chat, push-to-talk voice, friendly fire switch, updates from the game, a developer console, bug
     report zip. All 21 missions have scenes reworked for two; some scripted scenes may still follow player 1. QA is
     automated with bot pairs on two copies on one PC (state hash equal on every tick, scene, checkpoint, reload,
-    resync and bad-network tests); on two real PCs only older builds and a few missions were played, and nobody is
-    known to have finished the campaign with it. Write-up in games/call-of-duty-4.
+    resync and bad-network tests); on two real PCs only a few missions were played (the newest evening on
+    0.1.2-beta, whose bugs 0.1.3-beta fixes), and nobody is known to have finished the campaign with it. Write-up in
+    games/call-of-duty-4.
   sources:
   - https://github.com/stxlvn/cod4_enhanced
-  - https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.2-beta
+  - https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.3-beta
   - https://github.com/cranebeaker/coop-anything/tree/main/games/call-of-duty-4
-  checked: '2026-12-11'
+  checked: '2026-12-12'
   made_with_coop_anything: true
 - game: 'Call of Duty 4: Modern Warfare'
   year: 2007

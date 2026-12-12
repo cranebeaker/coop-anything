@@ -4,21 +4,23 @@
 |---|---|
 | Engine | IW 3.0 (closed; id Tech 3 derived), 32-bit, GSC scripts |
 | Versions tested | Steam app 7940, build 2737681, English at first and the Russian language set since 2026-11-25. `iw3sp.exe` 3,035,136 bytes, SHA-256 `7aec4e2e3fa9ed188809d09fc08149c9024f6208e2f296149ffd0fc90757a2ed` (SteamStub-wrapped, PE timestamp 2007-11-15). Co-op runs on [IW3SP-MOD](https://gitea.com/JerryALT/iw3sp_mod) v4.1.5: its `iw3sp_mod.exe` (3,248,640 bytes, SHA-256 `eded51ac28c261fcb0e8c66d0294847323f53e3c6d8f2d2a21750d535f1daa6b`, no SteamStub) with the mod's own `game.dll`. Release zip v4.1.5 SHA-256 `94f07553b3b2b037dc424aa6bd439ca098a4bce833111a29ce06d3ae02774ec7`. Windows 11. |
-| Projects | [Call of Duty 4: Modern Warfare Enhanced](https://github.com/stxlvn/cod4_enhanced) (cod4_enhanced, GPL-3.0, [v0.1.2-beta](https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.2-beta)); [cod4-coop-campaign](https://github.com/simowment/cod4-coop-campaign) (alpha, no licence); [CudCampaign](https://github.com/vicking20/cudcampaign) (early test build, GPL-3.0, built on KisakCOD) |
-| QA level | automated (bot pairs on two game copies on one PC; on two real PCs only older builds and a few missions) |
-| Last updated | 2026-12-11 |
+| Projects | [Call of Duty 4: Modern Warfare Enhanced](https://github.com/stxlvn/cod4_enhanced) (cod4_enhanced, GPL-3.0, [v0.1.3-beta](https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.3-beta)); [cod4-coop-campaign](https://github.com/simowment/cod4-coop-campaign) (alpha, no licence); [CudCampaign](https://github.com/vicking20/cudcampaign) (early test build, GPL-3.0, built on KisakCOD) |
+| QA level | automated (bot pairs on two game copies on one PC; on two real PCs a few missions, the newest on 0.1.2-beta) |
+| Last updated | 2026-12-12 |
 
 ## Where things stand
 
-**Newest release: 0.1.2-beta (2026-12-11)**; the first, 0.1.0-beta, came out a day earlier. Two players play the campaign
+**Newest release: 0.1.3-beta (2026-12-12)**; the first, 0.1.0-beta, came out on 2026-12-10. Two players play the campaign
 together, over the network or in split screen on one PC. Both PCs run the whole level in lockstep and only the players'
 input crosses the network, the way MW2's Spec Ops co-op works, so the world, the AI and the scripted scenes are the same on
 both screens. All 21 missions load for two and have their scenes reworked; some scripted scenes may still follow player 1.
-Everything was tested by bots. On two real PCs only older builds and a few missions were played, and nobody is known to have
-finished the campaign with it.
+Everything was tested by bots. On two real PCs only a few missions were played (the newest evening on 0.1.2-beta), and nobody
+is known to have finished the campaign with it.
 
-0.1.1-beta, of the same day, fixed what the first players of 0.1.0-beta ran into (split screen above all). 0.1.2-beta adds a
-developer console and makes the Russian game's text sharp. Both players need the same version.
+0.1.1-beta fixed what the first players of 0.1.0-beta ran into (split screen above all). 0.1.2-beta added a developer
+console and made the Russian game's text sharp. 0.1.3-beta fixes what an evening on two real PCs showed (player 2 pulled back
+and his shots shown twice, an entity flood in Crew Expendable, F.N.G.'s range for two) and what a review of the whole mod
+found. Both players need the same version.
 
 ## Existing work
 
@@ -140,6 +142,16 @@ Code in `src/Components/Modules/Coop/` and `cod4coop/scripts/maps/_coop*.gsc` of
   - Resending everything every 30 ms used 170 kB/s at a 190 ms round trip. Deltas and fewer resends: about 24 kB/s. At
     1 Mbit/s and 90 ms the game ran at 63 % speed before and 100 % after.
   - The partner's picture stood still 69 to 70 % of the time, then jumped. A cushion that grows with the waits: 7 %.
+- **Player 2 pulled back** (0.1.3-beta). On two real PCs the partner's own moves snapped back and his shots showed twice. Two
+  causes, both measured in bot pairs through the relay:
+  - The engine makes one command per picture and keeps the last 64. At 800 frames a second that is 80 ms, less than the round
+    trip, so the partner's prediction lost its own moves. Commands are now merged into one per 16 ms of game time.
+  - Each PC draws the other player a little ahead of the last frame, so a player who walked into the other collided with a body
+    that was not where the server had it (the host's prediction was 4.7 units off). Now each player's commands meet the other's
+    body where that player's PC drew it, for those commands only; both players stay solid. Host misses of its own prediction
+    went from 10 and 3 per run to 0, the partner's to about half. What is left: a soldier's push (the server pushes, the
+    prediction cannot know) and rides on a vehicle.
+  - A stall of the link stopped the game; now it slows to half speed for up to 300 ms instead.
 - **Rejoin.** When the link breaks or a game error stops the mission, both PCs land in the lobby and go on from the last
   checkpoint after 5 seconds. A game that crashed asks at its next start, within 30 minutes, whether to go on.
 - **The host's pause menu** (0.1.1-beta). "Last Checkpoint" and "Restart Level" ran on the PC where they were clicked only, and
@@ -161,8 +173,15 @@ Code in `src/Components/Modules/Coop/` and `cod4coop/scripts/maps/_coop*.gsc` of
   a double of the partner in a rider's pose, linked to the vehicle.
 - **Everything the scripts ask of "the player"** is answered per player: triggers, AI targets and threat groups, flashbangs and
   blast shock, ammo boxes, claymores, night vision, hints, vision sets. One trap: a zone that sets a flag and a zone that clears
-  it, with a player in each, flipped the flag every frame (260 spawned entities a second until the game ran out).
-- **Missions reworked for two**, all 21; the mod's [README](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.2-beta/README.md#missions)
+  it, with a player in each, flipped the flag every frame (260 spawned entities a second until the game ran out). Crew
+  Expendable's effect zones did the same on two real PCs (0.1.3-beta), so every level script was searched for zones that set
+  one thing to different values: color triggers in nearly every mission, fog, vision, minimap floors, reinforcement zones.
+  A zone now takes a shared state over only when no other living player stands in a zone that gave the state in force, and
+  the log names the entity classes that grow by 150 in a second.
+- **Kill loops let go of a downed player** (0.1.3-beta). Scripts that kill the player in a zone (Hunted's AC-130, War Pig's T-72,
+  the Mi-28 wreck, the Bog's and the Ambush's MGs) kept hitting a downed player, undid a revive a second later, or were
+  disarmed after one victim. Each hits only a player who is up and inside, and stays armed for the other.
+- **Missions reworked for two**, all 21; the mod's [README](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.3-beta/README.md#missions)
   has the table. The rules came from MW2: each player gets his own version of a scene (a rope, a Javelin, an AC-130 gun, a
   firing range each), one-person jobs go to whoever takes them (the minigun, carrying MacMillan, the abort codes), and every wait
   for the other player has a time limit, after which the late one is brought along.
@@ -219,6 +238,10 @@ Most bugs came from something both contexts share:
   two resets within 25 ms while a level loads, and at the exit after a gamepad was first turned on (IW3SP-MOD wrote a string
   literal straight into a dvar; the engine frees it as its own memory).
 - **Updates from the game** (0.1.1-beta): it asks GitHub for the newest release at its start and installs it if the player agrees.
+- **Hooks checked against the exe** (0.1.3-beta). Aftermath crashed at its start since 0.1.0-beta: a hook put a CALL over the
+  tail jump of a function whose epilogue had already run, so the rest of the function ran on the caller's stack frame. Another
+  hook took over a call site an IW3SP-MOD module had hooked first, and IW3SP-MOD's toasts and developer menu stopped. A script
+  (`tools/qa/check_hooks.py`) now reads every hook in the source and checks it against the exe's bytes.
 - **A developer console** (0.1.2-beta), carried over from Modern Warfare 2 Enhanced: a window over the picture with
   autocomplete, search and sliders for the values. The host's `sv_cheats 1` goes through the frames, so it takes effect on
   both PCs at the same tick. The mod now wraps `Present` at the engine's own call of it: the Steam overlay patches the
@@ -232,7 +255,7 @@ Most bugs came from something both contexts share:
 
 No script of the game is in the repo. The changes live in one file per game script, `cod4coop/patches/<script>.patch` (`@find` /
 `@with` / `@end`, and `@replace <function> <module::function>`;
-[format](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.2-beta/cod4coop/patches/README.md)), applied in memory in a co-op session
+[format](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.3-beta/cod4coop/patches/README.md)), applied in memory in a co-op session
 only. `tools/qa/check_patches.py` checks the format and that every called function exists (CI runs it), and, on a PC with the game,
 that every anchor is found. The handshake compares a hash of these files, so a partner with other files is refused with a message.
 
@@ -241,11 +264,18 @@ that every anchor is found. The handshake compares a hash of these files, so a p
 - **Harness**: the mod's `CoopQA` module runs a script of console lines in the game (waits, dvars set on both PCs through the frames,
   bot modes for player 2, teleports and probes per mission). A PowerShell runner (`tools/qa/`) makes test copies from the Steam
   install, starts one or two side by side (windowed, UDP 28960 and 28961), collects the logs, prints every script error and checks
-  that the real install was not written to. 534 step files in `qa/`;
-  [qa/README.md](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.2-beta/qa/README.md) says how to run them.
+  that the real install was not written to. 550 step files in `qa/`;
+  [qa/README.md](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.3-beta/qa/README.md) says how to run them.
 - **All 21 missions over the network, each from its start**: last run 2026-12-04 on commit 565a0b9. All loaded, no script error on
   either PC, hash bad 0 everywhere. **All 21 in split screen**: 2026-12-10, all loaded. Neither was repeated on a release.
-- **0.1.2-beta itself**, from the archives unpacked into the two test copies (2026-12-11), every run with clean exits: the
+- **0.1.3-beta itself**, from the archives unpacked into the two test copies (2026-12-12), every run with clean exits: the
+  published 0.1.2-beta made a co-op checkpoint (`resume1`), updated itself to the new archives from a local server, and 0.1.3-beta
+  started that mission from its beginning as it should, the scripts having changed (`resume2`; hash ok 390, bad 0); 0.1.3-beta's
+  own updater installed it once more; `restart_menu` (hash ok 1287, bad 0); movement through a relay with a mobile link's delay
+  (`movenet`; 665, 0) and clicks through the worst profile (`clicksnet`; 534, 0); in split screen `split_pad1` and
+  `split_next_mission`. After the release a copy of 0.1.2-beta updated itself from GitHub. Before the release, each script fix
+  ran in a pair against the old lines too, which failed it (the Ambush's second victim, for one).
+- **0.1.2-beta**, from the archives unpacked into the two test copies (2026-12-11), every run with clean exits: the
   host's checkpoint and level restart from the pause menu (`restart_menu`; hash ok 1284, bad 0); the console, with the
   cheats switched on for both (`console`; hash ok 499, bad 0); in split screen, player 1's gamepad (`split_pad1`) and the
   mission after another one (`split_next_mission`). A co-op checkpoint made with 0.1.1-beta loaded (`resume1` there, then
@@ -272,7 +302,12 @@ that every anchor is found. The handshake compares a hash of these files, so a p
   same mission again, or stops when a player says so.
 - **Older tests, not repeated on a release**: saves, resync after a forced desync, reloads, playthroughs with a stand-in for another
   partner, and the scene tests of each mission. The mod's commit messages say what each run showed.
-- **From two real PCs**: one report (the project's issue 1, 2026-12-03). Fixed and tested by bots: every mission greyed out on a
+- **From two real PCs**: an evening over a VPN on 0.1.2-beta and the nightly after it (2026-12-11; the host's logs): no log
+  file on the partner's PC (its game folder takes no files; the log falls back to `%LOCALAPPDATA%`), player 2 pulled back and
+  his shots shown twice at about 740 to 800 frames a second, F.N.G.'s second range (his hits seemed to go to player 1's targets, which
+  stood half behind his), and "G_Spawn: no free entities" in Crew Expendable, reproduced from the host's checkpoint. All fixed and
+  tested by bots in 0.1.3-beta. The next day player 2 was still pulled back on the nightly, less; 0.1.3-beta's fix for that was
+  tested by bots only. Before that, one report (the project's issue 1, 2026-12-03). Fixed and tested by bots: every mission greyed out on a
   fresh profile, no plywood at the second firing range, and different missions after re-hosting (0.1.1-beta). Not reproduced as
   reported: the game stuck on "Waiting for the other player"; two causes that fit were found and fixed (F.N.G.'s difficulty popup
   on the host's PC only, and a click in the partner's pause menu).
@@ -282,7 +317,7 @@ that every anchor is found. The handshake compares a hash of these files, so a p
 ## How to play
 
 1. Both players: Call of Duty 4 1.0 (Steam). Make a copy of the game folder.
-2. Copy everything from `cod4_enhanced-0.1.2-beta-full.zip` ([release](https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.2-beta);
+2. Copy everything from `cod4_enhanced-0.1.3-beta-full.zip` ([release](https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.3-beta);
    it holds IW3SP-MOD 4.1.5) into it and start `iw3sp_mod.exe`.
 3. Host: "Two-player online". Partner: "Join a game". UDP 28960 must reach the host; a shared VPN works too. One PC: "Split screen".
 
@@ -292,17 +327,20 @@ The rolling [nightly](https://github.com/stxlvn/cod4_enhanced/releases/tag/night
 
 - Not tried for real yet: a PlayStation pad, two keyboards and mice in split screen, voice, the Windows Firewall fix, UPnP. The
   fixes for Alt+Tab and for player 1's gamepad were tested by the bots only, not by hand.
-- 0.1.2-beta does not play with older versions. 0.1.1-beta offers the update itself; 0.1.0-beta has no updater, so its
-  players install 0.1.2-beta by hand.
+- 0.1.3-beta does not play with older versions, and co-op checkpoints of 0.1.2-beta start their mission from the beginning.
+  0.1.1-beta and 0.1.2-beta offer the update themselves; 0.1.0-beta has no updater, so its players install 0.1.3-beta by hand.
+- Player 2 may still be moved a little when a soldier pushes him, and while he rides a vehicle.
+- Not tried in a real game: player 2 alone shooting down the Mi-28 in One Shot, One Kill, Heat's mortars, Hunted's dog putting a
+  player down, the radiation after a revive.
 - The console and the new text were tried in a window only, up to 1920x1080; not in exclusive full screen.
 - Some scripted scenes may still follow player 1 only.
 - Split screen: both players use the same key bindings.
 - The ambient sound follows player 1 on both PCs. Arcade mode is not available in co-op.
-- On a very bad connection the partner's own moves show up to a third of a second late.
+- On a very bad connection the partner sees the world up to a third of a second late.
 - An update that changes the co-op scripts makes older co-op checkpoints start their mission from the beginning.
 
 ## Next steps
 
 - A campaign played through by two people on two PCs, and the bugs it finds.
 - The scenes that still follow player 1; ambient sound per PC.
-- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 109 to 136.
+- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 109 to 140.

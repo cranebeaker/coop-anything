@@ -461,7 +461,10 @@ files were moved away first, run a session from them, and after publishing downl
 128. **Two trigger zones that set and clear one flag fight each other once there are two players.** A single-player map turns
 something on in one zone and off in the next, because the player is only ever in one. With a player in each, CoD4's flag flipped
 every frame, and the scene it drives spawned 260 entities a second until the game ran out of them. Let the "set" zone win while
-anybody stands in it (games/call-of-duty-4).
+anybody stands in it. Then search every level script for the pattern, not only the one that broke: CoD4 had it in the color
+triggers of nearly every mission (friendlies sent between two node sets every frame), in fog, vision and minimap zones, and in
+zones that asked about player 1 only. For a state with more than two values, a zone takes it over only when no other living
+player stands in a zone that gave the state in force (games/call-of-duty-4).
 
 129. **In lockstep, find every player setting the simulation reads, and test with different settings on the two copies.** CoD4's
 server reads `ai_corpseCount`, each player's own archived option, every tick: with 3 bodies on one PC and 16 on the other, the
@@ -509,3 +512,29 @@ letter moved by two pixels of the font. With a replacement font 2.3 times finer 
 ghosts. Scale such numbers with the font. To match the original look, take the same screenshot in the original game and compare
 brightness at set distances from a letter: the first fix looked smooth, but the numbers showed that it filled the holes of the
 letters, which the original leaves dark (games/call-of-duty-4).
+
+137. **Compare the input history the engine keeps with the round trip, at the frame rates players run.** CoD4 makes one command per
+picture and keeps the last 64 for prediction. A player at 800 frames a second keeps 80 ms, less than a 150 to 600 ms round trip
+over the internet, so the partner's prediction lost its own moves: he snapped back and saw his shots twice. Every test pair had
+run at 100 to 250 frames. Merge the engine's commands into one per fixed slice of game time (16 ms), and keep a test pair with
+the frame cap off through a relay that adds delay (games/call-of-duty-4).
+
+138. **When both PCs predict their own player, run each player's commands against the other player's body where his own PC drew
+it.** In CoD4's lockstep each PC draws the other player a little ahead of the last frame. A player who walked into the other
+collided, in his prediction, with a body that the shared simulation had somewhere else (4.7 units off on the host), so he was
+pulled back when the frame came. Moving the other body to where that PC drew it, for those commands only, made both PCs agree
+on contact and kept both players solid; letting players pass through each other would hide it, not fix it. Count prediction
+misses per run and test with the rule switched off: host misses went from 10 and 3 to 0 (games/call-of-duty-4).
+
+139. **Check every hook against the exe's bytes, by script.** Two of CoD4's crashes and losses came from hooks that looked fine in
+the source. One put a CALL over a function's tail jump: the epilogue had already run, so the rest of the function ran on the
+caller's stack frame, and a mission crashed at its start for weeks. Another took over a call site that a module of the base mod
+had hooked first, and that module's pop-ups and menu silently stopped. A script that lists every hook, reads the bytes it
+replaces and reports tail jumps and shared sites catches both (games/call-of-duty-4).
+
+140. **Every script loop that kills the player must let go of a downed one.** A single-player script that kills the player in a
+zone ends when he dies. With last stand and revive he only goes down, so the loop keeps hitting him: CoD4's AC-130 zones, a tank's
+gun and a wreck undid every revive a second later, MGs kept firing at the downed player and his rescuer, and one MG trap disarmed
+itself after its first victim and left the other player safe in its field of fire. Search the scripts for loops that damage
+the player or wait for his death, make each hit only a player who is up and inside, and test each with a second victim
+(games/call-of-duty-4).
