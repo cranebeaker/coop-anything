@@ -11576,6 +11576,38 @@
   - https://github.com/tsnest/MetroDeveloper
   checked: '2026-11-15'
   made_with_coop_anything: true
+- game: Metro 2033 Redux
+  year: 2014
+  engine: 4A Engine
+  project: metro2033redux-coop (axp fork)
+  url: https://github.com/crashbandicoot78y-stack/metro2033redux-coop/tree/player2-loot-rejoin
+  other_urls:
+  - https://github.com/realblastex/metro2033redux-coop
+  kind: fork
+  status: prototype
+  coop_scope:
+    players_visible: 'yes'
+    story: partial
+    enemies: unknown
+    world_state: unknown
+    items: partial
+  players: 2 (two copies on one PC)
+  networking: direct-ip
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: none
+  notes: Fork of realblastex's metro2033redux-coop (MIT), branch player2-loot-rejoin, not playable, no release. Adds on
+    top of it that the joiner takes ammo, filters and medkits from lockers and uses switches with its own body (the host
+    applies the joiner's engine inventory events to the right body), that a rejoining or leaving joiner leaves no extra
+    body (engine net destroy), no damage between players, and windowed test copies without the menu crash. A played
+    story level end (l00_intro to l01_hunter) took the joiner along. Open - the joiner can't open closed boxes, and its
+    game crashed once when monsters killed it. Tested by hand by the author on one PC (two copies), not with the smoke
+    test. See games/metro-2033-redux.
+  sources:
+  - https://github.com/crashbandicoot78y-stack/metro2033redux-coop/tree/player2-loot-rejoin
+  - https://github.com/crashbandicoot78y-stack/metro2033redux-coop/commits/player2-loot-rejoin
+  checked: '2026-12-14'
+  made_with_coop_anything: true
 - game: Abo Khashem
   year: 2018
   engine: Unity
