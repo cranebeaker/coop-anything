@@ -538,3 +538,23 @@ gun and a wreck undid every revive a second later, MGs kept firing at the downed
 itself after its first victim and left the other player safe in its field of fire. Search the scripts for loops that damage
 the player or wait for his death, make each hit only a player who is up and inside, and test each with a second victim
 (games/call-of-duty-4).
+
+141. **In lockstep, split the output, not the logic.** CoD4 plays its random ambient sounds from an entity linked to the one player
+and sets his zone's reverb and EQ, so both PCs heard player 1's surroundings. Running the ambience only for the local player would
+have made the two simulations differ (the random numbers, the spawned entities). Instead both PCs run it for every player, each
+player's sound entity is left out of the other PC's snapshots, and the reverb and EQ commands for a player are made on his own PC
+only. Test it in a pair with the players far apart and log, on each PC, how far every ambient sound starts from its own player:
+2952 units before, 0 after (games/call-of-duty-4).
+
+142. **When you merge input commands, never merge across a change of weapon.** Lesson 137's fix merges the engine's commands into
+one per 16 ms. At 300 frames a second the Stinger's fire press and the automatic switch to the next weapon that the player's own
+PC predicted after the shot fell into one merged command, and the game changes weapons before it fires: in 12 of about 26 test
+runs a shot never left the launcher, while the shooter's own screen showed the launch. Start a new command whenever the weapon
+or the offhand changes, and repeat a one-shot weapon test many times, as one run in two passed (games/call-of-duty-4).
+
+143. **A state the server sets must reach the client's prediction in a field the snapshot carries.** CoD4's mod marked a downed
+player with a movement flag the snapshot cuts off (it sends 26 bits), so his own PC predicted a crouch between snapshots and the
+view shook 20 times a second. On getting up, the commands his PC made before it knew of the revive still asked for prone and laid
+him down again, online for a whole round trip. Mark the state in a field that is sent (the eye height target, as IW4 does), and
+let the movement code ignore the stance part of a player's commands for a short window after the level changes his stance
+(games/call-of-duty-4).
