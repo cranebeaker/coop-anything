@@ -16095,3 +16095,92 @@
   - https://github.com/cranebeaker/coop-anything/blob/main/games/raft/README.md
   checked: '2026-12-04'
   made_with_coop_anything: true
+- game: 'Metal Gear Solid 2: Sons of Liberty'
+  year: 2001
+  engine: Proprietary (Konami)
+  project: Metal Gear Solid 2 Coop Mod (SolidSnake11)
+  url: https://x.com/RSolidSnake11/status/1944404487495418310
+  other_urls:
+  - https://www.videogamer.com/news/awesome-metal-gear-solid-2-co-op-mod
+  kind: mod
+  status: prototype
+  coop_scope:
+    players_visible: unknown
+    story: unknown
+    enemies: unknown
+    world_state: unknown
+    items: unknown
+  players: '2'
+  networking: unknown
+  open_source: 'no'
+  last_activity: 2025-07
+  qa: none
+  notes: 'Shown in a video titled "Two Controllers Support": two controllers on one PC in one game, so enemies and story
+    are shared by construction; search snippets say both players show on the radar and that online play would go through
+    Parsec (screen streaming, no netcode). The author calls it "glitchy as hell". Not released, no source published.
+    Which build it targets (Master Collection or 2003 PC Substance) is unknown. Everything here comes from search snippets:
+    the X post, the VideoGamer article and the video could not be opened. Write-up in games/metal-gear-solid-2.'
+  sources:
+  - https://x.com/RSolidSnake11/status/1944404487495418310
+  - https://www.videogamer.com/news/awesome-metal-gear-solid-2-co-op-mod
+  checked: '2026-12-06'
+- game: 'Metal Gear Solid 2: Sons of Liberty'
+  year: 2001
+  engine: Proprietary (Konami)
+  project: MGS2 Substance co-op (felipesfx)
+  url: https://3dnews.ru/1148095
+  other_urls: []
+  kind: mod
+  status: prototype
+  coop_scope:
+    players_visible: unknown
+    story: unknown
+    enemies: unknown
+    world_state: unknown
+    items: unknown
+  players: unknown
+  networking: unknown
+  open_source: unknown
+  last_activity: 2026-09
+  qa: none
+  notes: 'Teased at the end of the author''s MGS1 co-op alpha trailer (Aug-Sep 2026); 3DNews reports about 10% progress
+    and a target of the classic GOG/PC release (2003 Substance lineage), not the 2023 Master Collection. If it follows the
+    author''s MGS1 mod, each player runs their own game and camera with networked sync. Not released. From search snippets
+    only; 3dnews.ru and ixbt.games could not be opened. Write-up in games/metal-gear-solid-2.'
+  sources:
+  - https://3dnews.ru/1148095
+  checked: '2026-12-06'
+- game: 'Metal Gear Solid 2: Sons of Liberty'
+  year: 2001
+  engine: Proprietary (Konami)
+  project: mgs2-coop
+  url: https://github.com/kippera/mgs2-coop
+  other_urls:
+  - https://github.com/cranebeaker/coop-anything/tree/main/games/metal-gear-solid-2
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: yes
+    story: yes
+    enemies: yes
+    world_state: yes
+    items: per-player
+  players: '2'
+  networking: direct-ip
+  open_source: partial
+  last_activity: 2026-12
+  qa: automated
+  notes: 'ASI plugin for the Master Collection Vol.1 Steam build (buildid 21578573) that runs both games in lockstep
+    over UDP (port 47011, optional UPnP; LAN, port forwarding or a VPN): the host is Raiden, the guest a second player in
+    the same world with their own camera, inventory and look. Guards, cameras and Cyphers react to the nearer player, area
+    exits wait for both, either player can set off story triggers, only the host saves. Needs MGSHDFix for its ASI
+    loader. Bots drive two copies on one PC and check a per-tick state fingerprint (0 mismatches on the Tanker and Plant
+    areas and the first Boss Survival fight tested); the owner and a friend also played it on two PCs over the internet
+    (Linux/Proton host, Windows guest) through the Tanker and the Olga fight. No full co-op playthrough yet. Test builds
+    are GitHub pre-releases (v0.14-test, 2026-12-14). Public source has no license file. Write-up in
+    games/metal-gear-solid-2.'
+  sources:
+  - https://github.com/kippera/mgs2-coop
+  - https://github.com/cranebeaker/coop-anything/tree/main/games/metal-gear-solid-2
+  checked: '2026-12-14'
+  made_with_coop_anything: true
