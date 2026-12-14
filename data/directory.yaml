@@ -9048,24 +9048,25 @@
   status: prototype
   coop_scope:
     players_visible: yes
-    story: unknown
+    story: partial
     enemies: yes
-    world_state: unknown
+    world_state: partial
     items: per-player
   players: '2'
   networking: steam-relay
   open_source: yes
-  last_activity: 2026-11
+  last_activity: 2026-12
   qa: none
   notes: Extends the game's own host + 1 guest Steam session instead of replacing it (UE4SS Lua plus a native MinHook DLL, MIT).
-    Host re-signals and guests re-join automatically after field deaths, host deaths, boss-room deaths and boss kills; co-op works in
-    areas whose boss is dead. In two-PC tests a guest who dies for good stays in the host's world, spectates and respawns next to the
-    host at the host's next Mistle rest; the host can rest in co-op; the guest gets his own Mistle menu and can level up there; a host Mistle teleport takes the guest along. Not
-    released. UE 4.18, Denuvo present, UE4SS works with HookLoadMap = 0.
+    One session through deaths, boss kills and beaten areas; a guest who dies for good spectates and respawns at the host's next
+    Mistle rest; resting resets enemies; Mistle teleports are voted and take the group; both play the boss outro and the memory
+    in step; the guest's story flags and blood codes follow the host's and he saves his own game; Home Base together, including
+    vestige restoration started by either player. Private matchmaking group from a shared password. Not released (kit v0.395,
+    two-PC tests). UE 4.18, Denuvo present, UE4SS works with HookLoadMap = 0.
   sources:
   - https://github.com/eight8pac/codevein-coop
   - https://github.com/cranebeaker/coop-anything/issues/207
-  checked: '2026-11-04'
+  checked: '2026-12-10'
   made_with_coop_anything: true
 - game: Code Vein
   year: 2019
