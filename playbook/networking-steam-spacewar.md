@@ -212,6 +212,12 @@ GameRichPresenceJoinRequested_t { uint64 friend; char connect[256]; }
   are private), so it never sent first. The friend's connection timed out every 10 s until the host called
   `AcceptSessionWithUser` for each immediate friend every 2 s. That call does nothing for a friend with no pending
   session.
+- **Hand relayed packets to the socket the game reads them on.** A game may read several sockets each frame and drop a
+  packet that arrives on the wrong one. In Modern Warfare 2 (2009) the mod handed each packet that came through Steam to
+  whichever socket was read next, so the host's frames went missing: the first mission ran at half speed, and at a mission's
+  end the partner was dropped (issue 38,
+  [write-up](../games/modern-warfare-2/README.md#relayed-packets-read-on-another-socket-v177)). Reproduce relay-only bugs with
+  two copies whose direct packets are blocked, so the session has to go through Steam.
 - **Session accept:** the first message from an unknown SteamID raises
   SessionRequest (1251). Call `AcceptSessionWithUser` there, or messages are held
   or dropped. The host accepts strangers; clients accept only the host.
