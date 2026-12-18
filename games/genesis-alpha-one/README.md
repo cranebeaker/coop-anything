@@ -6,16 +6,28 @@
 | Versions tested | Epic Games Store, build files dated 2022-07-26, `Genesis-Win64-Shipping.exe` SHA-256 `e009335b33199dd5dddc37213823b12180076aa71b9b7e0da5f144af319d953c` |
 | Projects | [genesis-alpha-one-coop](https://github.com/Blackouest/genesis-alpha-one-coop) (UE4SS Lua prototype, this write-up) |
 | QA level | none (manual two-instance runs on one PC only, no automated suite yet) |
-| Last updated | 2026-10-25 |
+| Last updated | 2026-12-18 (mod v85) |
 
 ## Where things stand
 
-Not playable yet. On one PC, a host and a guest can be in the same ship: the guest joins over UE's own
-netcode, gets the host's ship layout copied over by the mod, both screens render, the guest walks around
-and players collide. Since 2026-10-26 the guest also switches and fires its weapons (real damage both
-ways, own projectiles and impacts on its screen), has its own health bar, hit feedback and hints.
-Guest death and crew promotion are being worked on. The map/builder, lockers, terminals and PDA do not
-work for the guest yet.
+Close to playable on one PC, not yet tried on two PCs. Host and guest start from buttons in the game's
+main menu ("HÉBERGER (CO-OP)" / "REJOINDRE (CO-OP)"). Seen working in two-window runs (mod v54-v85,
+2026-12-17/18):
+
+- **Ship:** layout sent over the network (no shared file any more), modules built or demolished during
+  play appear on the guest, ship colours, door states, passages between modules, door signs, workstation
+  state and greenhouse plants match the host.
+- **Guest actions:** weapons with auto-fire, inventory slots, screens and lockers (taking items and the
+  host's weapons), the full PDA (painting modules), the map/builder (place, demolish, green/red brush from
+  the host's check, the host's energy and storage numbers), working at a workstation, the tractor beam.
+- **Galaxy:** the host's galaxy (suns, planets, ship position) is copied to the guest.
+- **Death:** the game's crew promotion for the guest; with no crew left a dead player waits for a clone.
+- **Players and crew:** each player sees the other's third-person body (crew body, animated); the crew
+  look the same on both sides.
+- **Aliens:** replicated by the engine; they target the nearest player instead of always the host.
+
+Not working or not checked yet: planet expeditions, saves for the guest, alien health on the guest,
+guest hits on aliens, infestations, a real game over, play between two PCs.
 
 ## Existing work
 
@@ -47,6 +59,18 @@ directory, issues and PRs (2026-10-25). Claim issue: #199.
   `OnLevelLoadedInitializePlayer`, `InitWeaponsFromSave`, `SpawnBuilderCharacter`.
 - **Saves and config** live in `%LOCALAPPDATA%\Genesis_EGS\Saved`, shared by every copy of the game.
   A test copy writes into the owner's save folder; back it up first.
+- **Player 0 everywhere.** Most Blueprints call `GetPlayerCharacter(0)` / `GetPlayerController(0)`:
+  feedback, fades, hints and promotion target the host; aliens (`AlienMainControllerCLASS.FindEnemy`)
+  keep the host as enemy whenever it is perceived within 1800 units, even with the guest nearer.
+- **A client has no game mode,** so every `GetCurrentGameMode` check (map, PDA, building) fails on the
+  guest. The mod lends a stand-in game mode while the PDA is in hand and runs build checks on the host
+  (`BuildModeDivider` actors exist only there).
+- **The guest's galaxy is its own** (random, built in its LoadGame map) until the host's is copied.
+- **Level instance numbers must match:** the server drops a client that loads `<Short>_LevelInstance_N`
+  with another N than the host's.
+- **UE4SS on this build:** hooks on Blueprint functions run after the function; UFunction calls inside a
+  hook return nothing; out values can be replaced with `param:set(v)` (an object out value reads as
+  invalid but can be set). `LoopAsync`/`ExecuteWithDelay` crashed both sides: game-thread timers only.
 - DLC content only loads when started from the Epic launcher; a copy started directly shows
   "connection failed" and runs without DLC.
 
@@ -57,10 +81,16 @@ All in the UE4SS Lua mod `CoopProbe` of the project repo; each item was seen wor
 | Problem | Root cause | Fix |
 |---|---|---|
 | Listen server cannot start | `GameNetDriver` -> SteamNetDriver, missing in the Epic build | rewrite NetDriverDefinitions to IpNetDriver in memory before `open ?listen` |
-| Guest is in an empty world | runtime level instances are not replicated | host writes PackageNameToLoad + transform of each streaming level; guest calls `LoadLevelInstance` in the same order (same-PC file hand-off for now) |
+| Guest is in an empty world | runtime level instances are not replicated | host writes PackageNameToLoad + transform of each streaming level; guest calls `LoadLevelInstance` in the same order (list sent over the message channel since v54) |
 | Guest stuck on "CHARGEMENT" | single-player loading flow never finishes on the guest | remove `LoadingScreen_Widget_C` |
 | Both screens fully black after a join (scene still rendered: engine HighResShot showed the normal view) | `PlayerHudWidget_C.FadeOutBorder` left opaque by the join, on host and guest | hide it when any copy stays opaque black for 6 s |
+| Guest cannot act | its input actions run on its client only | string channel: guest -> host `ServerChangeName("COOP\|...")`, host -> guest `ClientMessage`; the host replays actions on its copy of the guest |
 | Guest cannot move | guest character never initialized: `IsPlayerInitialized=false`, `BlockActionFPSPlayerInput=true`, speed 0, CharacterMovement inactive, on the host's copy and the guest's own pawn | set those to the host's values and activate CharacterMovement (Walking) on both sides |
+| Guest map, PDA, building fail | client has no game mode, build checks need host-only actors | stand-in game mode while the PDA is in hand; the guest sends `build\|`/demolish requests, the host checks, pays and builds |
+| Guest ship looks different | colours, doors, signs, workstations set up by host-only module actors | copied host to guest per mesh slot, door, sign and workstation |
+| Guest sees a floating weapon | first-person-only player mesh | crew body with `HumanoidsAnimBP` fed with speed/direction for the other player |
+| Guest dies but the host is promoted | promotion camera and rules target player 0 | redirect the promotion; with no crew left the dead player waits for a clone |
+| Aliens always chase the host | `FindEnemy` keeps player 0 within 1800 | post-hook sets the nearest perceived living player as the new enemy |
 
 Ruled out on the way: PlayerCameraManager fade (also note `StopCameraFade` in 4.23 leaves the fade at
 its *target*), `SetEnableWorldRendering`, post-processing, view targets, duplicate helper actors.
@@ -73,24 +103,22 @@ and F8 (guest), logs per instance in `Mods/CoopProbe/probe_HHMMSS.log`. Lab note
 
 ## How to play
 
-Not playable. Developer instructions in the project README.
+Not released. Developer instructions in the project README; a kit for a friend (UE4SS + mod + notice)
+is built by `tools/make_kit.ps1` in the project repo. Two PCs (virtual LAN) not tested yet.
 
 ## Known issues
 
-- Guest cannot open the map/builder, or use lockers, terminals and the PDA.
-- Guest death: the game's promotion camera finishes on player 0 (the host); the mod redirects it, still unstable (one host crash in testing, guest can land inside a workstation).
-- Automatic weapons fire once per click on the guest; the slot-2 weapon is not visible on the host.
-- Guest sees the host's weapon floating: the player mesh is first-person only, no third-person body.
-- Door states are not replicated (closed on the guest, walkable). Ship colours differ on the guest.
-- Ship layout is passed through a file, so host and guest must be on the same PC for now.
+- Not tested between two PCs; no NAT-friendly transport (the Epic build has no `steam_api64.dll`).
+- Planet expeditions, guest saves and DLC parity not handled.
+- Alien health is not replicated (cosmetic); guest hits on aliens and aliens hitting the guest not checked.
+- Host crashed once after a test spawned and destroyed 39 aliens with `K2_DestroyActor` (stack: ntdll only).
+- The other player's body has no head (the crew head is a separate static mesh).
+- Game over with two players coded but not tested (it deletes the save).
 - Intermittent crash at startup, cause unknown, no UE4SS frames in the stack.
 
 ## Next steps
 
-1. Finish guest death with the game's rule (a death costs a clone/crew member; with two players and one
-   clone left, a dead player waits for a new clone).
-2. Lockers, terminals, PDA and map for the guest: UI on the guest, world effects on the host.
-3. Send the ship layout over the message channel instead of a file; then Steam relay (the Epic build
-   has no steam_api64.dll).
-4. Third-person body, door and colour sync, automated two-client tests with the repo's tools.
-5. Host and join buttons in the game's main menu instead of F9/F8.
+1. Test on two real PCs over a virtual LAN, then a relay so friends install nothing.
+2. Planet expeditions and level travel with two players; guest progress in saves.
+3. Combat checks with aliens (guest hits, alien health on the guest), infestations.
+4. Automated two-client tests with this repo's tools (bots, flight recorder, chaos).
