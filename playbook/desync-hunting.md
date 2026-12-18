@@ -124,6 +124,12 @@ checks, as described in [automated QA](automated-qa.md): turn the fix off and th
   Modern Warfare 2 (2009), [games/modern-warfare-2](../games/modern-warfare-2/README.md#a-desync-from-an-uninitialized-engine-value-v173):
   a helicopter turret's failed aim passed angles it never wrote to the fire state, so the turret fired on one PC only and the script's
   random draws diverged.
+- **A desync from the first frame, every time, is different content.** Lockstep games with the same inputs that differ from the
+  level's first frame on are running different files, not different code paths. Resyncs and level restarts cannot fix it, so check
+  first and say so to the players: hash the level's entity or object list and its scripts on both PCs while it loads, and compare.
+  Leftovers of an older mod that the game still loads are the usual cause. From: Modern Warfare 2 (2009),
+  [games/modern-warfare-2](../games/modern-warfare-2/README.md#two-games-apart-from-the-first-frame-had-different-files-v176): a
+  player's copy still had an old co-op pack's `spdata\x_core.iwd`, which took two gates out of the first mission.
 
 ## Where to go next
 

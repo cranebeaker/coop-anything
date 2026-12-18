@@ -4,11 +4,24 @@
 |---|---|
 | Engine | IW 4.0 (closed; id Tech 3 derived) |
 | Versions tested | Steam app 10180, build 25374375 (the 64-bit update of September 2026): `iw4sp.exe` x64, PE timestamp `0x6aaaa257`, SHA-256 `2F8C9CFDA1B8C0FB308FD9719577154E8222FC7654F5E8F1BF54579BCA69D805`, `version` dvar `IW4 2.0 build 14 Fri Oct 03 16:56:21 2025 win64`, Russian language set |
-| Projects | [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (formerly mw2_coop; campaign co-op over the network and split screen on one PC, v1.7.5, GPL-3.0-or-later since 2026-12-07, releases up to v1.7.5 MIT); COD-MOD 3.223 campaign co-op pack (32-bit, 2020, abandoned) |
-| QA level | automated (two game copies on one PC, in-game scripted checks of the reworked set pieces, bots that fail every section of every campaign mission and check the restart, a bot tour of the start points of all 19 levels, split screen sessions with simulated gamepads, 8 campaign maps on each of the mod's own DirectX 11 and 12 renderers; the campaign has not been played through end to end by people) |
-| Last updated | 2026-12-07 |
+| Projects | [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (formerly mw2_coop; campaign co-op over the network and split screen on one PC, v1.8.0, with an optional character looks add-on, GPL-3.0-or-later since 2026-12-07, releases up to v1.7.5 MIT); COD-MOD 3.223 campaign co-op pack (32-bit, 2020, abandoned) |
+| QA level | automated (two game copies on one PC, in-game scripted checks of the reworked set pieces, bots that fail every section of every campaign mission and check the restart, a bot tour of the start points of all 19 levels, split screen sessions with simulated gamepads, 8 campaign maps on each of the mod's own DirectX 11 and 12 renderers, network pairs on simulated bad links and with Steam's relay as the only path, the looks add-on on fresh and built caches; the campaign has not been played through end to end by people) |
+| Last updated | 2026-12-18 |
 
 ## Where things stand
+
+**Release 1.8.0 (2026-12-18).** Three releases since 1.7.5 ([CHANGELOG](https://github.com/stxlvn/mw2_enhanced/blob/v1.8.0/CHANGELOG.md)).
+1.7.6 (2026-12-11) makes online co-op hold up on a bad link (see "Lockstep on a bad link: what got lost"), lets a gamepad play outside
+the split screen too (single player, and each player's own PC online), adds a lobby row that lets a downed player get up beside his
+partner when his time runs out instead of failing the mission, shows the game's own failure screen with one quote for both players,
+tells two players when their files of a mission differ (see "Two games apart from the first frame had different files"), stops a loud
+tone that a PC up for more than 24.9 days sent its partner (see "A moment that was never set") and starts faster. 1.7.7 (2026-12-14)
+no longer drops a partner who plays through Steam's relay at every mission's end (issue 38, see "Relayed packets read on another
+socket"), fixes a crash of the pad's aim assist in single player (it checked a second player, and single player has none) and keeps
+Continue from loading a checkpoint that another build of the mod saved. 1.8.0 adds an optional **character looks add-on**: a fitting
+room at a mission's start where each player picks a head, a body and first-person hands from every character of the game (64-bit
+only; in a network game both PCs need it; see "Loading other missions' zones leaves their names in use"), and in Endgame's knife fight
+the player who does not strike sees the rest through Price's eyes.
 
 **Release 1.7.5 (2026-12-07).** Since 1.0.1 the project made ten more
 releases (1.5.0 to 1.7.5; [CHANGELOG](https://github.com/stxlvn/mw2_enhanced/blob/v1.7.5/CHANGELOG.md)). The larger additions: a network co-op
@@ -68,7 +81,7 @@ replaced, and players who tried it found it rough.
   ([install guide](https://forum.alterware.dev/t/iw4x-singleplayer-install-guide/383)).
 - **IW4x** ([iw4x/iw4x-client](https://github.com/iw4x/iw4x-client)): open-source multiplayer
   client, not the campaign.
-- **Modern Warfare 2 Enhanced** ([stxlvn/mw2_enhanced](https://github.com/stxlvn/mw2_enhanced), GPL-3.0-or-later (MIT up to v1.7.5), v1.7.5, formerly mw2_coop, [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)):
+- **Modern Warfare 2 Enhanced** ([stxlvn/mw2_enhanced](https://github.com/stxlvn/mw2_enhanced), GPL-3.0-or-later (MIT up to v1.7.5), v1.8.0, formerly mw2_coop, [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)):
   this project, for the 64-bit build (an archive for the older 32-bit game and the iw4x-sp client too).
 
 ## How the game works (for co-op)
@@ -133,7 +146,7 @@ replaced, and players who tried it found it rough.
 
 ## What we changed
 
-All in [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (latest release v1.7.5 of 2026-12-07; an install archive with `winmm.dll` and the `mw2coop` folder, hosting and joining in the game's menus, no `.bat` launchers; the full change list is its [CHANGELOG.md](https://github.com/stxlvn/mw2_enhanced/blob/main/CHANGELOG.md)):
+All in [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (latest release v1.8.0 of 2026-12-18; an install archive with `winmm.dll` and the `mw2coop` folder, separate archives for the 32-bit game, DLSS and the character looks, hosting and joining in the game's menus, no `.bat` launchers; the full change list is its [CHANGELOG.md](https://github.com/stxlvn/mw2_enhanced/blob/main/CHANGELOG.md)):
 - `winmm.dll` proxy that checks the build, runs console commands from a file, watches dvars
   and memory, logs co-op packets and script runtime errors.
 - Script loader replacement (`Scr_AddSourceBuffer`): own scripts plus load-time patches of the
@@ -171,8 +184,8 @@ All in [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (late
 - Set pieces since the last write-up: Takedown's car (each ducks on his own key), The Only Easy
   Day's SDVs, surfacing and stealth kill, Cliffhanger's climb (per-player icepicks and catch) and
   snowmobiles, No Russian's elevator and ending (Makarov shoots both), Second Sun's crash, ISS and
-  falling helicopters, Endgame's knife fight (whoever strikes first plays it, the other is
-  stunned and watches), Endgame's boat (first aboard drives, the other lies at the bow across from
+  falling helicopters, Endgame's knife fight (whoever strikes first plays it; up to v1.7.7 the other was
+  stunned and watched, since v1.8.0 he sees it through Price's eyes, below), Endgame's boat (first aboard drives, the other lies at the bow across from
   Price on a body with Price's boat animations and shoots where he looks; Price keeps his side).
 - Loose Ends, Shepherd's betrayal (v0.3.1-alpha): both players go through
   the ending as Roach, held on his view with no bodies or names of their own (Ghost's drag while
@@ -242,6 +255,23 @@ All in [Modern Warfare 2 Enhanced](https://github.com/stxlvn/mw2_enhanced) (late
   level's `attackeraccuracy` / `threatbias` for the player cover both, and `setthreatbiasgroup`
   is mirrored to player 2. COD-MOD had no fix here (only `ignoreme` and health hacks). No
   Russian: straying and grenades count for either player; a blown cover kills both.
+- v1.8.0, the character looks add-on (`mw2coop-looks-<version>.zip`, 64-bit only): a catalog of every head and body of the game
+  (140 and 171) and the 11 first-person hands of the campaign's loadouts; the code is in the mod's `winmm.dll` and does nothing
+  without the catalog. A level holds only its own mission's models, so the first mission after the install loads each source
+  mission's zone once, copies what the catalog names into the add-on's own zones (`mw2coop\looks\cache`, about a minute) and
+  unloads it; each later level loads those zones before it starts, so both PCs of a network game begin it with the same assets. A
+  fitting room at a mission's start (the host's lobby row: off, once a session, or each mission, which adds the weapons) lets each
+  player pick with his own keys or pad; the pick is taken from the commands of the lockstep frame, so both PCs dress the players
+  alike, and the catalog is part of the join check. The view glides to the character's face on the head row and shows empty hands on
+  the hands row; nobody can fire or switch weapons in the room. QA: room scenarios in split screen (18 room and 8 scenario checks)
+  and on network pairs (22 checks on each PC, the games' state hash equal), with a fresh cache, a built one, and only one PC building.
+- v1.8.0, Endgame through Price's eyes: the player who strikes Shepherd plays Soap's scene; the other is out from the strike until
+  Shepherd's monologue, then, from the moment Price stands to tackle Shepherd, his view rides Price's eye tag (`tag_eye`) until the
+  credits. Soap is drawn for him as a stand-in body (on his back in the sand, propped on an elbow, crawling to the revolver, then the
+  scene's own Soap); the floating first-person arms with the knife and the striker's co-op body are hidden from him. A scene made for
+  one player can give the second player another character's eyes instead of a witness spot. QA: network pairs on the 32-bit game
+  and on iw4x-sp, 52 checks passed on each, the games' state hash equal. Open: while Price lies knocked down, that view shows
+  mostly sky.
 
 ### The mod's own Direct3D 11 / 12 renderers (v1.0.0, experimental)
 
@@ -423,11 +453,86 @@ buttons with menu key presses (Down three times, Enter about 2.3 s after the spl
 lobby split screen, and the fixed 64-bit and iw4x-sp builds open the online lobby, also from the 1.7.5 release archives. When a mode
 flag has a grace period, end it on every path into another mode, the game's own buttons included.
 
+### Lockstep on a bad link: what got lost (v1.7.6)
+
+Both PCs run the level from the same commands, and the joining player's PC waits for the host's frames. Network pairs on simulated
+bad links (S.S.D.D., 40 one-frame clicks of the partner, 80 s runs) found three things that a normal link never shows:
+- **Clicks.** The game packs the joining player's input so that two lost packets in a row lose what was pressed in them, and while
+  his PC waits for a late host frame nothing he presses is run. Each packet now carries the input of the last four (`cl_packetdup 3`,
+  `coop_maxPacketUserCmds 32`, a few kB a second), and buttons pressed during a wait are pressed right after it. A far, lossy link
+  (160 to 260 ms round trip, 3% loss): 35 of 40 shots before, 40 after; bursts of loss as on bad Wi-Fi: 35 before, 40 after.
+- **A jerky picture.** The waiting PC stopped, then ran everything that had piled up at once, with nothing kept in reserve. It now
+  keeps two game frames (0.1 s) in reserve, up to a third of a second while the waits go on, and catches up by running a little
+  faster: on the far link 63 jumps of more than 60 ms before, 1 after. Half a second of round trip with 8% loss stays unplayable;
+  there it is the host that waits.
+- **Settings.** The host sent the difficulty, friendly fire and other settings in one packet as the mission starts, and nobody
+  answered it. When it was lost, the partner's game started without them and the two games went apart. The host now repeats it for
+  7 s and the partner's game waits for it; a test switch loses the first n copies.
+
+In a lockstep mod, a one-shot packet that nobody acknowledges is a desync waiting for a lossy link; give the test a switch that loses it.
+
+### Two games apart from the first frame had different files (v1.7.6)
+
+A player's report: S.S.D.D. out of sync from its first frame, every time. The mod's network watch loaded the shared checkpoint
+again and again and advised a restart of the level, and neither can help. The two logs listed different objects: that player's copy
+of the mission had no gates on the Pit's course, the partner's had them. On iw4x-sp the old COD-MOD pack's leftover
+`spdata\x_core.iwd` replaces the objects of three missions (two gates of S.S.D.D. among them) and some weapons, and one of the two
+players still had it. The mod had compared only its own files at the join. Now both PCs hash the mission's list of objects and its
+scripts while it loads; when the games go apart and those differ, both players read that their files of the mission differ and no
+checkpoint is loaded, and the mod keeps iw4x-sp from loading that file. When a lockstep desync starts at the first frame every time,
+compare the game's content on both PCs before the netcode (now a pitfall in
+[desync-hunting.md](../../playbook/desync-hunting.md#pitfalls)).
+
+### A moment that was never set (v1.7.6)
+
+Issue 37: a loud buzz on both PCs of a Steam game, only with the mod. The push-to-talk voice's test tone and the talk key's 200 ms
+tail compared Windows' millisecond clock with a moment that was never set, 0. The clock minus 0 reads as a negative 32-bit number
+while Windows has been up between 24.9 and 49.7 days, and such a PC sent its partner a 440 Hz tone every 40 ms from the session's
+start until the game closed. Sleep and the shutdown of Fast Startup do not reset that clock, so many players' PCs are in that range;
+the test PCs were not. A moment that was never set now counts as passed. The test moves both PCs' clocks 24.9 days ahead: the 1.7.5
+code sent the tone both ways from the launch on, the fix sent nothing until the test asked for the tone. Test a mod's time
+arithmetic with the clock past 2^31 ms.
+
+### Relayed packets read on another socket (v1.7.7)
+
+Issue 38: in a session through Steam, the partner was dropped from the host's lobby at the load of every next mission. Reproduced with
+two copies whose direct packets were blocked, so that the session went through Steam's relay: the partner never reached the end of the
+first mission, and the game ended his session after 10 s. The game reads more than one network socket in each frame, and the mod
+handed a packet that came through Steam to whichever socket was read first after it arrived; the game throws away packets that come
+on a socket other than its connection's. The host's frames went missing (that first mission ran at half speed), and at a mission's
+end the host, already loading the next one, no longer sent the last frames again, so the partner waited for them in vain. Packets
+through Steam now come only on the game's own socket, and after a rejoin the host's relayed packets are no longer dropped for the
+first 3 s. When a mod feeds relayed packets into a game's netcode, deliver
+them where the game's own read would have found them, and test the relay path with the direct one blocked (now in
+[networking-steam-spacewar.md](../../playbook/networking-steam-spacewar.md#messaging-rules-learned-the-hard-way)).
+
+### Loading other missions' zones leaves their names in use (v1.8.0)
+
+The release check installs each archive on a fresh copy. With the 1.8.0 looks archive, both PCs of a network pair crashed on
+Wolverines!, the first level, with "exceeded maximum number of script strings": the level's scripts load right after the add-on's
+first build, which loads and unloads the source missions' zones. A count after each zone's unload showed why:
+- While a zone is loaded, the asset database's lookups mark some of its entries in use (byte `+0x11` of the 24-byte asset entry;
+  33 to 1,416 entries per zone).
+- The zone's unload (`DB_UnloadXZone` with default assets created) leaves default stand-ins under those names in zone 0, and
+  `DB_FreeUnusedResources` keeps the stand-ins marked in use, with the script strings of their names, until the next level's
+  `DB_ReleaseXAssets`.
+- About 4,300 entries and 4,700 strings stayed: about 11,600 script strings in use after the build, 6,929 before it, and the
+  level's scripts loaded on top of that overflowed the table.
+
+The fix notes which entries the database's hash chains hold before each source zone loads (64-bit: the chain heads are a
+`uint16[37000]` at rva `0xa78720`) and, before the unload, clears the in-use byte of every entry added since: 6,816 strings after
+the build. The script string table (rva `0x1568280`, 65,536 entries of {status and next, previous}; an entry is used when its status
+has bit `0x30000`) was counted before and after each step. QA on Wolverines!: network pairs with a fresh cache, a built one and only
+one PC building (each way), and the split screen: no crash, every room check passed, the games' state hashes equal. When a mod loads
+another level's assets to copy from, count the engine's shared tables after it unloads them, and run the release check on a fresh
+install so that the first-run work is part of it.
+
 ## How to play
 
 See the [project's README](https://github.com/stxlvn/mw2_enhanced). Both players copy `winmm.dll` and the `mw2coop` folder from the
-[v1.7.5 release](https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.7.5) archive (or from [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)) into the game folder; the host picks Campaign -> co-op, the partner joins from
-the list, by address or by Steam invite; on one PC: Campaign -> Split screen.
+[v1.8.0 release](https://github.com/stxlvn/mw2_enhanced/releases/tag/v1.8.0) archive (or from [Nexus Mods](https://www.nexusmods.com/codmw2/mods/99)) into the game folder; the host picks Campaign -> co-op, the partner joins from
+the list, by address or by Steam invite; on one PC: Campaign -> Split screen. For the character looks (64-bit game), both players also
+unzip `mw2coop-looks-v1.8.0.zip` into the game folder.
 
 ## Known issues
 
@@ -436,7 +541,9 @@ The project's [README](https://github.com/stxlvn/mw2_enhanced#known-issues) keep
 - Slow motion shows on both screens, whoever triggers it (one game clock for both PCs).
 - Checkpoints: bots fail every section of every campaign mission and check that the level starts again with both players up and together (all pass); a restart goes to the level's own checkpoint, which is sometimes the section before the one you died in. Not tried by two people.
 - Rarely (once in about a hundred mission loads, 32-bit build) both PCs hang right after a mission starts; the stacks point at the graphics driver, not proven.
-- Split screen: tested with bots, screenshots of both halves and simulated gamepads, not with two real gamepads or by two people; XInput pads only; no second keyboard; the second player can only pause.
+- Split screen: tested with bots, screenshots of both halves and simulated gamepads, not with two real gamepads or by two people; Xbox pads through XInput, PlayStation, Switch and 8BitDo pads through SDL 3; no second keyboard; the second player can only pause.
+- The character looks add-on: 64-bit game only; in a network game both PCs need it; the first mission after its install loads about a minute longer, once. Checked with bots, not played by people.
+- Endgame through Price's eyes: while Price lies knocked down, the second player's view shows mostly sky.
 - Co-op and split screen without internet (LAN, direct IP): fixed in v1.0.1 (issue 21), checked only with the sign-in faked off, not on a really offline PC.
 - The mod's own DirectX 11 / 12 renderers and the upscalers are experimental: bot-checked on 8 campaign maps each, not played by people; DLSS has not run on a real card; on the tested laptop FSR 3 does not beat the plain native resolution in speed.
 - Steam overlay plus Discord overlay together crash after the game recreates its graphics device (both hook the same Direct3D 9 calls); turn one off.
@@ -446,4 +553,5 @@ The project's [README](https://github.com/stxlvn/mw2_enhanced#known-issues) keep
 - Play the campaign through together end to end, and the newer scenes with two people.
 - Split screen with two real gamepads and two people; DLSS on a real card.
 - The native renderers: play missions on them, then decide whether to make one the default.
+- The looks add-on on the 32-bit game; a better view for the second player while Price is down in Endgame.
 - Check whether MW3 (2011) `iw5sp.exe` carries the same co-op netcode.
