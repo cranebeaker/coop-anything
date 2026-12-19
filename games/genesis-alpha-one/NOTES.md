@@ -376,3 +376,61 @@ Detailed log in the project repo's docs/NOTES.md. Key findings:
 - The guest's local Fire input never reaches `AttemptToUpdatePrimaryAction`; calling `PlayerShootsWeapon()` on its own pawn shows its projectile and impact. Ammo is checked against `GetPlayerCharacter(0).PlayerState.Ammunition`, so the host sends its pool.
 - Everything the guest pawn's Blueprints do on the host for feedback targets player 0: camera shake (`GetPlayerController(0).ClientPlayCameraShake`), the unbound damage post-process, HUD fades, tutorial hints, the promotion panel, and `BP_PromotedCaptain` ends with `GetPlayerCharacter(0).OnPromotionFinished`. The host hooks these and undoes or redirects them; the guest replays them locally.
 - Guest death sits behind a DoOnce (`Temp_bool_IsClosed_Variable_6`) reopened only at the end of the game's own resurrect path.
+
+## Phase 5: from a probe to a near-playable mod (2026-12-17/18, mod v54-v85)
+
+Summary only; every version and test is logged in the project repo's `docs/NOTES.md`.
+
+### Observations (two windows on one PC, each version tested before the next)
+- v54: ship layout sent over the string channel (`lvl|i|n|line`) instead of a file. v55: host/join buttons in the main menu.
+- v56-v61: guest screens, lockers, map (run locally), auto-fire (`fire|1`/`fire|0`), inventory slots, full PDA
+  (a stand-in game mode while the PDA is in hand, because a client has none).
+- v62-v66: ship colours per mesh slot, doors initialised then replicated, passages, modules built during play
+  loaded on the guest with the host's instance names.
+- v67-v72: building from the guest's map (host checks the spot with a test brush, pays and builds), demolition,
+  host's ship numbers on the guest, green/red brush from the host's check, module painting from the PDA.
+- v73-v77: door signs, workstations (screens, production state, plants, guest working at one), terminals,
+  tractor beam (refused while the guest's galaxy differs).
+- v78-v79: the host's galaxy copied to the guest; eight galaxy lists identical on both sides.
+- v80-v81: two-player death rule: with no crew left a dead player waits for a clone, with a message.
+- v82-v84: third-person body for the other player, crew looks, the host's weapon rack in the guest's locker.
+- v85: aliens replicate by themselves (position, mesh, animation); `FindEnemy` keeps player 0 within 1800 units,
+  so a post-hook gives the nearest perceived player instead. Direct calls: alien 150 from the guest / 526 from the
+  host -> guest; 150 from the host / 526 from the guest -> host.
+
+### Unknowns
+- Behaviour between two PCs (virtual LAN not tested yet).
+- Guest hits on aliens, alien damage to the guest, alien health on the guest (not replicated: host 70, guest 100).
+- Whether the host crash after destroying 39 spawned aliens with `K2_DestroyActor` came from the mod (stack: ntdll only).
+
+
+## Phase 6: combat, planets, game over (2026-12-19, mod v86-v94)
+
+Summary only; every version and test is logged in the project repo's `docs/NOTES.md`.
+
+### Observations (two windows on one PC)
+- v86: guest shots kill aliens (Arachnoid, 4 pistol shots) and aliens kill the guest (promotion as usual); the
+  host sends alien deaths and the guest plays `AttemptToLetCharacterDieVisuals`.
+- v87-v88: infested shelters (egg nests, lichens, slime) started and cleared on the guest, also nests saved before
+  the guest joined; guest shots destroy a nest and its eggs hatch on both sides.
+- v89: `StartExpedition()` travels the server seamlessly; the guest stays behind until the host calls
+  `ClientTravel(map)` on its controller. Then it arrives 1 s after the host, gets a character and moves.
+- v90: back on the ship the guest was dropped 3 s later: it reported `Gb_Bridge_LevelInstance_125`, unknown to the
+  server (seen with a host hook on `ServerUpdateLevelVisibility`). A level instance's name is readable at once
+  with `GetWorldAssetPackageFName()`. Skipping ~240 instance numbers in one go crashed the guest.
+- v91: game over with two players: the host gets the game's final report (`/Game/Maps/ResultScreenMap`) and its
+  save is deleted; the guest only goes back to the menu, so the host now sends an end-of-game text first.
+- v92: one post-hook on `GameplayStatics.GetPlayerCharacter` (called ~2000 times a second, mostly HUD and crew
+  health bars) returns another player for chosen asking classes. An alien whose enemy was the guest went into
+  attack mode and killed it; egg nests got the nearest player.
+- v93: `LevelStreaming.CreateInstance(name)` loads a level under a chosen instance name. With it the planet ground
+  and sky load on the guest under the host's names; two round trips, 99/99 names equal. The planet and its sky sit
+  at the same spot, so the host now keys levels by spot and name. The v92 hook crashed the host on
+  `StopExpedition` (it read pawns being destroyed); it is now quiet during trips.
+- v94: the guest's loading screen waits for `OnPlanetExpeditionBegin` (see the write-up); hidden with the game's
+  `DisplayLoadingScreen(false)`. Tip: follow ubergraphs with memory offsets (event stubs use them).
+
+### Unknowns
+- Whether the guest sees the desert outside the shuttle (levels loaded and visible per the logs; not looked at).
+- Player-0 redirections for airlocks, explosions, samples and weapon bursts (coded, not triggered in a test).
+- Why the join import under the host's names crashed the guest (31 copies + 31 instances in one tick).

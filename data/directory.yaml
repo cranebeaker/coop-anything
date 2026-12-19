@@ -9101,30 +9101,31 @@
   kind: mod
   status: prototype
   coop_scope:
-    players_visible: partial
+    players_visible: yes
     story: no
-    enemies: unknown
+    enemies: partial
     world_state: partial
-    items: no
+    items: partial
   players: "2"
   networking: direct-ip
   open_source: yes
-  last_activity: 2026-10
+  last_activity: 2026-12
   qa: none
   notes: >-
-    Build-from-zero UE4SS Lua prototype on the Epic Games Store build (UE 4.23). Uses the engine's own
-    netcode: GameNetDriver is pointed at IpNetDriver (the shipped SteamNetDriver is missing in the Epic
-    build), host reopens the map with ?listen. The mod copies the host's runtime ship level instances to
-    the guest, hides the HUD fade left black by the join and initializes the guest's character. A string
-    channel (ServerChangeName / ClientMessage) forwards the guest's input actions to the host: the guest
-    walks, switches and fires weapons with real damage on both sides, sees its own shots, has its own
-    health bar, hit feedback and hints. Death and crew promotion for the guest are in progress; lockers,
-    terminals, PDA and map do not work for the guest yet. Tested manually with two instances on one PC.
-    MIT. Write-up in games/genesis-alpha-one.
+    Build-from-zero UE4SS Lua mod on the Epic Games Store build (UE 4.23), using the engine's own netcode
+    (GameNetDriver pointed at IpNetDriver, host reopens the map with ?listen), started from host/join
+    buttons in the main menu. A string channel (ServerChangeName / ClientMessage) carries the guest's
+    actions to the host and the host's state to the guest. Working in two-window runs on one PC: ship
+    layout, colours, doors and modules built during play; guest weapons with real damage, lockers, PDA,
+    map/builder, workstations, tractor beam; the host's galaxy; crew promotion and a wait-for-clone rule on
+    death; third-person bodies; aliens replicated and targeting the nearest player, alien deaths and
+    infestations on the guest; the guest follows the host to a planet and back; two-player game over. Not
+    yet: two PCs, one player on the planet while the other stays aboard, guest saves. MIT. Write-up in
+    games/genesis-alpha-one.
   sources:
     - https://github.com/Blackouest/genesis-alpha-one-coop
     - https://steamcommunity.com/app/712190/discussions/0/3809532340214341715
-  checked: '2026-10-26'
+  checked: '2026-12-19'
   made_with_coop_anything: true
 - game: Baldi's Basics Plus
   year: 2020
