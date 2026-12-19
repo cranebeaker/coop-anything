@@ -403,3 +403,34 @@ Summary only; every version and test is logged in the project repo's `docs/NOTES
 - Guest hits on aliens, alien damage to the guest, alien health on the guest (not replicated: host 70, guest 100).
 - Whether the host crash after destroying 39 spawned aliens with `K2_DestroyActor` came from the mod (stack: ntdll only).
 
+
+## Phase 6: combat, planets, game over (2026-12-19, mod v86-v94)
+
+Summary only; every version and test is logged in the project repo's `docs/NOTES.md`.
+
+### Observations (two windows on one PC)
+- v86: guest shots kill aliens (Arachnoid, 4 pistol shots) and aliens kill the guest (promotion as usual); the
+  host sends alien deaths and the guest plays `AttemptToLetCharacterDieVisuals`.
+- v87-v88: infested shelters (egg nests, lichens, slime) started and cleared on the guest, also nests saved before
+  the guest joined; guest shots destroy a nest and its eggs hatch on both sides.
+- v89: `StartExpedition()` travels the server seamlessly; the guest stays behind until the host calls
+  `ClientTravel(map)` on its controller. Then it arrives 1 s after the host, gets a character and moves.
+- v90: back on the ship the guest was dropped 3 s later: it reported `Gb_Bridge_LevelInstance_125`, unknown to the
+  server (seen with a host hook on `ServerUpdateLevelVisibility`). A level instance's name is readable at once
+  with `GetWorldAssetPackageFName()`. Skipping ~240 instance numbers in one go crashed the guest.
+- v91: game over with two players: the host gets the game's final report (`/Game/Maps/ResultScreenMap`) and its
+  save is deleted; the guest only goes back to the menu, so the host now sends an end-of-game text first.
+- v92: one post-hook on `GameplayStatics.GetPlayerCharacter` (called ~2000 times a second, mostly HUD and crew
+  health bars) returns another player for chosen asking classes. An alien whose enemy was the guest went into
+  attack mode and killed it; egg nests got the nearest player.
+- v93: `LevelStreaming.CreateInstance(name)` loads a level under a chosen instance name. With it the planet ground
+  and sky load on the guest under the host's names; two round trips, 99/99 names equal. The planet and its sky sit
+  at the same spot, so the host now keys levels by spot and name. The v92 hook crashed the host on
+  `StopExpedition` (it read pawns being destroyed); it is now quiet during trips.
+- v94: the guest's loading screen waits for `OnPlanetExpeditionBegin` (see the write-up); hidden with the game's
+  `DisplayLoadingScreen(false)`. Tip: follow ubergraphs with memory offsets (event stubs use them).
+
+### Unknowns
+- Whether the guest sees the desert outside the shuttle (levels loaded and visible per the logs; not looked at).
+- Player-0 redirections for airlocks, explosions, samples and weapon bursts (coded, not triggered in a test).
+- Why the join import under the host's names crashed the guest (31 copies + 31 instances in one tick).

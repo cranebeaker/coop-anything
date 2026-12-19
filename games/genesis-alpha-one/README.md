@@ -6,13 +6,13 @@
 | Versions tested | Epic Games Store, build files dated 2022-07-26, `Genesis-Win64-Shipping.exe` SHA-256 `e009335b33199dd5dddc37213823b12180076aa71b9b7e0da5f144af319d953c` |
 | Projects | [genesis-alpha-one-coop](https://github.com/Blackouest/genesis-alpha-one-coop) (UE4SS Lua prototype, this write-up) |
 | QA level | none (manual two-instance runs on one PC only, no automated suite yet) |
-| Last updated | 2026-12-18 (mod v85) |
+| Last updated | 2026-12-19 (mod v94) |
 
 ## Where things stand
 
 Close to playable on one PC, not yet tried on two PCs. Host and guest start from buttons in the game's
-main menu ("HÉBERGER (CO-OP)" / "REJOINDRE (CO-OP)"). Seen working in two-window runs (mod v54-v85,
-2026-12-17/18):
+main menu ("HÉBERGER (CO-OP)" / "REJOINDRE (CO-OP)"). Seen working in two-window runs (mod v54-v94,
+2026-12-17/19):
 
 - **Ship:** layout sent over the network (no shared file any more), modules built or demolished during
   play appear on the guest, ship colours, door states, passages between modules, door signs, workstation
@@ -24,10 +24,20 @@ main menu ("HÉBERGER (CO-OP)" / "REJOINDRE (CO-OP)"). Seen working in two-windo
 - **Death:** the game's crew promotion for the guest; with no crew left a dead player waits for a clone.
 - **Players and crew:** each player sees the other's third-person body (crew body, animated); the crew
   look the same on both sides.
-- **Aliens:** replicated by the engine; they target the nearest player instead of always the host.
+- **Aliens:** replicated by the engine; they target the nearest player instead of always the host; guest
+  shots kill them, they kill the guest, and their deaths play on the guest's screen.
+- **Infestations:** egg nests, lichens and slime appear on the guest (also nests saved before it joined);
+  guest shots destroy nests.
+- **Planet expeditions:** the guest follows the host to the planet (ground and sky loaded under the host's
+  level names) and back to the ship, two round trips in a row (trip started from a test script: the test save
+  has no hangar).
+- **Game over:** both players dead with no crew left gives the game's own game over and final report on the
+  host; the guest sees an end-of-game text, then the main menu.
+- **Player 0 on the host:** one hook gives Blueprints that ask the host for "player 0" the right player
+  (alien decisions, egg nests seen working; airlocks, explosions, samples and weapon bursts coded only).
 
-Not working or not checked yet: planet expeditions, saves for the guest, alien health on the guest,
-guest hits on aliens, infestations, a real game over, play between two PCs.
+Not working or not checked yet: play between two PCs, one player on the planet while the other stays
+aboard, saves for the guest, a real shuttle launch from the hangar, DLC parity.
 
 ## Existing work
 
@@ -49,7 +59,15 @@ directory, issues and PRs (2026-10-25). Claim issue: #199.
   created from the save by `LoadLevelInstance`). UE does not replicate those to clients. Names are
   `<Short>_LevelInstance_<N>` from a per-process counter, so a guest that loaded the same save first
   and then loads the host's list in the same order gets **identical names** (verified 31/31). 4.23 has
-  no `OptionalLevelNameOverride` (checked in the exe strings).
+  no `OptionalLevelNameOverride` (checked in the exe strings), but the Blueprint-callable
+  `LevelStreaming.CreateInstance(short name)` copies a streaming level under any instance name in the same
+  folder: a throwaway `LoadLevelInstance` (dropped before it loads) + `CreateInstance(host's name)` loads a
+  level under the host's exact name. Used for every level added after the join (mod v93).
+- **Expeditions are seamless travels** (`GenesisPlayerCharacter.StartExpedition()` / `StopExpedition()`,
+  ship `/Game/Maps/LoadGame` <-> `/Game/Maps/Expeditions/ExpeditionMain`) that never tell clients: the server
+  ignores a client's `ServerNotifyLoadedWorld` unless it called `ClientTravel` on that controller. The planet
+  map streams a `PLANET_*` and a `Suns/SKYBOX_*` level at the same spot. One world per server: when the host
+  leaves, the ship is unloaded for everyone.
 - **Per-player helpers:** each player gets `BP_PlayerRemoteCamera_C`, `BP_PlayerInventoryAvatar_C`
   (parked at z=600000) and `BuilderCharacter_C` (z=-199900). Duplicates are not what breaks the view.
 - **The HUD owns the fade.** `PlayerHudWidget_C` contains `Border FadeOutBorder` (opaque black) and a
@@ -61,9 +79,14 @@ directory, issues and PRs (2026-10-25). Claim issue: #199.
   A test copy writes into the owner's save folder; back it up first.
 - **Player 0 everywhere.** Most Blueprints call `GetPlayerCharacter(0)` / `GetPlayerController(0)`:
   feedback, fades, hints and promotion target the host; aliens (`AlienMainControllerCLASS.FindEnemy`)
-  keep the host as enemy whenever it is perceived within 1800 units, even with the guest nearer.
+  keep the host as enemy whenever it is perceived within 1800 units, even with the guest nearer. A scan
+  of the cooked bytecode found 379 such functions in 144 Blueprints (list in the project's
+  `docs/SINGLE_PLAYER.md`); most are HUD code that is right on each side.
+- **Roguelike save:** both players dead with no crew left deletes the host's save (`Savegame2.sav`).
 - **A client has no game mode,** so every `GetCurrentGameMode` check (map, PDA, building) fails on the
-  guest. The mod lends a stand-in game mode while the PDA is in hand and runs build checks on the host
+  guest. That is also the stuck loading screen: the character's `ReceiveBeginPlay` asks whether it is on the
+  ship, takes the planet path on a client (`DisplayLoadingScreen(true)`, input ignored) and waits for
+  `OnPlanetExpeditionBegin`, which never comes on the ship. The mod lends a stand-in game mode while the PDA is in hand and runs build checks on the host
   (`BuildModeDivider` actors exist only there).
 - **The guest's galaxy is its own** (random, built in its LoadGame map) until the host's is copied.
 - **Level instance numbers must match:** the server drops a client that loads `<Short>_LevelInstance_N`
@@ -82,7 +105,7 @@ All in the UE4SS Lua mod `CoopProbe` of the project repo; each item was seen wor
 |---|---|---|
 | Listen server cannot start | `GameNetDriver` -> SteamNetDriver, missing in the Epic build | rewrite NetDriverDefinitions to IpNetDriver in memory before `open ?listen` |
 | Guest is in an empty world | runtime level instances are not replicated | host writes PackageNameToLoad + transform of each streaming level; guest calls `LoadLevelInstance` in the same order (list sent over the message channel since v54) |
-| Guest stuck on "CHARGEMENT" | single-player loading flow never finishes on the guest | remove `LoadingScreen_Widget_C` |
+| Guest stuck on "CHARGEMENT" | no game mode on a client: the character takes the planet path and waits for a planet start | call the HUD's own `DisplayLoadingScreen(false)` (v94; before: remove `LoadingScreen_Widget_C`) |
 | Both screens fully black after a join (scene still rendered: engine HighResShot showed the normal view) | `PlayerHudWidget_C.FadeOutBorder` left opaque by the join, on host and guest | hide it when any copy stays opaque black for 6 s |
 | Guest cannot act | its input actions run on its client only | string channel: guest -> host `ServerChangeName("COOP\|...")`, host -> guest `ClientMessage`; the host replays actions on its copy of the guest |
 | Guest cannot move | guest character never initialized: `IsPlayerInitialized=false`, `BlockActionFPSPlayerInput=true`, speed 0, CharacterMovement inactive, on the host's copy and the guest's own pawn | set those to the host's values and activate CharacterMovement (Walking) on both sides |
@@ -91,6 +114,11 @@ All in the UE4SS Lua mod `CoopProbe` of the project repo; each item was seen wor
 | Guest sees a floating weapon | first-person-only player mesh | crew body with `HumanoidsAnimBP` fed with speed/direction for the other player |
 | Guest dies but the host is promoted | promotion camera and rules target player 0 | redirect the promotion; with no crew left the dead player waits for a clone |
 | Aliens always chase the host | `FindEnemy` keeps player 0 within 1800 | post-hook sets the nearest perceived living player as the new enemy |
+| Alien deaths and infestations missing on the guest | death visuals and shelter setup run on the host only | host sends `adie\|`/`shl\|`; the guest plays the game's death visuals and starts the shelters |
+| Guest stays on the ship when the host lands | seamless travel never tells clients | host calls `ClientTravel` on each guest controller when its map changes |
+| Guest dropped back on the ship, no planet ground on the guest | level instance numbers differ after a trip; planet and sky share one spot | levels loaded with `CreateInstance(host's name)`; host keys levels by spot + name |
+| Host Blueprints use the host for the guest | `GetPlayerCharacter(self, 0)` | post-hook on `GameplayStatics.GetPlayerCharacter` picks the right player per asking class; quiet during map changes (it crashed the host on `StopExpedition`) |
+| Guest sees a black screen at game over | its death fade covers the end text | host sends `over\|`; the guest skips the fade and shows an end-of-game text |
 
 Ruled out on the way: PlayerCameraManager fade (also note `StopCameraFade` in 4.23 leaves the fade at
 its *target*), `SetEnableWorldRendering`, post-processing, view targets, duplicate helper actors.
@@ -109,16 +137,18 @@ is built by `tools/make_kit.ps1` in the project repo. Two PCs (virtual LAN) not 
 ## Known issues
 
 - Not tested between two PCs; no NAT-friendly transport (the Epic build has no `steam_api64.dll`).
-- Planet expeditions, guest saves and DLC parity not handled.
-- Alien health is not replicated (cosmetic); guest hits on aliens and aliens hitting the guest not checked.
+- Guest saves and DLC parity not handled; one player on the planet while the other stays aboard is a
+  prototype only (planet loaded far away inside the ship map), the real shuttle launch untested.
+- Alien health is not replicated (cosmetic).
+- A guest that left must restart its game before joining again (loading the join import under the host's
+  names with `CreateInstance` crashed the guest once).
 - Host crashed once after a test spawned and destroyed 39 aliens with `K2_DestroyActor` (stack: ntdll only).
 - The other player's body has no head (the crew head is a separate static mesh).
-- Game over with two players coded but not tested (it deletes the save).
 - Intermittent crash at startup, cause unknown, no UE4SS frames in the stack.
 
 ## Next steps
 
 1. Test on two real PCs over a virtual LAN, then a relay so friends install nothing.
-2. Planet expeditions and level travel with two players; guest progress in saves.
-3. Combat checks with aliens (guest hits, alien health on the guest), infestations.
+2. One player on the planet while the other stays aboard (needs a save with a hangar); guest progress in saves.
+3. Check in play the player-0 redirections not seen yet (airlocks, explosions, samples, weapon bursts).
 4. Automated two-client tests with this repo's tools (bots, flight recorder, chaos).

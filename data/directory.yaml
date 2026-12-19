@@ -9118,12 +9118,14 @@
     actions to the host and the host's state to the guest. Working in two-window runs on one PC: ship
     layout, colours, doors and modules built during play; guest weapons with real damage, lockers, PDA,
     map/builder, workstations, tractor beam; the host's galaxy; crew promotion and a wait-for-clone rule on
-    death; third-person bodies; aliens replicated and targeting the nearest player. Not yet: two PCs,
-    planet expeditions, guest saves. MIT. Write-up in games/genesis-alpha-one.
+    death; third-person bodies; aliens replicated and targeting the nearest player, alien deaths and
+    infestations on the guest; the guest follows the host to a planet and back; two-player game over. Not
+    yet: two PCs, one player on the planet while the other stays aboard, guest saves. MIT. Write-up in
+    games/genesis-alpha-one.
   sources:
     - https://github.com/Blackouest/genesis-alpha-one-coop
     - https://steamcommunity.com/app/712190/discussions/0/3809532340214341715
-  checked: '2026-12-18'
+  checked: '2026-12-19'
   made_with_coop_anything: true
 - game: Baldi's Basics Plus
   year: 2020
