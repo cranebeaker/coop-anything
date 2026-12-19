@@ -16342,8 +16342,9 @@
   year: 2025
   engine: Falcom FDK (in-house)
   project: Seat router prototype
-  url: https://github.com/cranebeaker/coop-anything/tree/main/games/trails-in-the-sky-1st-chapter
-  other_urls: []
+  url: https://github.com/ehiser95/trails-seat-router
+  other_urls:
+  - https://github.com/cranebeaker/coop-anything/tree/main/games/trails-in-the-sky-1st-chapter
   kind: mod
   status: prototype
   coop_scope:
@@ -16354,12 +16355,13 @@
     items: shared
   players: '2'
   networking: unknown
-  open_source: 'no'
+  open_source: 'yes'
   last_activity: 2026-12
   qa: none
-  notes: Two controllers on one PC, one per party member's battle turns (Estelle, Joshua), via a proxy XInput1_4.dll; tested in two early-game fights and with scripted pad input. Internet play (Steam Remote Play) is not tried yet; source not published yet. Details in the write-up.
+  notes: Two controllers on one PC, one per party member's battle turns (Estelle, Joshua), via a proxy XInput1_4.dll; tested in two early-game fights and with scripted pad input. Internet play (Steam Remote Play) is not tried yet. MIT licensed. Details in the write-up.
   sources:
   - https://store.steampowered.com/app/3375780/Trails_in_the_Sky_1st_Chapter/
+  - https://github.com/ehiser95/trails-seat-router
   - https://github.com/cranebeaker/coop-anything/tree/main/games/trails-in-the-sky-1st-chapter
   checked: '2026-12-18'
   made_with_coop_anything: true
