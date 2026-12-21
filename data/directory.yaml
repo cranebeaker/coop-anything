@@ -9603,16 +9603,16 @@
     enemies: 'yes'
     world_state: partial
     items: per-player
-  players: '2'
-  networking: lan
+  players: 2-4
+  networking: direct-ip
   open_source: 'yes'
-  last_activity: '2026-10'
+  last_activity: '2026-12'
   qa: automated
-  notes: 'Two windows on one PC (TCP on 127.0.0.1), each player with their own run (money, jokers, deck, shop); the blind score is shared and the host picks blinds and skips. Options for shared hand levels, both skip tags to both, shared secret hands. Co-op state lives in the game save, so Continue works after a crash of either window. Lovely 0.9.0, no Steamodded; text in all 15 game languages. Bot suite of 14 scenarios with real game clients (restarts, tag stacks, out-of-hands), plus playtests to ante 8. MIT.'
+  notes: '2-4 players: windows on one PC, players joining by IP over a VPN (Radmin, ZeroTier) or LAN, or both; the host relays everyone over TCP 22123. Each player has their own run (money, jokers, deck, shop); the blind score is shared and the host picks blinds and skips. Giving jokers, consumables and cards by drag-hold over a player''s plate, buying a shop joker for another player, optional shared bank, a live copy of another player''s screen (Tab). Works with Steamodded (modded decks, mod lists compared). Co-op state lives in the game save, so Continue works after a crash. Lovely 0.9.0; text in all 15 game languages. Bot clients with log checks per feature, plus playtests to ante 8 with 2 players and a 3-player network playtest. MIT.'
   sources:
   - https://github.com/dobrodeetel/balatro-duo
   - https://github.com/cranebeaker/coop-anything/tree/main/games/balatro
-  checked: '2026-11-16'
+  checked: '2026-12-21'
   made_with_coop_anything: true
 - game: Balatro
   year: 2024

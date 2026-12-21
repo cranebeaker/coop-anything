@@ -573,6 +573,34 @@ QA 0.6.3 (bots):
    - Secret hands scenario `-HostShopLag 6 -Secret -Planets` 46/46.
    - Full suite not rerun.
 
+## 0.6.5 (2026-12-02), from a playtest of 0.6.4
+1. Orbital Tag from the partner, copied by an own Double Tag, gave +3 levels, not +6.
+   - Cause: `D.peer_tag` did `add_tag(tag)` and then fired only that tag
+     (`apply_to_run{type='immediate'}`) at once. A Double Tag reacts to `tag_add` and adds
+     its copy in the callback of its `yep` animation, so the copy came later and nothing
+     fired it. The game's own skip fires every tag in a queued event after the animations
+     (`button_callbacks.lua` ~2764).
+   - Fix: fire all tags in an event that first waits for tag locks (a Double Tag holds
+     `G.CONTROLLER.locks[ID]` until its copy is in), at most 5 s.
+   - Bot scenario `-Orbital`: guest Small tag Orbital plus a starting Double Tag; host Small
+     tag Double; the host skips Small at ante 1.
+     - With `-OldTag` (0.6.4 behaviour): host `extra_levels=3 unfired=1`, the user's report.
+     - Fixed: host 6, guest 9 (its own Double and the host's received Double both copied
+       its Orbital), none unfired. 43/43.
+2. Found by that scenario: a double count when one side enters a blind late.
+   - The guest entered round 1 while the host's hand was still counting. On joining it
+     asks for the partner's total (`tot`).
+   - `send_tot` included the host's not-yet-flushed hand (`unsent`), and the same points
+     came again as `sc` a second later: guest 1920 vs host 960.
+   - Fix: `tot` carries only `r.mine`, what already went out as `sc`. A counting hand
+     always follows as its own `sc`, and TCP keeps the order.
+3. Burnt Joker did not share its level up. This is the setting, not a bug: with
+   `levels=planets` (default) only Planet cards and Black Hole are shared.
+   - With `levels=all` it works. Bot scenario `-Burnt -Levels all`: the guest gets a Burnt
+     Joker and discards first each round; 4 level ups shared, 4 received. This was the
+     first bot test of `levels=all`.
+4. Full suite, now 16 scenarios: 16/16 passed (46, 46, 41, 48, 39, 20, 30, 17, 25, 41, 46, 40, 73, 44, 43, 41 checks).
+
 ## Network play
 - Steam store categories for 2379780 have no Remote Play Together (only Single-player,
   Full controller support, DualSense, Steam Cloud, Family Sharing...). So Steam does not
@@ -586,14 +614,280 @@ QA 0.6.3 (bots):
   `address`, `bind`), but there is no UI for it, and same-PC parts (window placement, the
   gamepad split, the host opening the guest window) assume one PC.
 
+## 0.7.0 (in progress, 2026-12-02): 2-4 players, on one PC and over the network
+Asked for by the playtesters: their friends bought the game; they want split (windows on one PC),
+split + network, and network only, with up to 4 players.
+
+Design (derived from the 0.6 code, not tested by people yet):
+- One model for all three: the host listens, every other window is a guest with one TCP
+  connection to the host, whether it runs on the same PC or comes over a VPN (Radmin,
+  ZeroTier) or LAN. The host passes each guest's messages on to the other guests (all but
+  `hb`, `hi`, `need`, `wish`), so every message carries its sender `f=<uid>`.
+- Player id (`uid`) is random per save folder (`duo_uid.txt`), so a restarted window is the
+  same player and the save's per-player score parts (`G.GAME.duo.theirs_by`) still match.
+  The host gives slots 1-4 (1 = host) and sends a roster (`ros`) whenever it changes.
+- Everything that was "the partner" became "every other player": the round score keeps one
+  part per player (`r.p[uid]`: theirs, pending, status, playing); a round ends when every
+  connected player has a status (or left 90 s ago, or is not in the round); the host may
+  pick a blind only when every player is ready; the host lines its blind screen up with
+  the player furthest along, a guest only with the host.
+- Up to three other players' skip tags under one's own on the blind screen (playtesters'
+  layout: one big + 3 small with names), so 4 players at most.
+- Local windows 2-4 keep their saves in `%APPDATA%\BalatroDuo\P2..P4` (LÖVE accepts a nested
+  identity; checked: `setIdentity('BalatroDuo/P9')` created `BalatroDuo\P9\settings.jkr`). 0.6's
+  `%APPDATA%\BalatroDuoP2` is copied over once. A player over the network keeps the
+  game's normal folder.
+- Gamepads: only split between windows on the same PC (window k gets pad k-1, the host the
+  last one; or the host #1). A window alone on its PC takes any pad.
+- The game's text field (`create_text_input`) turns `0` into `O` (it is built for seeds,
+  `G.FUNCS.text_input_key`), so the join dialog takes keys itself (love.textinput).
+
+Bot runs (2026-12-02, 0.7.0 code):
+1. Two players, `run_suite.ps1`: 39/39 checks, 5 rounds, totals equal each round. The
+   guest's 0.6 folder `BalatroDuoP2` was copied into `BalatroDuo\P2` on its first start.
+2. Three players, `run_suite.ps1 -Players 3 -Net`: the host listens on every address
+   (`--duo-bind *`), window 2 joins on 127.0.0.1, player 3 starts with `--duo-join <LAN IP>`
+   (own `Balatro` save folder, like a friend's PC) and connects from 192.168.x.x. 63/63
+   checks: same run, deck, blinds and skips on all three, each round's total equal on all
+   three (e.g. r4 400 = 240 + 84 + 76), every player received both other players' skip tags.
+3. Menu screenshots (`lang_test.ps1 -Langs ru,en-us`): main CO-OP menu, join dialog, host
+   menu with "Address for friends: 192.168.x.x", "What is shared..." with the new option.
+
+Not covered yet: a network player's window crashing and rejoining, 4 players, the blind
+screen with 2-3 partner tags seen on screen (the bot window cut the blind panels off),
+typing in the join dialog by hand, Radmin VPN between two real PCs.
+
+## 0.7.1 (2026-12-03), from the first 3-player playtest of 0.7.0 (2 windows + 1 over the network)
+Playtesters: connecting over Radmin worked first time; a few small desyncs. Logs of the host and
+window 2 (the network player's log stayed on the friend's PC).
+
+1. **Votes vanished.** The host's wish display dropped a wish after 30 s
+   (`now - D.wish.t > 30`), so a host coming back from the shop found nothing. Now a wish
+   lasts while its blind is still open (same round, not Skipped/Defeated). Wishes go to
+   every player (relayed like the rest) and show as coloured player flags over that
+   blind's Select button and next to Skip, on every player's blind screen.
+2. **Status bar.** The host's "not ready" line named only the first player in the shop, and
+   guests only saw "waiting for the host". Now every player not on the blind screen is
+   listed with where they are, on the host and the guests; with 3-4 players the score line
+   lists each player (playtesters' naming: you / host / P2..P4).
+3. **Skip tags ~5 s late.** `D.peer_tag` waited in a *blocking* event for Double Tag locks.
+   When two players' tags arrived close together, the second Double Tag copy animation
+   (`Tag:apply_to_run` `tag_add` -> `yep`) was queued after that event and could not run
+   until the 5 s limit. The wait is now a non-blocking event and only looks at Double Tag
+   locks. Bot run (3 players, Double + Charm tags): tags fired 1.0-2.1 s after arriving.
+4. **Frame drop in the gamepad window (window 2).** One drop in a ~2.5 h session:
+   `PERF fps=26.9 game_ms=23.20` in the minute before the player went to the menu and
+   continued; 60 fps again after. Lua memory of that window grew to 304 MB within one run
+   (host: under 90 MB) and fell to 15 MB on the continue. Same pattern as 0.6.3 (8 -> 140 MB
+   within a run). Cause unknown. Added `D.heap_census`: past 200 MB (at most every 20 min)
+   it walks everything reachable from `_G` (tables and function upvalues) and logs table
+   counts by path, objects by class and removed objects still held (`CENSUS` lines).
+   0.1 s at 12 MB in a bot run.
+5. Bot runs: 3 players with votes, tag stacks and the census forced on
+   (`run_suite.ps1 -Players 3 -Net -Wish -TestTags -CensusMb 5`): 72/72 checks after fixing
+   the checker's 2-player wish count. Screenshots of the flags by `tools/vote_shot.ps1`.
+
+## 0.7.2 (2026-12-04): giving jokers, and fixes from a 3-player playtest of 0.7.1
+1. **Giving jokers** (playtesters' design): drag a joker (mouse, or gamepad A held) and hold it
+   ~1 s over another player's plate under the joker row, then let go. Setting
+   off / room (no Eternal) / room_eternal / always. The card goes as `Card:save()`
+   (hex-encoded `STR_PACK`), the receiver loads it and calls `add_to_deck`; the giver
+   dissolves it (`Card:remove` -> `remove_from_deck`) only after `givok`, so a lost
+   connection can't lose or double it. Game bug found on the way: `Card:load` sets
+   `VT.h = T.H` (nil); after a save load `CardArea:hard_set_cards` hides it, a card loaded
+   alone crashed at the next draw (`card.lua:4382`). Fixed with `hard_set_T`.
+   Bot run (`run_suite.ps1 -Give`): 46/46, guest -> host rented Juggler (rental kept, hand
+   size 9 -> 8 on the guest, 9 on the host), Eternal held back under "room", host -> guest
+   Egg through the plate and hold.
+2. **Local windows didn't open when a network player joined first.** `D.on_hello` cleared
+   the pending "Play together" launch (0.6: a hello meant the guest window was back).
+   Removed; the launch skips each local window already connected. Bot check: friend
+   joined at 4.0 s, the host opened window 2 at 6.4 s, it joined as slot 3.
+3. **Vote flags missing after a pack.** A pack opened on the blind screen returns to the
+   blind screen built before it; the redraw flag was dropped while in the pack. Now it is
+   kept and the screen is rebuilt on return. 3-player bot run with votes and pack tags:
+   72/72, flags shown after the packs.
+4. **Status bar:** each player's score in their flag colour, "name: points" (playtesters read
+   "P2 222" as 2222).
+
+## 0.7.3 (2026-12-05): viewing the other players' screens
+Playtesters' design: an in-game window (no OS window), ~85% of the screen, Tab (gamepad
+Select/Back, unused by the game; Tab is only bound in the game's debug build) cycles the
+other players in slot order and then closes, the same for everybody; Esc / B closes;
+the own game is blocked under it like under a menu. Only the game itself is mirrored,
+not the player's menus.
+- Built from the game's own pieces: `G.FUNCS.overlay_menu` with
+  `create_UIBox_generic_options`, and CardAreas of `type = 'title'` filled with real
+  cards loaded from the watched player's `Card:save()` (as the collection screen does),
+  so hovering shows the card text.
+- A `title` CardArea spaces its cards by `area.card_w` (default `G.CARD_W`): scaled-down
+  cards bunched up in the middle until `card_w` was set to the scaled width.
+- The window's cards are marked `duo_view`; `Card:remove` outside a menu clears
+  `G.GAME.used_jokers` for jokers the player doesn't hold, so they are removed as if a menu
+  were open.
+- Sync: the viewer sends `watch` every 3 s; the watched player sends `view` (STR_PACK,
+  zlib, base64) every 0.5 s when it changed, only while watched. The deck (all
+  `G.playing_cards`) only when the viewer switched to it.
+- Bot runs (3 players, one over the LAN address): the host in its shop viewed P2 (P2 in
+  its shop: shop jokers, voucher, packs), P2's deck (52 cards by suit), P3, then its own
+  table again; window 2 viewed the host mid-round (hand 8, then 6 after the host played).
+
+## 0.7.4 (2026-12-05): the view as a copy of the other player's screen
+Playtesters: the 0.7.3 card window works, but should look like the player's real screen, with
+the elements where the game has them (also needed for showing cursors later). A replay
+of the player's inputs on a second copy of the game was ruled out: Balatro keeps one
+global game state (`G`, `G.GAME`, `G.hand`, `G.E_MANAGER`...), so a second game needs a
+second process, some randomness bypasses the seed (`Tag:apply_to_run` Charm uses
+`math.random`), and any divergence would silently show the wrong game.
+What 0.7.4 does instead:
+- Hide the own table (every parentless UIBox / CardArea / Card gets `states.visible =
+  false`, every frame while viewing). Hidden objects are not drawn, so they never enter
+  `G.DRAW_HASH`: no mouse collision, and `is_node_focusable` needs `visible`, so no
+  gamepad focus either. The own game is not paused (`G.SETTINGS.paused` sets `dt = 0`,
+  which would also freeze the copy's card movement).
+- Copy CardAreas at the real areas' `T` (jokers, consumables, hand, play, deck,
+  discard) with the real types; cards kept alive by `sort_id` between snapshots, so the
+  engine animates them: `highlighted` raises a card, moving a card to another area flies
+  it there, new hand cards start at the deck, gone cards fly to the copy's discard area.
+- The game's own builders with the watched player's data: `create_UIBox_HUD`,
+  `G.UIDEF.shop`, `create_UIBox_blind_select`, the pack builders, called with `G.GAME`
+  swapped for a stand-in (their numbers, `__index` to ours) and their global side
+  effects caught (`G.shop_jokers`, `G.SHOP_SIGN`, `G.blind_select_opts`, `G.pack_cards`
+  restored after); every `button` / `func` / `focus_args` is cut from the definitions.
+- A UIBox draws its children before itself, so a child box ends up under its parent;
+  boxes that must be on top get `attention_text = true` (drawn after all cards).
+- Bot runs (3 players): host viewing P2 in its shop (shop sign, HUD, shop with prices,
+  jokers, deck 52/52), P3 on its blind screen (Defeated / Select / Upcoming, tags), and
+  window 2 viewing the host mid-round (blind and target, "Scoring...", Pair 30 x 6 while
+  counting, the played pair in the middle, the hand, deck 44/52).
+
+## 0.7.5 (2026-12-06): frame drop cause, view fixes
+
+- Observed: the frame drop in long sessions came from removed objects piling up in
+  `G.STAGE_OBJECTS[G.STAGE]`; `Node:remove` searches that list linearly. The 0.6.3 sweep
+  marked dead UIElements REMOVED but never took them out of it. Now purged every 10 s.
+- Fixed: crash when the watched player left the shop (a queued `create_UIBox_blind_select`
+  event touched a nil `G.blind_prompt_box`; builder globals are now lent until replaced),
+  own table hidden after closing the view, live Select/Skip buttons inside the copy
+  (nested UIBoxes now stripped of buttons), Negative jokers refused when slots were full.
+- Test: 3 players with view, emulated pad and jokers, 63/63.
+
+## 0.7.6 (2026-12-06): shared bank, buying a joker for another player
+
+- Shared bank (off by default): `ease_dollars` is the only place the game changes money,
+  so the mod hooks it and sends each change to the others. Every player still earns
+  their own blind reward and interest, all into one amount. The host sends its total
+  after 3 s without money changes; a player whose number differs takes it.
+- Buying for another player (on by default): drag a shop joker and hold it over a
+  player's plate. It goes through the joker-giving path; the price is taken only when
+  the receiver confirms.
+- Test: 3 players over the network with `-Bank`, 72/72, money equal at all five blind
+  picks (4/22/58/100/137), window 2 bought a joker for the host.
+
+## 0.7.7-0.7.8 (2026-12-07/08): giving consumables and playing cards, deck in the view
+
+- Giving consumables (setting off / if there is room / always) and playing cards: from
+  the hand during a round (plates show only when the card is dragged up, so sorting the
+  hand sideways sends nothing), and from one's own deck window. The card leaves the
+  giver's deck, hand or discard pile and goes into the receiver's deck.
+- In the deck window the game shows copies (`copy_card`), so a hook marks each copy with
+  its real card; the plates are drawn over the overlay by wrapping
+  `G.OVERLAY_MENU.draw` inside `Game:draw`.
+- Deck in the view: the game's own `view_deck` built once from the watched player's
+  cards (not live).
+- Bug found: building copy cards for the view outside a menu marked those jokers in
+  `G.GAME.used_jokers` (`Card:set_ability`), so jokers one had only looked at left one's
+  own shop pool. Copies are now made under `OVERLAY_MENU`, and stale keys are freed at
+  each shop.
+- Bot runs: 2 windows `-Give -View` 46/46 (consumable, hand card and deck-window give);
+  a screenshot shows the plates over the deck window.
+
+## 0.8.0 (2026-12-08): Steamodded
+
+- Tested with Steamodded 26.1002.0 (GPL-3, source zip from its GitHub releases) on
+  Lovely 0.9.0. Three places needed changes:
+  - Steamodded's `select_blind` reads `e.UIBox`;
+  - its score line goes through `SMODS.calculate_round_score` (a second pattern patch);
+  - its booster state is 999 (`SMODS_BOOSTER_OPENED`), and the view builds that pack
+    through `center:create_UIBox` with a stand-in `SMODS.OPENED_BOOSTER`.
+- Modded decks: the host's pick goes to everyone.
+- The `hi` message carries the Steamodded mod list (`md=`); on a difference each side is
+  told what it lacks.
+- A test deck mod (all cards Glass) is used only by the bots (`-Smods -HostDeck`).
+- Bot runs: Steamodded with view 39/39, vanilla 46/46.
+
+## 0.8.1 (2026-12-08): two score races, found with a fast-scoring mod
+
+Another mod that skips the score count (Fast Score) made two races in the shared score
+show up often:
+
+1. Points of another player that arrived after the own last hand but before
+   `end_round` were left as `pending` and never added: host 171 vs guest 156. Pending
+   points are now applied in the new-round branch before the win is computed.
+2. The round could close while another player's hand was still in flight: their `pl`
+   (Play pressed) message comes before their `sc` (score), and with no count to wait
+   for, the own win was decided first.
+   - Fix: after an own win, `update_hand_played` waits (the patched event returns
+     false, so the game retries it every frame) until the own `sc` has gone out, plus
+     1.0 s.
+   - It waits only while another online player in this round has no status yet, and at
+     most 10 s.
+   - Logged as `GRACE r=N waited X s`: about 0.25 s with the normal count, about 0.95 s
+     with fast scoring.
+
+Bot runs, with the fast-scoring mod's own workarounds turned off: 2 players x2 and 3
+players x2, 39/39 each; vanilla 2 players 39/39, 2 players over LAN 39/39.
+
+## 0.8.2 (2026-12-11), from a playtest of 0.8.1; published 2026-12-21
+
+1. **Shared bank jumping** (reported: with many jokers the guest's money rose, then fell
+   back to the host's).
+   - Cause: `ease_dollars(mod)` without `instant` queues an event, so a hand's money
+     (Gold cards, money jokers) lands during the count, which can take longer than 3 s.
+     The host sent its total while its own money was still queued, and the guest took it
+     and then added its own queued money again.
+   - Fix: the mod tags its own queued money events. No total is sent, and no total is
+     taken, while any of them is pending. Money from other players lands at once
+     (`instant`).
+   - Test: `-Bank` makes window 2 earn $3 that lands 5 s late in rounds 1-2, and fails
+     on any `BANK fix` line.
+     - With the old behaviour: `BANK fix 4 -> 7`, `10 -> 7`, ...
+     - Fixed: 50/50, money equal at every blind pick.
+2. **A given joker could not be reached with a gamepad.**
+   - Cause: `Node` stores `created_on_pause = G.SETTINGS.paused`, and
+     `Controller:is_node_focusable` skips nodes whose flag differs from the current
+     pause. A card received while the deck window, the view or a menu was open was
+     created "on pause", so after closing it the gamepad skipped it.
+   - Fix: the flag is cleared on received cards.
+   - Not bot-tested (needs a real gamepad press on that card).
+3. **Viewing a player who has a Tarot pack open:** the pack cards hid behind the hand.
+   - Cause: `CardArea:align_cards` for the hand reads the global `G.STATE` (a pack
+     state fans the hand lower) and the global `G.hand.T.y`, i.e. the viewer's own
+     state.
+   - Fix: the copy hand is aligned with the watched player's state, and the copy panels
+     hang on the copy hand.
+   - Test: the guest views the host's pack from its blind screen; the screenshot
+     matches the host's own pack screen. 41/41.
+4. Reported hand-level desync between players: not reproduced. Planet levels are shared
+   correctly in the bots. Likely levels from Space Joker or Burnt Joker, which are
+   shared only with `levels=all`. Waiting for logs.
+5. Every text since 0.7 is translated into the 12 other game languages (screenshots of
+   the menus in all 15). With Steamodded the mod has its own entry in the Mods list
+   (`BalatroDuo.json`, `main_file` loaded only by Steamodded) with a localized
+   description and a Config tab button to the CO-OP menu.
+6. Steam must be running on the test machine: without it `Balatro.exe` quits at about
+   2 s ("Couldn't connect to steam" on stdout), with no Lua error.
+
 ## Not covered yet
 - Tags with immediate effects other than Double/Meteor, Orbital Tag copy, and pack tags
   opening on the host mid blind screen with a person at the controls.
 - Window placement with two monitors: the test machine shows one display, so only one monitor was checked. Checked by hand there with `tools/win_test.ps1` (separate profile `wt`): first start → both halves; guest moved with SetWindowPos → after a restart `place restore 884x561 at 208,181`. Host switched to Borderless in the game's Video menu → after a restart `place keep Borderless display 1`, guest still restored. The game's Video menu showed "Windowed" after a halves arrange (the old mismatch is gone). The CO-OP menu, the "What is shared..." submenu and its Back button render.
-- Hand levels shared with `all` (Space Joker, Burnt Joker, Orbital Tag) are not bot-tested; only Planet and Black Hole are.
+- Hand levels from Space Joker with `levels=all` (Burnt Joker and Orbital Tag are bot-tested since 0.6.5).
+- Giving a card and then reaching it with a real gamepad (0.8.2 fix 2).
+- Steamodded over the network (bots ran it on one PC only); shared bank with real people since 0.8.2.
 - Gamepad input in the unfocused window (needs a person pressing buttons).
 - Antes past 2, jokers that read the score (Mr. Bones). Hieroglyph/Petroglyph are
   bot-tested through `Card:apply_to_run` only, not bought from a real shop.
-- The guest frame drop over long sessions (see 0.6.3, item 6).
+- A long session after the 0.7.5 frame-drop fix (cause found in the logs, see 0.7.5; no long-session log checked since).
 - Mid-run quit and continue beyond the antes 1-2 bot runs (Continue itself is covered, see 0.6.0 above).
 - Install into the real game folder.

@@ -4,16 +4,22 @@
 |---|---|
 | Engine | LÖVE 11 (fused exe: `love.exe` + a zip of Lua sources), LuaJIT, luasteam |
 | Versions tested | Steam, appid 2379780, build 17459173, version 1.0.1o-FULL, `Balatro.exe` SHA-256 `0d75fe164accf3312734d4b37ac98788dd15f0b8e4f9bb8b7f90c4e59de93f47`, Windows 10 x64 |
-| Projects | [Balatro Duo](https://github.com/dobrodeetel/balatro-duo) (local co-op on one PC, release 0.6.4), directory entry "Balatro Duo"; [BalatroCoop](https://thunderstore.io/c/balatro/p/GUANZHUTAFEI/BalatroCoop/) (LAN, same run), directory entry "BalatroCoop" |
-| QA level | automated (bot clients, 14 scenarios incl. crashes, restarts, tag stacks, boss rerolls, a paused score count, ante vouchers and a second run in one session) plus playtests to ante 8 |
-| Last updated | 2026-11-16 |
+| Projects | [Balatro Duo](https://github.com/dobrodeetel/balatro-duo) (2-4 players on one PC and/or over the network, release 0.8.2), directory entry "Balatro Duo"; [BalatroCoop](https://thunderstore.io/c/balatro/p/GUANZHUTAFEI/BalatroCoop/) (LAN, same run), directory entry "BalatroCoop" |
+| QA level | automated (bot clients, 16 scenarios incl. crashes, restarts, tag stacks, boss rerolls, a paused score count, ante vouchers and a second run in one session, plus per-feature runs for 3 players over LAN, giving, shared bank, the view and Steamodded) plus playtests to ante 8 (2 players) and with 3 players over Radmin VPN |
+| Last updated | 2026-12-21 |
 
 ## Where things stand
 
-Two people can play Balatro together on one PC with Balatro Duo: two windows, each player
-with their own run, one shared blind score, the host picking blinds. Continuing after a crash
-or restart of either window works. Playtesters played several sessions to ante 8 with a mouse
-and a DualSense; a gamepad in the window without focus is not covered by tests.
+Two to four people can play Balatro together with Balatro Duo: windows on one PC, players
+joining the host by IP over a VPN or LAN, or both. Each player has their own run, the blind
+score is shared, the host picks blinds. Players can give each other jokers, consumables and
+playing cards, buy a shop joker for someone else, share one bank (optional), and watch a
+live copy of another player's screen. It works alone (Lovely) or with Steamodded. Continuing
+after a crash or restart works.
+
+Playtesters played several 2-player sessions to ante 8 with a mouse and a DualSense, and
+3-player sessions with two windows on one PC and a third player over Radmin VPN. A gamepad
+in the window without focus is not covered by tests.
 
 ## Existing work
 
@@ -50,13 +56,17 @@ and a DualSense; a gamepad in the window without focus is not covered by tests.
 
 ## What we changed
 
-All in [Balatro Duo](https://github.com/dobrodeetel/balatro-duo): `lovely.toml` (6 pattern
-patches) and `duo.lua` appended to `main.lua`. Details, root causes and every bug the tests
+All in [Balatro Duo](https://github.com/dobrodeetel/balatro-duo): `lovely.toml` (pattern
+patches) and `duo_lang.lua` + `duo.lua` appended to `main.lua`; `BalatroDuo.json` + `smods.lua`
+only give it an entry in Steamodded's Mods list. Details, root causes and every bug the tests
 found: [NOTES.md](NOTES.md).
 
-- Two windows, TCP on 127.0.0.1:22123, one text line per message. The second window has its
-  own save identity (`BalatroDuoP2`). Gamepads are split between the windows (SDL background
-  events), and the unfocused window ignores the mouse.
+- 2-4 players, TCP 22123, one text line per message. The host listens; every other window
+  or network player is a guest with one connection, and the host relays guests' messages
+  (each carries its sender's id). Windows 2-4 on the same PC have their own save identity
+  (`BalatroDuo/P2..P4`). Gamepads are split between windows on one PC (SDL background
+  events), and an unfocused window ignores the mouse. A network player types the host's
+  address in a join dialog (the game's own text field turns `0` into `O`).
 - Shared blind score: own points go to the partner only after they counted into the own
   total. A won round waits for a partner hand that is still counting. Out of hands: wait for
   the partner without locking input.
@@ -80,6 +90,21 @@ found: [NOTES.md](NOTES.md).
   partner is already in. A dead guest window is reopened by the host.
 - Secret hand messages carry the run id, so a hand from the previous run cannot reach the
   next one.
+- Giving: drag a joker, consumable or playing card (from the hand or from the deck window)
+  and hold it over another player's plate. The card leaves the giver only once the receiver
+  confirms, so a dropped connection neither loses nor doubles it. A shop joker can be bought
+  for another player the same way. Host settings decide what may be given.
+- Shared bank (off by default): `ease_dollars` is the only place the game changes money; each
+  change goes to the others, and the host's total corrects drift once no money event is
+  still queued.
+- Viewing (Tab / gamepad Select): the own table is hidden and a copy of the other player's
+  table stands in the same places, built with the game's own HUD, shop, blind screen and
+  pack builders over a stand-in `G.GAME`, with all buttons cut. Cards are kept between
+  snapshots so the engine animates their moves.
+- Steamodded: modded decks, its booster state and scoring line are handled; players' mod
+  lists are compared on connect.
+- Long sessions: removed objects are taken out of `G.STAGE_OBJECTS` and `G.MOVEABLES`
+  every 10 s (the game searches those lists linearly), which fixed a frame drop.
 - Text in all 15 game languages (`duo_lang.lua`), using the game's own terms.
 
 ## QA
@@ -108,6 +133,18 @@ found: [NOTES.md](NOTES.md).
     while the host was still in the shop was dropped). After the fix, the wish scenario
     passed 4 runs in a row (48/48); the full suite was not run again.
 - 0.6.4 (2026-11-16): second run in one session 44/44, secret hands 46/46.
+- 0.6.5 (2026-12-02): 16/16 passed (46, 46, 41, 48, 39, 20, 30, 17, 25, 41, 46, 40, 73, 44,
+  43, 41 checks). The full suite was not rerun after that.
+- 0.7.x-0.8.2 (2026-12-02 to 12-11), per feature:
+  - 3 players, the third joining over the LAN IP with its own save folder: 63/63;
+  - joker, consumable and card giving 46/46;
+  - shared bank with 3 players over the network 72/72;
+  - shared bank with $3 landing 5 s late 50/50 (with the 0.8.1 behaviour it fails with
+    `BANK fix` lines);
+  - view of a pack 41/41 with a screenshot check;
+  - Steamodded with view 39/39;
+  - with a fast-scoring mod 39/39 (2 and 3 players, twice each).
+- `tools/lang_test.ps1`: menu screenshots in all 15 languages.
 - Long sessions are checked in the logs: `PERF` (fps, ms per frame, memory, object
   counts), `MOVE` (census of `G.MOVEABLES`), `PROF` (sampling profiler when the game
   update is slow), `LEAK` (UI elements taken out of the update).
@@ -115,10 +152,15 @@ found: [NOTES.md](NOTES.md).
 ## How to play
 
 Download the zip from the [releases](https://github.com/dobrodeetel/balatro-duo/releases), run
-`Install.cmd`, start Balatro from Steam, main menu -> CO-OP -> Play together (2 windows).
-Host: mouse and keyboard; guest: gamepad #1.
+`Install.cmd`, start Balatro from Steam, main menu -> CO-OP -> Play together (N windows).
+Host: mouse and keyboard; other windows: one gamepad each.
 
-Over the internet: stream the guest window to a friend with a game streaming tool such as
+Over the network: everyone with their own copy of the game and the same mod version joins
+one VPN network ([Radmin VPN](https://www.radmin-vpn.com) was used in playtests) or a LAN.
+The host turns on "Players from other PCs" and allows the firewall prompt; the others use
+"Join by address" with the host's VPN address.
+
+Without a second copy of the game: stream the guest window to a friend with a game streaming tool such as
 [Parsec](https://parsec.app) (free for personal use) or
 [Sunshine](https://github.com/LizardByte/Sunshine) + [Moonlight](https://moonlight-stream.org);
 the friend's gamepad shows up on the host's PC and drives the guest window. Only the host needs
@@ -135,6 +177,10 @@ the game. Balatro has no Steam Remote Play Together (not among its Steam feature
   - Bots in gamepad mode did not reproduce it.
 
 - Gamepad presses in the window without focus are not covered by tests.
+- Steamodded over the network was bot-tested on one PC only; every player needs the same
+  mods.
+- A hand-level desync was reported once in a 0.8.1 playtest and not reproduced (likely Space
+  Joker or Burnt Joker levels, which are shared only with `levels=all`).
 - Continue and catch-up were bot-tested on antes 1-2 only.
 - A side that continued an older save replays that round alone (the partner already finished it).
 - Starting a second window from Steam while one runs opens it with the host's profile.
@@ -142,7 +188,6 @@ the game. Balatro has no Steam Remote Play Together (not among its Steam feature
 ## Next steps
 
 - Bot scenarios for higher antes.
-- Native online play with a copy of the game on each PC: the protocol is plain TCP and the
-  address is in `duo_config.txt`, but there is no join-by-address UI, and window placement and
-  the gamepad split assume one PC. Balatro's `luasteam.dll` has no networking (only overlay,
-  rich presence and user stats), so Steam P2P would mean calling `steam_api64.dll` through FFI.
+- Joining without a VPN: Balatro's `luasteam.dll` has no networking (only overlay, rich
+  presence and user stats), so Steam P2P would mean calling `steam_api64.dll` through FFI.
+- Showing each player's cursor in the view; giving money.
