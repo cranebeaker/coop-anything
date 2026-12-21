@@ -94,6 +94,32 @@
   sources:
   - https://github.com/roman-dzieciol/ue-deus-ex-coop
   checked: '2026-10-16'
+- game: GORN 2
+  year: 2025
+  engine: Unity 6 (IL2CPP)
+  project: GornCoop
+  url: https://github.com/dobrodeetel/gorn2-coop
+  other_urls:
+  - https://github.com/cranebeaker/coop-anything/tree/main/games/gorn-2
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: 'no'
+    enemies: 'yes'
+    world_state: unknown
+    items: per-player
+  players: 1 VR + 1-4 gamepads
+  networking: lan
+  open_source: 'yes'
+  last_activity: '2026-12'
+  qa: automated
+  notes: 'Asymmetric local party mode in one game process: the VR player plays as usual, up to four gamepad players take over arena gladiators with split screen in the monitor window (11 layouts). Hub custom-game arenas only, no story. 0.8.0 adds spin, jump attack, kick, target lock and one attack per press. Remote pad players need a streaming tool such as Parsec. MelonLoader 0.7.3; bot tests with SteamVR null headset (party_test 12/12 in 3 of 4 runs, moves_test 31/32). MIT.'
+  sources:
+  - https://github.com/dobrodeetel/gorn2-coop
+  - https://github.com/cranebeaker/coop-anything/tree/main/games/gorn-2
+  checked: '2026-12-21'
+  made_with_coop_anything: true
 - game: System Shock 2
   year: 1999
   engine: Dark Engine (Thief engine fork)
