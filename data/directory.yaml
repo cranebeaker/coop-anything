@@ -4032,6 +4032,35 @@
   - https://www.nexusmods.com/farcry3/mods/262
   - https://www.dsogaming.com/news/there-is-now-a-co-op-mod-for-far-cry-3-that-you-can-download
   checked: 2026-10-16
+- game: Far Cry 3
+  year: 2012
+  engine: Dunia
+  project: FarCry3Coop (Bantila)
+  url: https://github.com/Bantila/FarCry3Coop
+  other_urls:
+  - https://github.com/Bantila/FarCryCoop
+  kind: mod
+  status: prototype
+  coop_scope:
+    players_visible: unknown
+    story: unknown
+    enemies: unknown
+    world_state: unknown
+    items: unknown
+  players: "4"
+  networking: steam-relay
+  open_source: yes
+  last_activity: 2026-11
+  qa: none
+  notes: Research project targeting full story-campaign co-op for 4 players joined by Steam invite. H1 probe
+    (dinput8.dll) forces co-op session id 0x43521e6f into FC3.dll globals; engine never overwrites it.
+    Transport A (engine's Storm/RendezVous netcode) is service-bound - no LAN/loopback reachable offline.
+    Transport B (custom netcode over the game's own Winsock/lan via storm::echo) is the path forward.
+    Single-instance only on one PC; two-client walk test not yet run. Scripts build test copies outside Steam,
+    patch DLL copies, rebuild patch.dat/fat. MIT license. See games/far-cry-3/NOTES.md and PLAN.md.
+  sources:
+  - https://github.com/Bantila/FarCry3Coop
+  checked: 2026-12-22
 - game: Far Cry 4
   year: 2014
   engine: Dunia
