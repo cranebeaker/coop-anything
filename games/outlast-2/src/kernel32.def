@@ -6,16 +6,27 @@ EXPORTS
     DisableThreadLibraryCalls
     ExitProcess
     GetCurrentProcessId
+    GetEnvironmentVariableA
     GetLocalTime
     GetModuleFileNameA
     GetModuleHandleA
     GetProcAddress
     GetStdHandle
     GetSystemDirectoryA
+    GetTickCount
     LoadLibraryA
+    ReadFile
     SetFilePointer
     Sleep
     VirtualAlloc
     VirtualFree
     VirtualProtect
+    VirtualQuery
     WriteFile
+    GetCurrentThreadId
+    GetThreadContext
+    OpenThread
+    ResumeThread
+    SuspendThread
+    GetProcessHeap
+    HeapSize

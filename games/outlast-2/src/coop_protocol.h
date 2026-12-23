@@ -26,6 +26,8 @@
 #define COOP_PKT_ENEMY_STATE   0x04 // reliable, host -> clients (AI state, chase target)
 #define COOP_PKT_JOIN          0x05 // reliable, client -> host (room join / late join)
 #define COOP_PKT_HEARTBEAT     0x06 // unreliable, 1 Hz keep-alive
+#define COOP_PKT_EVENT_ACK     0x07 // comp326: reliable, client -> host confirm for kind 2/3 events
+#define COOP_PKT_CUTSCENE      0x08 // comp327: reliable, host -> client cutscene start (ack via COOP_PKT_EVENT_ACK kind 4)
 
 // Player movement / state flags (u8 flags byte)
 #define COOP_FLAG_CROUCH     0x01
@@ -61,8 +63,13 @@ typedef struct CoopPlayerState {
     unsigned char  stamina; // 0-100
     float          pos[3];  // world position (UE3 coords)
     float          vel[3];  // velocity, for interpolation/physics prediction
-    float          yaw;     // rotation, degrees
+    float          yaw;     // view yaw, degrees
     float          pitch;   // head / camera pitch, degrees
+    float          bodyYaw; // hero body yaw from OLHero+0x98 (rotator units -> degrees)
+    float          animPhase; // comp267: sender's own gait cycle phase 0..1
+    unsigned char  animFam;   // comp267: pose family: 0 idle, 1 walk, 2 run, 3 crouch, 4 air
+    unsigned char  animRate;  // comp267: play rate x100 (cycles per second x100, informational)
+    unsigned char  animPad[2];
 } CoopPlayerState;
 
 typedef struct CoopWorldEvent {
@@ -72,7 +79,35 @@ typedef struct CoopWorldEvent {
     unsigned char  arg0;
     unsigned char  arg1;
     float          extra;   // event-specific (e.g., door angle, battery level)
+    char           fn[24];  // comp94: host ProcessEvent function name for checkpoint/story kinds 2/3 ("Activated"), zero for other kinds
+    char           name[48]; // comp326: watched object name for kind 2/3 (identity; ids are positional GObjects ordinals)
 } CoopWorldEvent;
+
+// comp326: client -> host confirm for kind 2/3 events (kind + name + serial).
+// result: 0 = NOT_READY (object not in client map), 1 = QUEUED, 2 = APPLIED (replay done or duplicate), 3 = FAILED.
+typedef struct CoopEventAck {
+    CoopPacketHeader hdr;
+    unsigned char  kind;
+    unsigned char  result;
+    unsigned char  serial;   // host per-object serial (CoopWorldEvent.arg1)
+    unsigned char  reserved;
+    unsigned int   nameHash; // FNV-1a of name, 24-bit (CoopWorldEvent.actorId/extra)
+    unsigned int   total;    // watched objects of this kind in the client GObjects
+    char           name[48];
+} CoopEventAck;
+
+typedef struct CoopCutscene {
+    CoopPacketHeader hdr;
+    unsigned char  phase;    // 1 = start (client starts its own Kismet cutscene by name)
+    unsigned char  flags;    // bit0 = end-state fallback allowed
+    unsigned char  serial;   // per-object start serial (matches the ACK serial)
+    unsigned char  cutIdx;   // cutscene table index + 1, or 0 = look up by name
+    unsigned int   nameHash; // 24-bit FNV-1a of the root object name
+    float          durMs;    // expected cutscene length in ms (0 = unknown)
+    float          hx, hy, hz; // host hero position at cutscene start (drift check)
+    float          hyaw;     // host hero yaw (deg)
+    char           name[48]; // root Kismet object name (e.g. OLSeqEvent_SpawnedAtCheckpoint_2)
+} CoopCutscene;
 
 typedef struct CoopLevelBarrier {
     CoopPacketHeader hdr;
@@ -103,6 +138,8 @@ static __inline unsigned int coop_packet_size(unsigned char type)
     case COOP_PKT_ENEMY_STATE:   return (unsigned int)sizeof(CoopEnemyState);
     case COOP_PKT_JOIN:
     case COOP_PKT_HEARTBEAT:     return (unsigned int)sizeof(CoopPacketHeader);
+    case COOP_PKT_EVENT_ACK:     return (unsigned int)sizeof(CoopEventAck);
+    case COOP_PKT_CUTSCENE:      return (unsigned int)sizeof(CoopCutscene);
     default:                     return 0;
     }
 }

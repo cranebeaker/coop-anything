@@ -148,6 +148,13 @@ static int handle_host_packet(CoopRelay* r, const void* data, int len,
         return 1;
     }
 
+    if (hdr->type == COOP_PKT_EVENT_ACK) {
+        // comp326: client -> host confirms are for the host only; never rebroadcast to other clients.
+        if (r->sink)
+            r->sink(r->sink_user, data, len, from, slot);
+        return 1;
+    }
+
     relay_to_others(r, slot, data, len);
     if (r->sink)
         r->sink(r->sink_user, data, len, from, slot);
@@ -222,6 +229,33 @@ int coop_relay_send_event(CoopRelay* r, const CoopWorldEvent* ev)
     if (!r->is_host)
         return coop_net_send(r->sock, &pkt, (int)sizeof(pkt), &r->host_addr) == (int)sizeof(pkt) ? 0 : -1;
 
+    return relay_to_others(r, -1, &pkt, (int)sizeof(pkt)) > 0 ? 0 : -1;
+}
+
+int coop_relay_send_ack(CoopRelay* r, const CoopEventAck* ack)
+{
+    if (!r->started || !ack || r->is_host) return -1;
+
+    CoopEventAck pkt = *ack;
+    pkt.hdr.magic = COOP_MAGIC;
+    pkt.hdr.version = COOP_PROTO_VERSION;
+    pkt.hdr.type = COOP_PKT_EVENT_ACK;
+    pkt.hdr.seq = r->seq++;
+    return coop_net_send(r->sock, &pkt, (int)sizeof(pkt), &r->host_addr) == (int)sizeof(pkt) ? 0 : -1;
+}
+
+int coop_relay_send_cutscene(CoopRelay* r, const CoopCutscene* cs)
+{
+    if (!r->started || !cs) return -1;
+
+    CoopCutscene pkt = *cs;
+    pkt.hdr.magic = COOP_MAGIC;
+    pkt.hdr.version = COOP_PROTO_VERSION;
+    pkt.hdr.type = COOP_PKT_CUTSCENE;
+    pkt.hdr.seq = r->seq++;
+
+    if (!r->is_host)
+        return coop_net_send(r->sock, &pkt, (int)sizeof(pkt), &r->host_addr) == (int)sizeof(pkt) ? 0 : -1;
     return relay_to_others(r, -1, &pkt, (int)sizeof(pkt)) > 0 ? 0 : -1;
 }
 
