@@ -77,6 +77,8 @@ __declspec(dllimport) BOOL WINAPI DisableThreadLibraryCalls(HMODULE hLibModule);
 __declspec(dllimport) HANDLE WINAPI CreateThread(void* lpThreadAttributes, size_t dwStackSize, DWORD (WINAPI *lpStartAddress)(LPVOID), LPVOID lpParameter, DWORD dwCreationFlags, DWORD* lpThreadId);
 __declspec(dllimport) HANDLE WINAPI CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, void* lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile);
 __declspec(dllimport) BOOL WINAPI WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, DWORD* lpNumberOfBytesWritten, void* lpOverlapped);
+__declspec(dllimport) BOOL WINAPI ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, DWORD* lpNumberOfBytesRead, void* lpOverlapped);
+#define OPEN_EXISTING 3
 __declspec(dllimport) DWORD WINAPI SetFilePointer(HANDLE hFile, long lDistanceToMove, long* lpDistanceToMoveHigh, DWORD dwMoveMethod);
 __declspec(dllimport) BOOL WINAPI CloseHandle(HANDLE hObject);
 __declspec(dllimport) void WINAPI GetLocalTime(LPSYSTEMTIME lpSystemTime);
@@ -85,9 +87,44 @@ __declspec(dllimport) LPVOID WINAPI VirtualAlloc(LPVOID lpAddress, size_t dwSize
 __declspec(dllimport) BOOL WINAPI VirtualFree(LPVOID lpAddress, size_t dwSize, DWORD dwFreeType);
 __declspec(dllimport) HANDLE WINAPI GetStdHandle(DWORD nStdHandle);
 __declspec(dllimport) void WINAPI ExitProcess(UINT uExitCode);
+__declspec(dllimport) DWORD WINAPI GetTickCount(void);
+__declspec(dllimport) short WINAPI GetAsyncKeyState(int vKey); // comp267: key state for the local pose family
+__declspec(dllimport) DWORD WINAPI GetCurrentThreadId(void);
+__declspec(dllimport) HANDLE WINAPI OpenThread(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwThreadId);
+__declspec(dllimport) DWORD WINAPI SuspendThread(HANDLE hThread);
+__declspec(dllimport) DWORD WINAPI ResumeThread(HANDLE hThread);
+__declspec(dllimport) BOOL WINAPI GetThreadContext(HANDLE hThread, void* lpContext);
+#define THREAD_SUSPEND_RESUME 0x0002
+#define THREAD_GET_CONTEXT 0x0008
+__declspec(dllimport) DWORD WINAPI GetEnvironmentVariableA(LPCSTR lpName, LPSTR lpBuffer, DWORD nSize);
+__declspec(dllimport) size_t WINAPI VirtualQuery(const void* lpAddress, void* lpBuffer, size_t dwLength);
 
 #define STD_OUTPUT_HANDLE ((DWORD)-11)
 #define STD_ERROR_HANDLE  ((DWORD)-12)
+
+typedef struct _MEMORY_BASIC_INFORMATION {
+    void*  BaseAddress;
+    void*  AllocationBase;
+    DWORD  AllocationProtect;
+    WORD   PartitionId;
+    WORD   alignment1;
+    size_t RegionSize;
+    DWORD  State;
+    DWORD  Protect;
+    DWORD  Type;
+    DWORD  alignment2;
+} MEMORY_BASIC_INFORMATION;
+
+#define MEM_COMMIT   0x1000
+#define MEM_PRIVATE  0x20000
+#define MEM_IMAGE    0x100000
+#define PAGE_NOACCESS 0x01
+#define PAGE_READONLY 0x02
+#define PAGE_READWRITE 0x04
+#define PAGE_WRITECOPY 0x08
+#define PAGE_EXECUTE_READ 0x20
+#define PAGE_EXECUTE_READWRITE 0x40
+#define PAGE_GUARD 0x100
 
 #ifdef __cplusplus
 }

@@ -19,7 +19,7 @@
 
 #define COOP_RELAY_MAX_PACKETS_PER_PUMP 32
 #define COOP_RELAY_RECV_TIMEOUT_MS      1  // short, keeps a pump close to non-blocking
-#define COOP_RELAY_TIMEOUT_MS           5000 // drop a player after 5 s of silence
+#define COOP_RELAY_TIMEOUT_MS           20000 // comp267: drop a player after 20 s of silence (was 5 s; a short client stall dropped it)
 
 typedef struct CoopRelayStats {
     unsigned int rx_packets;
@@ -70,6 +70,12 @@ int coop_relay_send_state(CoopRelay* r, const CoopPlayerState* state);
 
 // Send a world event. Client -> host; host -> all active players.
 int coop_relay_send_event(CoopRelay* r, const CoopWorldEvent* ev);
+
+// comp326: client -> host event confirm (kind 2/3). Host consumes it; it is never relayed.
+int coop_relay_send_ack(CoopRelay* r, const CoopEventAck* ack);
+
+// comp327: host -> client cutscene start packet. Host broadcasts to all clients.
+int coop_relay_send_cutscene(CoopRelay* r, const CoopCutscene* cs);
 
 // Processes up to COOP_RELAY_MAX_PACKETS_PER_PUMP received packets.
 // `now_ms` drives join tracking and expiry on the host.
