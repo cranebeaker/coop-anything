@@ -279,6 +279,14 @@ copies share) covers the rules below without a second account.
 
 ## Testing without two Steam accounts: the mock DLL
 
+**One real account already checks most of the calls.** Send a message to the account's own SteamID. In Call of Duty 4
+(32-bit, Steamworks.NET Standalone 2025.164.1; [games/call-of-duty-4](../games/call-of-duty-4/README.md)) it came back in
+0.4 s with the right size, on the right channel, with the sender at offset 12, and callbacks 1251 and 1252 arrived for it.
+The same run showed that `SteamAPI_InitFlat` takes app 480 from the environment (`SteamAppId`, `SteamGameId`) without a
+`steam_appid.txt`, and that the relay network was ready 6.7 s after the start. No other PC gets a packet. It doesn't show a
+session between two accounts, `AcceptSessionWithUser` or a friend's rich presence: those still need the second account. Ask
+the owner first, because it uses their account.
+
 One PC can only run one Steam account, so you can't test two players locally with
 real Steam. Build a mock: about 400 lines of C compiled as a DLL with the same
 name and the same flat exports (the Deus Ex co-op repo ships one in

@@ -558,3 +558,33 @@ view shook 20 times a second. On getting up, the commands his PC made before it 
 him down again, online for a whole round trip. Mark the state in a field that is sent (the eye height target, as IW4 does), and
 let the movement code ignore the stance part of a player's commands for a short window after the level changes his stance
 (games/call-of-duty-4).
+
+144. **Tell the player "waiting" only after real waiting.** CoD4's lockstep session drew "Waiting for the other player..." when no
+tick had run for half a second, and at once while a level had not run its first tick. So it stood on both screens at every start
+and reload, and flashed whenever this PC itself took long over one frame. Every run had passed; a person looking at the test
+windows saw it. Count only the time in which this PC drew frames without a tick (cap what one frame can add), wait a full second,
+and give the text a test with a short and a long cut that also counts how often it showed (games/call-of-duty-4).
+
+145. **After adding anything that holds the level, check that your old tests still move.** CoD4's new fitting room stops the level until
+both players have chosen, and it is on by default. The survey of all missions went on passing: every level loaded, no script error,
+every state hash equal, because nothing ran in them. Switch new features off in tests that are not about them, and make a survey
+fail when the level's own clock or scripts did not advance (games/call-of-duty-4).
+
+146. **Before two PCs each load their own save, let them agree on which one.** After a failed mission each of CoD4's PCs loaded the
+last checkpoint it had; had a save failed on one of them, the two would have gone on in different places. Now each PC says which one it
+holds through the lockstep, so both read the same two answers at the same tick, and different answers restart the level on both.
+Guard against the save that cannot be survived too: the same failure at the same level time, within two seconds of the load, means
+restart the level. Without the two seconds, a timer that already runs in the save looks the same, and slow players lose their
+checkpoint (games/call-of-duty-4).
+
+147. **A lockstep hash says that two games differ; keep enough to say where.** CoD4's mod keeps, for the last few hundred ticks, each
+entity's number, type, health and origin and the random seed. At the first differing tick the partner sends a short hash per
+entity, the host compares, and both logs name the entities with their values now and one tick before. Sum the console variables
+the scripts read as well, but beside the state hash, not in it: a setting that differs between the PCs differs at every tick, and
+loading a checkpoint cannot cure it. Name it in the log and reload nothing (games/call-of-duty-4).
+
+148. **Add another way to connect as an address, below your session.** CoD4's mod got Steam by giving each Steam friend an address from a
+range no network uses (240.0.0.0/5) and branching only where a packet is sent or received. The lobby, the session, the save
+transfer and the way back after a broken connection worked over it unchanged. Drop packets from a real network that claim such an
+address, and test with every direct packet blocked: with both ways open the direct one wins and the new one is never used
+(games/call-of-duty-4).
