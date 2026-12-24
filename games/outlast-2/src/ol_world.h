@@ -44,6 +44,7 @@ static struct {
     int     checkpoint;                    /* agreed; the game follows one step per poll */
     int     load;                          /* not 0: too far to step, load that checkpoint; counts the tries */
     int     joined;                        /* client: has been told the host's checkpoint */
+    int     told;                          /* host: the others know which checkpoint it (re)started from */
     int     checkpointHere;                /* the game's own, last poll */
     BYTE    flagOn[WLD_FLAGS], flagTodo[WLD_FLAGS];
     BYTE    itemOwned[WLD_ITEMS], itemTodo[WLD_ITEMS];
@@ -283,9 +284,28 @@ static WldDoor* WldDoorEntry(DWORD id, int* isNew)
     return d;
 }
 
-// Forgets everything agreed and starts again from the game as it is: a new game, or both
-// players going back to a checkpoint together.
-static void WldForget(void) { g_wld.ready = 0; g_wld.doorCount = 0; }
+// Forgets everything agreed and starts again from the game as it is: everybody died, or the
+// host went back to an earlier checkpoint. The host then tells the others, see WldTick.
+// shortcut: a door or key only the forgotten part had stays in the relay's table for late joiners,
+// until the host sees that door again; needs a "clear" event if it ever matters.
+static void WldForget(void) { g_wld.ready = g_wld.told = 0; g_wld.doorCount = 0; }
+
+// Has everybody died? While someone lives, the world goes on as agreed. A client that does not
+// hear from the host cannot tell and answers no; the host's state settles it.
+// shortcut: a player not heard from for 2 s (loading, bad connection) counts as gone, so the host may
+// start again from its checkpoint without need; both still agree, as the host announces it.
+static int WldAllDead(void)
+{
+    int host = g_game.relay.is_host, me = host ? COOP_HOST_SLOT : g_game.relay.slot, hostSeen = 0;
+    CoopPlayerState other;
+    if (!g_game.relay.started) return 0;                     /* the one-copy test */
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        if (i == me || !coop_interp_sample(&g_game.interp, i, GetTickCount(), &other)) continue;
+        if (!(other.flags & COOP_FLAG_DEAD)) return 0;
+        if (i == COOP_HOST_SLOT) hostSeen = 1;
+    }
+    return host || hostSeen;
+}
 
 static void WldEmit(CoopWorldEvent* out, int* n, BYTE kind, DWORD id, BYTE value, BYTE bits)
 {
@@ -298,15 +318,19 @@ static void WldEmit(CoopWorldEvent* out, int* n, BYTE kind, DWORD id, BYTE value
 // many; what does not fit comes with the next call. Call it a few times per second.
 static int WldPoll(CoopWorldEvent* out, int cap)
 {
-    int n = 0;
+    int n = 0, ahead = 0;
     DWORD now = GetTickCount() | 1;
     BYTE* hero = Hero();
     BYTE* game = WldGame();
     if (!hero || !game || IsDead(hero)) {   /* not by health: a player who is down keeps up with the world */
+        if (hero && game && g_wld.ready && WldAllDead()) {
+            log_write("[WORLD] everybody died; starting again from the checkpoint");
+            WldForget();
+        }
         g_wld.aliveSince = 0; g_wld.resumed = 0; return 0; }
     if (!g_wld.aliveSince || hero != g_wld.hero) { g_wld.aliveSince = now; g_wld.resumed = 0; g_wld.hero = hero; }
     const BYTE* pc = *(BYTE* const*)(hero + WLD_HERO_OLPC_OFF);
-    if (!Readable(pc, WLD_PC_TRAVEL_OFF + 4) || (*(const DWORD*)(pc + WLD_PC_TRAVEL_OFF) & WLD_PC_TRAVELLING)) { g_wld.aliveSince = now; return 0; }
+    if (!Readable(pc, WLD_PC_TRAVEL_OFF + 4) || (*(const DWORD*)(pc + WLD_PC_TRAVEL_OFF) & WLD_PC_TRAVELLING)) { g_wld.aliveSince = now; g_wld.resumed = 0; return 0; }
     if (now - g_wld.aliveSince < 1000 || WorldIsBusy(World())) return 0;   /* the game restores its own state first */
     WldFlag* flags = WldFlags();
     const WldName* cps = WldCheckpoints();
@@ -324,9 +348,12 @@ static int WldPoll(CoopWorldEvent* out, int cap)
         return 0;
     }
 
-    if (g_wld.ready && !g_wld.resumed && cp < g_wld.checkpointHere) {
-        log_write("[WORLD] an earlier checkpoint was loaded; starting from its state");
-        WldForget();
+    if (g_wld.ready && !g_wld.resumed && !g_wld.load) {      /* not by a load of ours: the player's own choice */
+        if (cp > g_wld.checkpoint) ahead = 1;
+        else if (cp < g_wld.checkpointHere && g_game.relay.is_host) {
+            log_write("[WORLD] an earlier checkpoint was loaded; starting from its state");
+            WldForget();
+        } else if (cp < g_wld.checkpointHere) g_wld.load = 1;    /* only the host can take everybody back */
     }
     if (!g_wld.ready) {
         g_wld.checkpoint = cp;
@@ -334,30 +361,35 @@ static int WldPoll(CoopWorldEvent* out, int cap)
         for (int i = 0; i < WLD_ITEMS; i++) { g_wld.itemOwned[i] = (BYTE)WldOwns(inv, i); g_wld.itemTodo[i] = 0; }
         g_wld.ready = 1;
     } else if (!g_wld.resumed) {                             /* back from death or a level load: undo the rewind */
-        int undone = 0;
+        int undone = 0;                                      /* unless it is ahead: then what differs is news */
         Line l;
-        for (int i = 0; i < WLD_FLAGS; i++) { g_wld.flagTodo[i] = 1; undone += g_wld.flagOn[i] != ((flags[i].bits & WLD_FLAG_ACTIVE) != 0); }
+        for (int i = 0; i < WLD_FLAGS; i++) if (g_wld.flagOn[i] != ((flags[i].bits & WLD_FLAG_ACTIVE) != 0)) {
+            undone++;
+            l.n = 0; put(&l, "[WORLD] story flag "); put_int(&l, i); put(&l, g_wld.flagOn[i] ? " is off here" : " is on here"); log_line(&l);
+        }
         l.n = 0;
-        put(&l, "[WORLD] back from a death or a level load; story flags to put right: "); put_int(&l, undone);
+        put(&l, ahead ? "[WORLD] a later checkpoint was loaded; story flags to share: "
+                      : "[WORLD] back from a death or a level load; story flags to put right: "); put_int(&l, undone);
         log_line(&l);
-        for (int i = 0; i < WLD_ITEMS; i++) g_wld.itemTodo[i] = g_wld.itemOwned[i];
-        for (int i = 0; i < g_wld.doorCount; i++) g_wld.doors[i].todo = WLD_SET;
+        if (!ahead) {
+            memset(g_wld.flagTodo, 1, sizeof(g_wld.flagTodo));
+            for (int i = 0; i < WLD_ITEMS; i++) g_wld.itemTodo[i] = g_wld.itemOwned[i];
+            for (int i = 0; i < g_wld.doorCount; i++) g_wld.doors[i].todo = WLD_SET;
+        }
     }
     g_wld.resumed = 1;
     g_wld.checkpointHere = cp;
     g_wld.poll++;
 
     /* Checkpoints: a skipped one makes the game kill the player, so exactly one step at a time. */
+    if (g_wld.load >= 4 && cp != g_wld.checkpoint) {         /* three loads did not get there: stay, do not loop */
+        log_write("[WORLD] cannot reach the other player's checkpoint; carrying on from this one");
+        g_wld.checkpoint = cp;
+    }
     if (cp < g_wld.checkpoint || (g_wld.load && cp != g_wld.checkpoint)) {
         WldName next = cps[g_wld.load ? g_wld.checkpoint : cp + 1];
         if (g_wld.load || WldChapter(next).index != WldChapter(cps[cp]).index) {
-            if (g_wld.load >= 4) {                           /* three loads did not get there: stay, do not loop */
-                if (g_wld.load == 4) log_write("[WORLD ERROR] cannot reach the other player's checkpoint");
-                g_wld.load = 5;
-                return n;
-            }
             g_wld.load++;
-            g_wld.checkpointHere = 0;                        /* going back is meant this time */
             g_wld.aliveSince = 0; g_wld.resumed = 0;
             WldLoadCheckpoint(hero, &cps[g_wld.checkpoint]);
             return n;                                        /* the map load takes `hero` */
@@ -407,7 +439,7 @@ static int WldPoll(CoopWorldEvent* out, int cap)
             d->value = value; d->bits = bits;
             if (g_game.relay.is_host && n < cap) WldEmit(out, &n, COOP_EVENT_DOOR, id, value, bits);   /* for late joiners */
         }
-        else if (d->actor != doors[i] || d->poll != g_wld.poll - 1) d->todo = WLD_SET;   /* its level was just loaded */
+        else if (!ahead && (d->actor != doors[i] || d->poll != g_wld.poll - 1)) d->todo = WLD_SET;   /* its level was just loaded */
         d->actor = doors[i];
         d->poll = g_wld.poll;
         if (d->todo) {
@@ -451,8 +483,14 @@ static int WldApply(const CoopWorldEvent* c, int catchUp)
         if (to >= WLD_CHECKPOINTS) return WLD_REFUSED;
         /* a new player starts where the host is, also when that is further back */
         int first = catchUp && !g_wld.joined && !g_game.relay.is_host;
+        int back = c->flags && !g_game.relay.is_host;
         g_wld.joined = 1;
-        if (to > g_wld.checkpoint + 1 || (first && to < g_wld.checkpoint) || g_wld.load) g_wld.load = 1;
+        if (back) {                                          /* the host started again; its doors and items follow */
+            g_wld.doorCount = 0;
+            memset(g_wld.itemOwned, 0, sizeof(g_wld.itemOwned));
+            memset(g_wld.itemTodo, 0, sizeof(g_wld.itemTodo));
+        }
+        if (to > g_wld.checkpoint + 1 || ((first || back) && to < g_wld.checkpoint) || g_wld.load) g_wld.load = 1;
         if (to > g_wld.checkpoint || g_wld.load) g_wld.checkpoint = to;
         return WLD_OK;
     }
@@ -464,12 +502,12 @@ static int WldApply(const CoopWorldEvent* c, int catchUp)
     return WLD_REFUSED;
 }
 
-// The agreed state as a list of changes. The checkpoint comes first.
+// The agreed state as a list of changes. The checkpoint comes first, as the one to go (back) to.
 static int WldSnapshot(CoopWorldEvent* out, int cap)
 {
     int n = 0;
     if (!g_wld.ready || cap < WLD_MAX_CHANGES) return 0;
-    WldEmit(out, &n, COOP_EVENT_CHECKPOINT, (DWORD)g_wld.checkpoint, 1, 0);
+    WldEmit(out, &n, COOP_EVENT_CHECKPOINT, (DWORD)g_wld.checkpoint, 1, COOP_CHECKPOINT_BACK);
     for (int i = 0; i < WLD_FLAGS; i++) WldEmit(out, &n, COOP_EVENT_STORY, (DWORD)i, g_wld.flagOn[i], 0);
     for (int i = 0; i < WLD_ITEMS; i++) if (g_wld.itemOwned[i]) WldEmit(out, &n, COOP_EVENT_ITEM, (DWORD)i, 1, 0);
     for (int i = 0; i < g_wld.doorCount; i++)
@@ -513,16 +551,20 @@ static void WldTick(void)
     static CoopWorldEvent list[WLD_MAX_CHANGES];
     static DWORD polled = 0;
     DWORD now = GetTickCount();
-    int host = g_game.relay.is_host, wasReady = g_wld.ready;
+    int host = g_game.relay.is_host, resumed = g_wld.resumed;
+    if (!g_game.relay.started || (!host && g_game.relay.slot < 0)) g_wld.joined = 0;    /* next time it starts where the host is again */
     if (g_wldOff || !g_game.relay.started || now - polled < WLD_POLL_MS) return;
     /* a client without a host keeps its changes: they still differ when it is back */
     if (!host && g_game.relay.slot < 0 && g_wld.ready) return;
     polled = now;
     int n = WldPoll(list, WLD_MAX_CHANGES);
-    if (host && g_wld.ready && !wasReady) {
+    if (host && g_wld.resumed && !resumed) {                 /* new, or back from a death or a load: settles any doubt */
+        if (n && list[0].kind == COOP_EVENT_CHECKPOINT) { WldNote("[WORLD] sent", &list[0], 1); coop_game_send_event(&g_game, &list[0]); }
         n = WldSnapshot(list, WLD_MAX_CHANGES);
-        log_write("[WORLD] whole state announced");
-        for (int i = 0; i < n; i++) coop_game_send_event(&g_game, &list[i]);
+        log_write(g_wld.told ? "[WORLD] whole state announced" : "[WORLD] whole state announced, with the checkpoint to start from");
+        int i = g_wld.told ? 1 : 0;                          /* others may be a checkpoint further by now */
+        g_wld.told = 1;
+        for (; i < n; i++) coop_game_send_event(&g_game, &list[i]);
         return;
     }
     for (int i = 0; i < n; i++) {
@@ -674,9 +716,26 @@ static void WldTest(BYTE* hero)
         WldCheck("game reached a checkpoint, reported once", here == cp + 1 && WT_REPORTS(COOP_EVENT_CHECKPOINT) == 1);
         for (int k = 0; k < 2; k++) WldTestApply("apply checkpoint", COOP_EVENT_CHECKPOINT, (DWORD)cp + 2, 1, 0, WLD_OK);
         return;
-    default:
+    case 8:
         WldCheck("applied checkpoint, not reported", here == cp + 2 && WT_REPORTS(COOP_EVENT_CHECKPOINT) == 1);
         WldCheck("the hero is still alive", *(const int*)(hero + PAWN_HEALTH_OFF) > 0);
+        memset(g_wt.reports, 0, sizeof(g_wt.reports));
+        WldLoadCheckpoint(hero, &cps[cp + 4]);               /* as if the player loaded a later save, without flag B */
+        return;
+    case 9:
+        if (here != cp + 4 || !g_wld.resumed) { g_wt.step--; g_wt.at = now + 500; return; }
+        return;
+    case 10: {
+        WldName a = flags[WT_FLAG_A].name;
+        WldCheck("a later save: its flags and checkpoint reported, not undone",
+                 !WT_ON(WT_FLAG_B) && !g_wld.flagOn[WT_FLAG_B] && g_wt.reports[COOP_EVENT_STORY][1] == 1 && WT_REPORTS(COOP_EVENT_CHECKPOINT) == 1);
+        g_wld.checkpoint = cp + 40; g_wld.load = 4;          /* as if three loads had failed */
+        ((fn_WldSetFlag)(g_moduleBase + WLD_FLAG_ON_RVA))(&a);
+        return;
+    }
+    default:
+        WldCheck("checkpoint out of reach: stays and goes on sharing",
+                 here == cp + 4 && !g_wld.load && g_wld.checkpoint == here && WT_ON(WT_FLAG_A) && g_wt.reports[COOP_EVENT_STORY][0] == 1);
         if (!g_wt.failed) log_write("[TEST] world passed");
         g_wt.step = -1;
     }
@@ -900,5 +959,233 @@ static void WldDeathTest(BYTE* hero)
     }
     if (!g_wt.failed) log_write("[TEST] wdeath passed");
     g_wt.step = -1;
+}
+
+// ================= Tests `wwipe` and `wback` with -Pair ==================================
+// The two agree on an open door and two story flags the checkpoint knows nothing of. Then
+//   wwipe  both die: the door must be as the game puts it, on both, and the flags the same (compare
+//          the logs). Sharing must go on, and a client that leaves and comes back must see the same.
+//   wback  the host loads an earlier checkpoint: the client must follow, without the flags. Then
+//          the client leaves, the host gets ahead and goes back even further, the client returns.
+static int WldStarted(WldFlag* flags) { return WT_ON(WT_FLAG_A) || WT_ON(WT_FLAG_B) || WT_ON(WT_FLAG_C); }
+
+static int WldPairStep(BYTE* hero, DWORD* at)   /* shared start; 1 = go on with the test's own steps */
+{
+    DWORD now = GetTickCount();
+    int host = g_game.relay.is_host;
+    WldFlag* flags = WldFlags();
+    if (g_wt.step < 0 || !flags) return 0;
+    if (*at && now - *at > 30000) { WldCheck("the next step came in time", 0); LogDoor("[DOOR]", g_wt.door[0]); g_wt.step = -1; return 0; }
+    if (!g_wld.ready || !g_wld.resumed) return 0;
+    WldName a = flags[WT_FLAG_A].name, b = flags[WT_FLAG_B].name;
+    if (g_wt.step > 1) return 1;
+    if (!g_wt.step) {
+        BYTE* doors[MAX_DOORS];
+        if (host && coop_relay_player_count(&g_game.relay) < 1) return 0;
+        int count = FindDoors(World(), doors, MAX_DOORS);
+        if (count >= 2) for (int k = 0; k < 2; k++) { g_wt.door[k] = doors[k]; g_wt.id[k] = coop_door_id(doors[k] + DOOR_GUID_OFF); }
+        WldCheck("two doors", count >= 2 && (!host || !WldStarted(flags)));
+        if (g_wt.failed) { g_wt.step = -1; return 0; }
+        if (host) { WT_OPEN(0); WT_SET(a); }
+        g_wt.step++; *at = now;
+        return 0;
+    }
+    if (!WldDoorIs(0, 100, COOP_DOOR_LOCKED) || !WT_ON(WT_FLAG_A)) return 0;
+    if (!host && !WT_ON(WT_FLAG_B)) WT_SET(b);
+    if (!WT_ON(WT_FLAG_B) || now - *at < 3000) return 0;
+    WldCheck("both have door 0 open, flags A and B on", 1);
+    g_wt.step++; *at = now;
+    return 0;
+}
+
+static void WldLogFlags(const char* tag, const WldFlag* flags)   /* two copies that agree log the same line */
+{
+    Line l;
+    l.n = 0;
+    put(&l, tag);
+    for (int i = 0; i < WLD_FLAGS; i++) if (flags[i].bits & WLD_FLAG_ACTIVE) { put(&l, " "); put_int(&l, i); }
+    log_line(&l);
+}
+
+static int WldFindDoors(void)                                /* the same two after a load, as new actors */
+{
+    BYTE* doors[MAX_DOORS];
+    int count = FindDoors(World(), doors, MAX_DOORS), found = 0;
+    for (int k = 0; k < 2; k++) for (int i = 0; i < count; i++)
+        if (coop_door_id(doors[i] + DOOR_GUID_OFF) == g_wt.id[k]) { g_wt.door[k] = doors[i]; found++; }
+    return found == 2;
+}
+
+static void WldWipeTest(BYTE* hero)
+{
+    static DWORD at = 0;
+    static BYTE* before = NULL;
+    static const FVec zero = { 0.0f, 0.0f, 0.0f };
+    DWORD now = GetTickCount();
+    int host = g_game.relay.is_host;
+    if (!WldPairStep(hero, &at)) return;
+    WldFlag* flags = WldFlags();
+    WldName c = flags[WT_FLAG_C].name;
+    switch (g_wt.step) {
+    case 2:
+        WldLogFlags("[TEST] flags before:", flags);
+        WT_DIE();
+        g_wt.step++; at = now;
+        return;
+    case 3:
+        if (hero == before || now - at < 12000 || !WldFindDoors()) return;
+        LogDoor("[DOOR]", g_wt.door[0]);
+        WldLogFlags("[TEST] flags after:", flags);           /* how much is gone depends on when the game last saved */
+        WldCheck("after both died: door 0 is shut again, as at the checkpoint", !WldDoorIs(0, 100, COOP_DOOR_LOCKED) && !WldDoorIs(0, 100, 0));
+        if (host) WT_OPEN(1);
+        g_wt.step++; at = now;
+        return;
+    case 4:
+        if (!WldDoorIs(1, 100, 0) || now - at < 1500) return;
+        WT_NEXT("door 1, opened by the host after that, is open");
+        if (!host) coop_game_stop(&g_game);
+        return;
+    case 5:
+        if (host) {
+            if (coop_relay_player_count(&g_game.relay) >= 1) return;
+            WT_SET(c);
+            WT_NEXT("host: alone, set flag C");
+        } else {
+            if (now - at < 4000) return;
+            coop_game_start_from_env(&g_game, &g_game.calls);
+            WT_NEXT("client: joining again");
+        }
+        return;
+    default:
+        if (!WT_ON(WT_FLAG_C) || (host && coop_relay_player_count(&g_game.relay) < 1) || now - at < 4000) return;
+        WldLogFlags("[TEST] flags at the end:", flags);
+        WldCheck("after the client came back: same doors", WldDoorIs(1, 100, 0) && !WldDoorIs(0, 100, COOP_DOOR_LOCKED));
+    }
+    if (!g_wt.failed) log_write("[TEST] wwipe passed");
+    g_wt.step = -1;
+}
+
+static void WldBackTest(BYTE* hero)
+{
+    static DWORD at = 0;
+    static int cp = -1;
+    DWORD now = GetTickCount();
+    int host = g_game.relay.is_host;
+    if (!WldPairStep(hero, &at)) return;
+    BYTE* game = WldGame();
+    WldFlag* flags = WldFlags();
+    const WldName* cps = WldCheckpoints();
+    if (!game || !cps) return;
+    int here = WldCheckpointHere(game, cps);
+    if (cp < 0) cp = here;
+    WldName a = flags[WT_FLAG_A].name, c = flags[WT_FLAG_C].name;
+    switch (g_wt.step) {
+    case 2:
+        if (host) { log_write("[TEST] host: loading an earlier checkpoint"); WldLoadCheckpoint(hero, &cps[cp - 1]); }
+        g_wt.step++; at = now;
+        return;
+    case 3:
+        if (here != cp - 1) return;
+        if (now - at < 3000 || WldStarted(flags)) return;
+        WT_NEXT("the host went back while the client was there: earlier checkpoint, flags off");
+        if (!host) coop_game_stop(&g_game);
+        return;
+    case 4:
+        if (host) {
+            if (coop_relay_player_count(&g_game.relay) >= 1) return;
+            WT_SET(c); WT_REACH(cp);
+            WT_NEXT("host: alone, flag C and one checkpoint ahead");
+        } else {
+            if (now - at < 2000) return;
+            WT_SET(a);
+            WT_NEXT("client: away, set flag A");
+        }
+        return;
+    case 5:
+        if (host) {
+            if (now - at < 1000) return;
+            log_write("[TEST] host: loading an even earlier checkpoint"); WldLoadCheckpoint(hero, &cps[cp - 2]);
+        } else {
+            if (now - at < 12000) return;
+            coop_game_start_from_env(&g_game, &g_game.calls);
+        }
+        g_wt.step++; at = now;
+        return;
+    case 6:
+        if (here != cp - 2) return;
+        if (host) {
+            WldCheck("host: went back while the client was away, flags off", coop_relay_player_count(&g_game.relay) < 1 && !WldStarted(flags));
+            g_wt.step++; at = now;
+            return;
+        }
+        if (WldStarted(flags)) return;
+        WT_NEXT("client: back again, at the host's earlier checkpoint, flags off");
+        return;
+    default:
+        if ((host && coop_relay_player_count(&g_game.relay) < 1) || now - at < 3000) return;
+        WldCheck("still there, flags still off", here == cp - 2 && !WldStarted(flags));
+    }
+    if (!g_wt.failed) log_write("[TEST] wback passed");
+    g_wt.step = -1;
+}
+
+// ================= Test `saves` with -Pair ===============================================
+// Each copy continues an older save of its own, if it has one, reaches a checkpoint, follows
+// another player to a further one the way WldPoll does and reaches the next. Compare the .sav
+// files before and after the run.
+#define WLD_ENGINE_SAVES_OFF 0x0B98        /* OLEngine.SaveFiles: SaveFileInfo[], newest first */
+#define WLD_SAVE_INFO_SIZE   44
+#define WLD_SAVE_NAME_OFF    0          /* the script compiler lists the fields the other way round */
+#define WLD_REFRESH_VTBL     0x03F0
+#define WLD_LOAD_SAVE_VTBL   0x0428
+static void WldSavesTest(BYTE* hero)
+{
+    static DWORD at = 0;
+    static int cp = 0;
+    DWORD now = GetTickCount();
+    BYTE* game = WldGame();
+    const WldName* cps = WldCheckpoints();
+    BYTE* engine = *(BYTE**)(g_moduleBase + GENGINE_RVA);
+    if (g_wt.step < 0 || !game || !cps || IsDead(hero) || now - at < (g_wt.step == 1 || g_wt.step == 3 ? 8000u : 3000u) ||
+        !Readable(engine, WLD_ENGINE_SAVES_OFF + 16)) return;
+    const BYTE* pc = *(BYTE* const*)(hero + WLD_HERO_OLPC_OFF);
+    if (!Readable(pc, WLD_PC_TRAVEL_OFF + 4) || (*(const DWORD*)(pc + WLD_PC_TRAVEL_OFF) & WLD_PC_TRAVELLING)) return;
+    int here = WldCheckpointHere(game, cps);
+    Line l;
+    l.n = 0;
+    at = now;
+    switch (g_wt.step++) {
+    case 0: {
+        (*(void (**)(BYTE*))(*(BYTE**)engine + WLD_REFRESH_VTBL))(engine);
+        WldArray* saves = (WldArray*)(engine + WLD_ENGINE_SAVES_OFF);
+        put(&l, "[TEST] saves found: "); put_int(&l, saves->num);
+        log_line(&l);
+        if (saves->num < 1) return;                          /* a client's first run */
+        FStr* name = (FStr*)(saves->data + (saves->num - 1) * WLD_SAVE_INFO_SIZE + WLD_SAVE_NAME_OFF);
+        FStr copy = *name;                                   /* the list is rebuilt during the load; the text outlives this call */
+        l.n = 0;
+        put(&l, "[TEST] continuing "); for (int i = 0; i < copy.Num - 1 && i < 40; i++) { char s[2] = { (char)copy.Data[i], 0 }; put(&l, s); }
+        log_line(&l);
+        l.n = 0;
+        put(&l, "[TEST] LoadSaveFile returned "); put_int(&l, ((BYTE (*)(BYTE*, FStr*))(*(void***)engine)[WLD_LOAD_SAVE_VTBL / 8])(engine, &copy));
+        log_line(&l);
+        return;
+    }
+    case 1:
+        cp = here;
+        WT_REACH(cp + 1);
+        break;
+    case 2:
+        WldLoadCheckpoint(hero, &cps[cp + 3]);
+        break;
+    case 3:
+        WT_REACH(here + 1);
+        break;
+    default:
+        log_write("[TEST] saves done");
+        g_wt.step = -1;
+    }
+    put(&l, "[TEST] was at checkpoint "); put_int(&l, here);
+    log_line(&l);
 }
 #endif

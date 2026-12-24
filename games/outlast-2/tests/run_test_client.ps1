@@ -14,7 +14,7 @@ param(
   [int]$Height = 480,
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
-  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'revive', 'hunted', 'world', 'wdeath')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
+  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'revive', 'hunted', 'world', 'wdeath', 'wwipe', 'wback', 'saves')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
   [switch]$KeepRunning,
   [switch]$Pair,            # run a host and a client together, from two install folders
   [string]$SecondInstall = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance2'),
@@ -96,7 +96,7 @@ $copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } 
 
 # The map must come first: UE3 reads the first argument as the map to load.
 $gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash', '-FORCELOGFLUSH')   # the last one: the game's log is complete even when stopped
-$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; life = 'life passed'; anims = 'anims: (all steps shown|two copies)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$'; world = 'world passed'; wdeath = 'wdeath passed' }   # log line that proves each -Test
+$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; life = 'life passed'; anims = 'anims: (all steps shown|two copies)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$'; world = 'world passed'; wdeath = 'wdeath passed'; wwipe = 'wwipe passed'; wback = 'wback passed'; saves = 'saves done' }   # log line that proves each -Test
 $failures = @()
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test
@@ -138,7 +138,7 @@ try {
     $lines
     if ($lines -match 'ERROR\]') { $failures += "$($c.name): the hook reported an error" }
     if ($Pair -and -not ($lines -match 'puppet spawned')) { $failures += "$($c.name): never saw the other player" }
-    $ownDoing = if ($c.role -ne 'client') { 0 } else { @{ life = 1; world = 2 }[$Test] -as [int] }   # those tests take the puppet along themselves
+    $ownDoing = if ($c.role -ne 'client' -and $Test -ne 'saves') { 0 } else { @{ life = 1; world = 2; wback = 2; saves = 2 }[$Test] -as [int] }   # those tests take the puppet along themselves
     if ($lines -match 'lost the host|session is full' -or @($lines -match 'destroyed by the game').Count -gt $ownDoing) { $failures += "$($c.name): the connection or the puppet broke" }
     if ($Test -and -not ($lines -match $testPassed[$Test])) { $failures += "$($c.name): the $Test test did not run or did not work" }
   }
