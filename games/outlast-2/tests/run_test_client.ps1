@@ -45,6 +45,20 @@ public static class Win {
     Rect r; if (!GetClipCursor(out r)) return false;
     return r.right - r.left < GetSystemMetrics(78) || r.bottom - r.top < GetSystemMetrics(79); }
   public static void FreeMouse() { ClipCursor(IntPtr.Zero); }
+  // Kills the games if this script is killed: `finally` does not run then.
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr sec, string name);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int cls, byte[] info, int len);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+  static IntPtr job;
+  public static void DieWithScript(IntPtr process) {
+    if (job == IntPtr.Zero) {
+      job = CreateJobObject(IntPtr.Zero, null);
+      var info = new byte[144];   // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, x64
+      BitConverter.GetBytes(0x2000).CopyTo(info, 16);   // LimitFlags = KILL_ON_JOB_CLOSE
+      if (!SetInformationJobObject(job, 9, info, info.Length)) throw new System.ComponentModel.Win32Exception();
+    }
+    if (!AssignProcessToJobObject(job, process)) throw new System.ComponentModel.Win32Exception();
+  }
   public static uint ForegroundPid() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
   public static int StartHidden(string exe, string args, string dir) {
     // The desktop handle stays open until this script ends; the game then keeps it alive.
@@ -85,6 +99,7 @@ $testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F
 $failures = @()
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test
+$lockedBefore = [Win]::MouseLocked()   # by the owner's own game
 try {
   foreach ($c in $copies) {
     $env:COOP_ROLE = $c.role
@@ -92,9 +107,9 @@ try {
     $env:COOP_PORT = if ($Pair) { "$Port" } else { '' }
     $c.p = Get-Process -Id ([Win]::StartHidden($c.exe, ($gameArgs -join ' '), $c.dir))
     $null = $c.p.Handle   # without this, ExitCode is empty after an early exit
+    if (-not $KeepRunning) { [Win]::DieWithScript($c.p.Handle) }
   }
   $end = (Get-Date).AddSeconds($Seconds)
-  $lockedBefore = [Win]::MouseLocked()   # by the owner's own game
   while (-not $failures -and (Get-Date) -lt $end) {
     Start-Sleep -Milliseconds 100
     if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse(); $failures += 'the mouse was locked; freed it and stopped' }
@@ -116,6 +131,8 @@ try {
     Write-Output "--- $($c.name) hook log ---"
     $lines
     if ($lines -match 'ERROR\]') { $failures += "$($c.name): the hook reported an error" }
+    if ($Pair -and -not ($lines -match 'puppet spawned')) { $failures += "$($c.name): never saw the other player" }
+    if ($lines -match 'lost the host|session is full|destroyed by the game') { $failures += "$($c.name): the connection or the puppet broke" }
     if ($Test -and -not ($lines -match $testPassed[$Test])) { $failures += "$($c.name): the $Test test did not run or did not work" }
   }
   $ok = -not $failures
@@ -127,6 +144,7 @@ try {
       if (-not $c.p.WaitForExit($StopTimeoutMs)) { $failures += "$($c.name) did not stop, process id $($c.p.Id)" }
     }
   }
+  if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse() }
   'COOP_TEST_RUN', 'COOP_TEST', 'COOP_ROLE', 'COOP_ADDRESS', 'COOP_PORT' | ForEach-Object { Set-Item "env:$_" $null }
 }
 if ($failures) { $failures | ForEach-Object { Write-Output "FAILED: $_" }; exit 1 }
