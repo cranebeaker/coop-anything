@@ -14,7 +14,7 @@ param(
   [int]$Height = 480,
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
-  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'revive', 'hunted', 'revlag', 'revgone', 'world', 'wdeath', 'wwipe', 'wback', 'saves', 'mainmenu', 'enemy', 'enemymap', 'menu', 'menupair')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
+  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'revive', 'hunted', 'revlag', 'revgone', 'world', 'wdeath', 'wwipe', 'wback', 'saves', 'menustart', 'mainmenu', 'enemy', 'enemymap', 'menu', 'menupair')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
   [switch]$KeepRunning,
   [switch]$Pair,            # run a host and a client together, from two install folders
   [string]$SecondInstall = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance2'),
@@ -100,12 +100,12 @@ if ($Pair) { Copy-Item (Join-Path $copies[0].dir 'dinput8.dll') $copies[1].dir -
 foreach ($c in $copies) {   # without the mod the game would run on the owner's own saves and mouse; an antivirus can take it at any time
   try { [IO.File]::OpenRead((Join-Path $c.dir 'dinput8.dll')).Close() } catch { throw "the mod is missing or blocked in $($c.dir): $($_.Exception.InnerException.Message)" }
 }
-if ($Test -in 'menu', 'menupair') { $copies | ForEach-Object { Join-Path $_.dir 'outlast2_coop.ini' } | Where-Object { Test-Path $_ } | Remove-Item }   # the last run's, it would replace the settings below
+if ($Test -in 'menu', 'menupair', 'menustart') { $copies | ForEach-Object { Join-Path $_.dir 'outlast2_coop.ini' } | Where-Object { Test-Path $_ } | Remove-Item }   # the last run's, it would replace the settings below
 $copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } | Remove-Item
 
 # The map must come first: UE3 reads the first argument as the map to load.
 $gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash', '-FORCELOGFLUSH')   # the last one: the game's log is complete even when stopped
-$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; life = 'life passed'; enemy = 'enemy done: ignored first=1 chased=1 hits=[1-9]\d* .* drifted=0 hits by the copy=0 blocked=[1-9]\d* bad states refused=2 of 2 hidden while not listed=1 repeated moves=2 of 2|enemy pair (host|client) done'; enemymap = 'enemy map (host|client) done'; anims = 'anims: (all steps shown|two copies)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$'; revlag = 'revive done, failures=0$'; revgone = 'revive done, failures=0$'; world = 'world passed'; wdeath = 'wdeath passed'; wwipe = 'wwipe passed'; wback = 'wback passed'; saves = 'saves done'; mainmenu = 'mainmenu passed'; menu = 'menu done'; menupair = 'menupair passed' }   # log line that proves each -Test
+$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; life = 'life passed'; enemy = 'enemy done: ignored first=1 chased=1 hits=[1-9]\d* .* drifted=0 hits by the copy=0 blocked=[1-9]\d* bad states refused=2 of 2 hidden while not listed=1 repeated moves=2 of 2|enemy pair (host|client) done'; enemymap = 'enemy map (host|client) done'; anims = 'anims: (all steps shown|two copies)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$'; revlag = 'revive done, failures=0$'; revgone = 'revive done, failures=0$'; world = 'world passed'; wdeath = 'wdeath passed'; wwipe = 'wwipe passed'; wback = 'wback passed'; saves = 'saves done'; mainmenu = 'mainmenu passed'; menu = 'menu done'; menupair = 'menupair passed'; menustart = 'menustart passed' }   # log line that proves each -Test
 $failures = @()
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test
@@ -113,9 +113,9 @@ $lockedBefore = [Win]::MouseLocked()   # by the owner's own game
 $locked = 0   # checks in a row that found it locked
 try {
   foreach ($c in $copies) {
-    $env:COOP_ROLE = if ($Test -ne 'menupair') { $c.role } else { '' }   # there the CO-OP menu gives it
+    $env:COOP_ROLE = if ($Test -notin 'menupair', 'menustart') { $c.role } else { '' }   # there the CO-OP menu gives it
     $env:COOP_TEST_SIDE = $c.role
-    $env:COOP_PASSWORD = if ($Test -eq 'menupair') { 'menupair1' } else { '' }
+    $env:COOP_PASSWORD = if ($Test -in 'menupair', 'menustart') { 'menupair1' } else { '' }
     $env:COOP_ADDRESS = if ($Pair) { '127.0.0.1' } else { '' }
     $env:COOP_PORT = if ($Pair) { if ($c.role -eq 'client') { "$ClientPort" } else { "$Port" } } elseif ($Test -eq 'menu') { "$Port" } else { '' }
     $c.p = Get-Process -Id ([Win]::StartHidden($c.exe, ($gameArgs -join ' '), $c.dir))
@@ -124,7 +124,7 @@ try {
   }
   $end = (Get-Date).AddSeconds($Seconds)
   while (-not $failures -and (Get-Date) -lt $end) {
-    if ($Test -in 'menu', 'mainmenu', 'menupair' -and -not @($copies | Where-Object { -not ((Test-Path $_.log) -and (Select-String $testPassed[$Test] $_.log -Quiet)) })) { break }   # nothing left to see
+    if ($Test -in 'menu', 'mainmenu', 'menupair', 'menustart' -and -not @($copies | Where-Object { -not ((Test-Path $_.log) -and (Select-String $testPassed[$Test] $_.log -Quiet)) })) { break }   # nothing left to see
     Start-Sleep -Milliseconds 100
     $locked = if ([Win]::MouseLocked()) { $locked + 1 } else { 0 }
     if (-not $lockedBefore -and $locked -ge 2) { [Win]::FreeMouse(); $failures += 'the mouse was locked; freed it and stopped' }

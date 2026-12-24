@@ -803,6 +803,7 @@ static void TestStep(BYTE* hero)
     l.n = 0;
     if (StrEq(test, "menu")) { MenuTest(hero); return; }
     if (StrEq(test, "menupair")) { MenuPairTest(hero); return; }
+    if (StrEq(test, "menustart")) { MenuStartTest(hero); return; }
 
     if (state == 1) {
         if (hero[ACTOR_PHYSICS_OFF] != PHYS_WALKING) { since = 0; return; }
