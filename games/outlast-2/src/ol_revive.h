@@ -286,6 +286,7 @@ static void ReviveReadPose(CoopPlayerState* out)
 // ================= Test ("revive") =======================================================
 // Alone: with a pretended friend, the hero is hurt, helped, hurt again and left to die.
 // Two copies: the host is hurt and the client revives it with the real messages; then both go down.
+// Further clients look on. Then those two must stay down as long as someone stands, until the others are hurt as well.
 #define PC_INPUT_OFF          0x0580
 #define INPUT_PRESSED_OFF     0x00EC           /* TArray<FName> of keys that are held */
 #define GMALLOC_RVA           0x02088C80
@@ -602,16 +603,40 @@ static void HuntedTest(BYTE* hero, DWORD ms)
     if (next) { step++; at = ms; }
 }
 
+static int ReviveLookOn(BYTE* hero, int step, DWORD t)       /* 1 = next step */
+{
+    int down0 = coop_revive_peer_down(&g_revive, 0), down1 = coop_revive_peer_down(&g_revive, 1);
+    switch (step) {
+    case 0: return g_revive.peer[0].known && g_revive.peer[1].known;
+    case 1: if (!down0 && t < 15000) return 0;
+        ReviveCheck("sees the host down", down0); return 1;
+    case 2: if (down0 && t < 15000) return 0;
+        ReviveCheck("sees the host up again, unhurt itself", !down0 && g_revive.me.state == COOP_REVIVE_UP && HealthOf(hero) == 100); return 1;
+    case 3: if (!(down0 && down1) && t < 15000) return 0;
+        ReviveCheck("sees two players down", down0 && down1); return 1;
+    default: if (t < 3000) return 0;
+        ReviveCheck("both still down while someone stands", down0 && down1); return 1;
+    }
+}
+
 static void RevivePairTest(BYTE* hero, DWORD ms)
 {
     static int step = 0;
     static DWORD at = 0;
     static BYTE* first;
     DWORD t = ms - at;
-    int host = g_game.relay.is_host, other = host ? 1 : 0, next = 0;
+    int host = g_game.relay.is_host, other = host ? 1 : 0, next = 0, down = 0;
+    int waits = g_testPlayers > 2 && g_testMe < 2;           /* its second down lasts until the others are hurt */
     BYTE* friend_ = (BYTE*)g_game.puppets[other];
     BYTE* pc = HeroController(hero);
     if (!pc) return;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) down += coop_revive_peer_down(&g_revive, i);
+    if (g_testMe > 1 && step < 5) {
+        if (!ReviveLookOn(hero, step, t)) return;
+        if (step == 4) { first = hero; Hurt(hero); }
+        step++; at = ms;
+        return;
+    }
     switch (step) {
     case 0: if (!friend_ || !g_revive.peer[other].known || t < 1000) break;
         if (host && t < 4000) break;
@@ -651,12 +676,12 @@ static void RevivePairTest(BYTE* hero, DWORD ms)
         first = hero; Hurt(hero); next = 1; break;
     case 5: if (!IsDead(hero) && t < 8000) break;
         ReviveNote("died after ms", (int)t);
-        ReviveCheck("everyone down: dead at once", IsDead(hero) && t < 2000); next = 1; break;
+        ReviveCheck(waits ? "down while someone stood, then dead" : "everyone down: dead at once", IsDead(hero) && (waits ? t > 2800 : t < 2000)); next = 1; break;
     case 6: if ((hero == first || hero[ACTOR_PHYSICS_OFF] != 1) && t < 12000) break;
         ReviveNote("respawned after ms", (int)t); ReviveCheck("respawned", hero != first && HealthOf(hero) == 100); next = 1; break;
-    case 7: if ((!friend_ || coop_revive_peer_down(&g_revive, other)) && t < 8000) break;
-        if (t < 1000) break;
-        ReviveCheck("both are up and see each other", friend_ && g_revive.me.state == COOP_REVIVE_UP && g_revive.peer[other].status.state == COOP_REVIVE_UP);
+    case 7: if ((TestPuppets() < g_testPlayers - 1 || down) && t < 8000) break;
+        if (t < (g_testPlayers > 2 ? 3000u : 1000u)) break;
+        ReviveCheck("all are up and see each other", TestPuppets() >= g_testPlayers - 1 && !down && g_revive.me.state == COOP_REVIVE_UP && g_revive.peer[other].status.state == COOP_REVIVE_UP);
         ReviveDone(); next = 1; break;
     }
     if (next) { step++; at = ms; }

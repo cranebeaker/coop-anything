@@ -807,7 +807,7 @@ static void TestStep(BYTE* hero)
 
     if (state == 1) {
         if (hero[ACTOR_PHYSICS_OFF] != PHYS_WALKING) { since = 0; return; }
-        if (!since) since = now;
+        if (!TestReady() || !since) since = now;
         if (now - since < 5000) return;
         since = now;
         state = 2;
@@ -866,11 +866,13 @@ static void TestStep(BYTE* hero)
     if (StrEq(test, "anims")) { AnimTest(hero, g_puppet, &home, now - since); return; }
     int step = (int)((now - since) / 3000);
     const BYTE* shown = pair ? (const BYTE*)g_game.puppets[1] : g_puppet;
+    if (pair) PairWatch(&home);
     if (pair && !g_game.relay.is_host) {
         /* 0..200..0 units sideways, 2 s each way; crouched on every second round trip */
         int phase = (int)((now - since) % 4000), back = phase >= 2000;
         FVec to = home, vel = { 0.0f, back ? -100.0f : 100.0f, 0.0f };
         FRot rot = { 0, back ? -16384 : 16384, 0 };
+        to.x += PAIR_SPACING * (float)(g_testMe - 1);
         to.y += (float)(back ? 4000 - phase : phase) * 0.1f;
         hero[ACTOR_PHYSICS_OFF] = 0;                         /* PHYS_None: we place it, gravity must not */
         MovePuppet(hero, &to, &rot);

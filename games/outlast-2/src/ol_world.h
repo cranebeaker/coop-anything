@@ -316,7 +316,8 @@ static WldDoor* WldDoorEntry(DWORD id, int* isNew)
 // host went back to an earlier checkpoint. The host then tells the others, see WldTick.
 // shortcut: a door or key only the forgotten part had stays in the relay's table for late joiners,
 // until the host sees that door again; needs a "clear" event if it ever matters.
-static void WldForget(void) { g_wld.ready = g_wld.told = 0; g_wld.doorCount = 0; }
+static int g_wldForgot = 0;                 /* for tests only: how often */
+static void WldForget(void) { g_wldForgot++; g_wld.ready = g_wld.told = 0; g_wld.doorCount = 0; }
 
 // Has everybody died? While someone lives, the world goes on as agreed. A client that does not
 // hear from the host cannot tell and answers no; the host's state settles it.
@@ -664,6 +665,49 @@ static void WldTick(void)
 }
 
 #ifndef WLD_OFFLINE                         /* tests/world_test.c runs only what is above, on a made-up game */
+// ================= For tests with more than two copies ===================================
+// Slot 0 is the host, slot 1 the guest that acts, the others look on. Kept from the start, as a guest
+// that comes back may get another slot.
+static int g_testMe = 0, g_testPlayers = 2;
+
+static int TestPuppets(void)
+{
+    int n = 0;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) n += ActorListed(World(), (BYTE*)g_game.puppets[i]) != 0;
+    return n;
+}
+
+static int TestReady(void)                                   /* two copies do not wait for each other */
+{
+    char n[4];
+    if (GetEnvironmentVariableA("COOP_TEST_PLAYERS", n, sizeof(n)) == 1) g_testPlayers = n[0] - '0';
+    g_testMe = g_game.relay.is_host ? 0 : g_testPlayers > 2 ? g_game.relay.slot : 1;
+    return g_testPlayers < 3 || TestPuppets() >= g_testPlayers - 1;
+}
+
+// Test `pair`: every guest walks to and fro in a lane of its own. Each copy must see each other guest in
+// its lane, turning four times (being put there once is not walking).
+#define PAIR_SPACING 120.0f
+static void PairWatch(const FVec* home)
+{
+    static float mark[COOP_MAX_PLAYERS];                     /* furthest y since the last turn */
+    static int turns[COOP_MAX_PLAYERS], passed = 0;
+    int good = 1;
+    for (int i = 0; i < g_testPlayers; i++) {
+        if (i == g_testMe) continue;
+        const BYTE* p = (const BYTE*)g_game.puppets[i];
+        if (!ActorListed(World(), p)) { good = 0; continue; }
+        if (!i) continue;                                    /* the host stands still */
+        const FVec* at = (const FVec*)(p + ACTOR_LOCATION_OFF);
+        float off = at->x - home->x - PAIR_SPACING * (float)(i - 1), way = turns[i] & 1 ? -1.0f : 1.0f;
+        if (off < -50.0f || off > 50.0f) turns[i] = 0;
+        else if ((at->y - mark[i]) * way > 100.0f) { turns[i]++; mark[i] = at->y; }
+        else if ((at->y - mark[i]) * way < 0.0f) mark[i] = at->y;
+        good &= turns[i] >= 4;
+    }
+    if (good && !passed) { passed = 1; log_write("[TEST] pair passed"); }
+}
+
 // ================= Test `world` (one copy) ===============================================
 // "Game" steps call the function the game itself uses, behind the back of the shared state:
 // each must be reported exactly once. "Applied" steps go through WldApply: each must take
@@ -837,6 +881,7 @@ static void WldTest(BYTE* hero)
 // The client leaves, the host changes things, the client comes back (late join); then the two
 // take turns, each waiting for the other's change; then the client leaves again while the
 // host gets five checkpoints ahead, into another chapter, and then one more.
+// Further guests never leave and change nothing: they must see all of it as it happens.
 static void WldPairTest(BYTE* hero)
 {
     static DWORD at = 0, last = 0;
@@ -851,9 +896,10 @@ static void WldPairTest(BYTE* hero)
     WldArray* inv = WldInventory(hero);
     if (!game || !flags || !cps || !inv || !g_wld.ready) return;
     int here = WldCheckpointHere(game, cps);
-    int alone = host && coop_relay_player_count(&g_game.relay) < 1;
+    int actor = g_testMe == 1, many = g_testPlayers > 2;
+    int alone = host && coop_relay_player_count(&g_game.relay) < g_testPlayers - 1;   /* the acting guest is away */
     WldName a = flags[WT_FLAG_A].name, b = flags[WT_FLAG_B].name, c = flags[WT_FLAG_C].name;
-    if (at && now - at > 20000) { WldCheck("the other copy's next change arrived in time", 0); LogDoor("[DOOR]", g_wt.door[0]); LogDoor("[DOOR]", g_wt.door[1]); g_wt.step = -1; return; }
+    if (at && now - at > (many ? 40000u : 20000u)) { WldCheck("the other copy's next change arrived in time", 0); LogDoor("[DOOR]", g_wt.door[0]); LogDoor("[DOOR]", g_wt.door[1]); g_wt.step = -1; return; }
 #define WT_OPEN(k)  ((fn_StartOpening)(g_moduleBase + START_OPENING_RVA))(g_wt.door[k], NULL, 0.0f, 0.0f, 0)
 #define WT_SET(f)   ((fn_WldSetFlag)(g_moduleBase + WLD_FLAG_ON_RVA))(&f)
 #define WT_REACH(i) (*(fn_WldCpReached*)(*(BYTE**)game + WLD_CP_REACHED_VTBL))(game, cps[i])
@@ -865,13 +911,13 @@ static void WldPairTest(BYTE* hero)
         cp = here;
         WldCheck("doors and key found", count >= 2 && WldFindPickup(0) && !WT_ON(WT_FLAG_A) && !WT_ON(WT_FLAG_B) && !WT_ON(WT_FLAG_C));
         if (g_wt.failed) { g_wt.step = -1; return; }
-        if (!host) coop_game_stop(&g_game);
+        if (actor) coop_game_stop(&g_game);
         g_wt.step++; at = now;
         return;
     }
     if (host) switch (g_wt.step) {
     case 1:
-        if (!alone) return;
+        if (!alone || (many && now - at < 3000)) return;     /* the slowest guest has looked around too */
         WT_OPEN(0); WT_SET(a);
         WT_NEXT("host: alone, opened door 0 and set flag A");
         return;
@@ -896,6 +942,7 @@ static void WldPairTest(BYTE* hero)
         WT_NEXT("host: alone, five checkpoints ahead and flag C");
         return;
     case 6:
+        if (many && TestPuppets() < g_testPlayers - 1 && now - at > 12000) at = now - 12000;
         if (now - at < 16000) return;                        /* the client is back after 5 s and then loads a map */
         WT_REACH(cp + 7);
         WT_NEXT("host: next checkpoint, again in another chapter");
@@ -910,37 +957,38 @@ static void WldPairTest(BYTE* hero)
     } else switch (g_wt.step) {
     case 1:
     case 6:
-        if (now - at < 5000) return;
+        if (actor && now - at < (many && g_wt.step == 1 ? 10000u : 5000u)) return;
         g_wt.step++; at = now;
-        coop_game_start_from_env(&g_game, &g_game.calls);
+        if (actor) coop_game_start_from_env(&g_game, &g_game.calls);
         return;
     case 2:
         if (!WldDoorIs(0, 100, COOP_DOOR_LOCKED) || !WT_ON(WT_FLAG_A)) return;
-        WT_NEXT("client: late join, door 0 is open and flag A on");
-        WT_OPEN(1);
+        WT_NEXT(actor ? "client: late join, door 0 is open and flag A on" : "client: door 0 is open and flag A on");
+        if (actor) WT_OPEN(1);
         return;
     case 3:
         if (!WldDoorIs(0, 0, COOP_DOOR_LOCKED)) return;
         WT_NEXT("client: door 0, closed by the host, is closed here");
-        WT_SET(b);
+        if (actor) WT_SET(b);
         return;
     case 4:
         if (!WldOwns(inv, 0)) return;
         WT_NEXT("client: has the key the host picked up");
-        WT_REACH(cp + 1);
+        if (actor) WT_REACH(cp + 1);
         return;
     case 5:
-        if (now - at < 3000) return;                         /* time for an echo to show */
+        if (now - at < (actor ? 3000u : 2000u)) return;      /* time for an echo to show; the others look before the host goes on */
         WldCheck("client: sent only its own changes, each once",
-                 !g_wt.reports[COOP_EVENT_DOOR][0] && g_wt.reports[COOP_EVENT_DOOR][1] == 1 &&
-                 !g_wt.reports[COOP_EVENT_STORY][0] && g_wt.reports[COOP_EVENT_STORY][1] == 1 &&
-                 !g_wt.reports[COOP_EVENT_ITEM][0] && g_wt.reports[COOP_EVENT_CHECKPOINT][0] == 1);
-        coop_game_stop(&g_game);
+                 !g_wt.reports[COOP_EVENT_DOOR][0] && g_wt.reports[COOP_EVENT_DOOR][1] == actor &&
+                 !g_wt.reports[COOP_EVENT_STORY][0] && g_wt.reports[COOP_EVENT_STORY][1] == actor &&
+                 !g_wt.reports[COOP_EVENT_ITEM][0] && g_wt.reports[COOP_EVENT_CHECKPOINT][0] == actor);
+        if (!actor) WldCheck("client: door 1, flag B and the checkpoint came from the other client", WldDoorIs(1, 100, 0) && WT_ON(WT_FLAG_B) && here == cp + 1);
+        if (actor) coop_game_stop(&g_game);
         g_wt.step++; at = now;
         return;
     case 7:
         if (here != cp + 6 || !g_wld.resumed || !WT_ON(WT_FLAG_C)) return;
-        WT_NEXT("client: late join, loaded the host's checkpoint, flag C on");
+        WT_NEXT(actor ? "client: late join, loaded the host's checkpoint, flag C on" : "client: followed the host five checkpoints, flag C on");
         return;
     case 8:
         if (here != cp + 7 || !g_wld.resumed) return;
@@ -951,7 +999,7 @@ static void WldPairTest(BYTE* hero)
         /* the key is not expected: it is only handed over in the level its pickup lies in */
         WldCheck("client: flags survived the loads, key remembered", WT_ON(WT_FLAG_A) && WT_ON(WT_FLAG_B) && g_wld.itemOwned[0] && here == cp + 7);
         WldCheck("client: nothing sent back after the load",
-                 g_wt.reports[COOP_EVENT_CHECKPOINT][0] == 1 && !g_wt.reports[COOP_EVENT_STORY][0] && g_wt.reports[COOP_EVENT_STORY][1] == 1 && !g_wt.reports[COOP_EVENT_ITEM][0]);
+                 g_wt.reports[COOP_EVENT_CHECKPOINT][0] == actor && !g_wt.reports[COOP_EVENT_STORY][0] && g_wt.reports[COOP_EVENT_STORY][1] == actor && !g_wt.reports[COOP_EVENT_ITEM][0]);
     }
     if (!g_wt.failed) log_write("[TEST] world passed");
     g_wt.step = -1;
@@ -1056,6 +1104,8 @@ static void WldDeathTest(BYTE* hero)
 // The two agree on an open door and two story flags the checkpoint knows nothing of. Then
 //   wwipe  both die: the door must be as the game puts it, on both, and the flags the same (compare
 //          the logs). Sharing must go on, and a client that leaves and comes back must see the same.
+//          With more copies, before that all but the last die: nothing may change. And at the end the
+//          last is at the main menu while the others die: that does start again from the checkpoint.
 //   wback  the host loads an earlier checkpoint: the client must follow, without the flags. Then
 //          the client leaves, the host gets ahead and goes back even further, the client returns.
 static int WldStarted(WldFlag* flags) { return WT_ON(WT_FLAG_A) || WT_ON(WT_FLAG_B) || WT_ON(WT_FLAG_C); }
@@ -1072,7 +1122,7 @@ static int WldPairStep(BYTE* hero, DWORD* at)   /* shared start; 1 = go on with 
     if (g_wt.step > 1) return 1;
     if (!g_wt.step) {
         BYTE* doors[MAX_DOORS];
-        if (host && coop_relay_player_count(&g_game.relay) < 1) return 0;
+        if (host && coop_relay_player_count(&g_game.relay) < g_testPlayers - 1) return 0;
         int count = FindDoors(World(), doors, MAX_DOORS);
         if (count >= 2) for (int k = 0; k < 2; k++) { g_wt.door[k] = doors[k]; g_wt.id[k] = coop_door_id(doors[k] + DOOR_GUID_OFF); }
         WldCheck("two doors", count >= 2 && (!host || !WldStarted(flags)));
@@ -1082,7 +1132,7 @@ static int WldPairStep(BYTE* hero, DWORD* at)   /* shared start; 1 = go on with 
         return 0;
     }
     if (!WldDoorIs(0, 100, COOP_DOOR_LOCKED) || !WT_ON(WT_FLAG_A)) return 0;
-    if (!host && !WT_ON(WT_FLAG_B)) WT_SET(b);
+    if (g_testMe == 1 && !WT_ON(WT_FLAG_B)) WT_SET(b);
     if (!WT_ON(WT_FLAG_B) || now - *at < 3000) return 0;
     WldCheck("both have door 0 open, flags A and B on", 1);
     g_wt.step++; *at = now;
@@ -1107,16 +1157,38 @@ static int WldFindDoors(void)                                /* the same two aft
     return found == 2;
 }
 
+static void WldQuitToMenu(BYTE* hero);
 static void WldWipeTest(BYTE* hero)
 {
     static DWORD at = 0;
     static BYTE* before = NULL;
+    static int part = 0, forgot = 0;
     static const FVec zero = { 0.0f, 0.0f, 0.0f };
     DWORD now = GetTickCount();
-    int host = g_game.relay.is_host;
+    int host = g_game.relay.is_host, last = g_testPlayers > 2 ? g_testPlayers - 1 : -1;
+    if (g_testMe == last && g_wt.step == 7) {
+        if (!WldAtMainMenu()) { at = now; return; }
+        if (now - at < 5000) return;
+        WldCheck("at the main menu while the others die", g_wld.home);
+        if (!g_wt.failed) log_write("[TEST] wwipe passed");
+        g_wt.step = -1;
+        return;
+    }
     if (!WldPairStep(hero, &at)) return;
     WldFlag* flags = WldFlags();
     WldName c = flags[WT_FLAG_C].name;
+    if (last > 0 && !part) {
+        part = 1; at = now; forgot = g_wldForgot;
+        if (g_testMe != last) WT_DIE();
+        return;
+    }
+    if (last > 0 && part == 1) {
+        if (hero == before || now - at < 12000 || !WldFindDoors()) return;
+        part = 2; at = now;
+        WldCheck("all but one died: door 0 is still open, flags A and B on, nothing started again",
+                 WldDoorIs(0, 100, COOP_DOOR_LOCKED) && WT_ON(WT_FLAG_A) && WT_ON(WT_FLAG_B) && g_wldForgot == forgot);
+        return;
+    }
     switch (g_wt.step) {
     case 2:
         WldLogFlags("[TEST] flags before:", flags);
@@ -1134,23 +1206,43 @@ static void WldWipeTest(BYTE* hero)
     case 4:
         if (!WldDoorIs(1, 100, 0) || now - at < 1500) return;
         WT_NEXT("door 1, opened by the host after that, is open");
-        if (!host) coop_game_stop(&g_game);
+        if (g_testMe == 1) coop_game_stop(&g_game);
         return;
     case 5:
         if (host) {
-            if (coop_relay_player_count(&g_game.relay) >= 1) return;
+            if (coop_relay_player_count(&g_game.relay) >= g_testPlayers - 1) return;
             WT_SET(c);
             WT_NEXT("host: alone, set flag C");
+        } else if (g_testMe > 1) {
+            g_wt.step++; at = now;
         } else {
             if (now - at < 4000) return;
             coop_game_start_from_env(&g_game, &g_game.calls);
             WT_NEXT("client: joining again");
         }
         return;
+    case 7: {
+        CoopPlayerState s;
+        if (!coop_interp_sample(&g_game.interp, last, now, &s) || s.level) { at = now; return; }
+        if (now - at < 3000) return;
+        forgot = g_wldForgot;
+        WT_DIE();
+        g_wt.step++; at = now;
+        return;
+    }
+    case 8:
+        if (hero == before || now - at < 12000 || !WldFindDoors()) return;
+        WldCheck("all died but one at the main menu: door 1 is shut again, as at the checkpoint", !WldDoorIs(1, 100, 0) && (!host || g_wldForgot > forgot));
+        break;
     default:
-        if (!WT_ON(WT_FLAG_C) || (host && coop_relay_player_count(&g_game.relay) < 1) || now - at < 4000) return;
+        if (!WT_ON(WT_FLAG_C) || (host && coop_relay_player_count(&g_game.relay) < g_testPlayers - 1) || now - at < 4000) return;
         WldLogFlags("[TEST] flags at the end:", flags);
         WldCheck("after the client came back: same doors", WldDoorIs(1, 100, 0) && !WldDoorIs(0, 100, COOP_DOOR_LOCKED));
+        if (last > 0) {
+            g_wt.step = 7; at = now;
+            if (g_testMe == last) WldQuitToMenu(hero);
+            return;
+        }
     }
     if (!g_wt.failed) log_write("[TEST] wwipe passed");
     g_wt.step = -1;
