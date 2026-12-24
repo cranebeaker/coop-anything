@@ -1,9 +1,13 @@
 @echo off
 setlocal
-call "E:\Apps\Visual Studio IDE\VC\Auxiliary\Build\vcvarsall.bat" x64 >nul || exit /b 1
+call "%~dp0..\find_msvc.bat" || exit /b 1
+call "%VCVARS%" x64 >nul || exit /b 1
 
 set TESTS_DIR=%~dp0
 set SRC_DIR=%~dp0..\src
+
+rem cl emits .obj into the cwd: build from tests\ so artifacts do not land in the caller's directory.
+pushd "%TESTS_DIR%"
 
 echo [1/7] Generating import libs (kernel32, ws2_32)...
 lib /nologo /def:"%SRC_DIR%\kernel32.def" /machine:x64 /out:"%SRC_DIR%\kernel32.lib" || exit /b 1
@@ -29,4 +33,6 @@ echo [7/7] Running tests...
 "%TESTS_DIR%net_loopback_test.exe" || exit /b 1
 "%TESTS_DIR%session_test.exe" || exit /b 1
 "%TESTS_DIR%relay_test.exe" || exit /b 1
-"%TESTS_DIR%interp_test.exe" || exit /b 1
+"%TESTS_DIR%interp_test.exe" || exit /b 1
+
+popd

@@ -1,9 +1,14 @@
 @echo off
 setlocal
-call "E:\Apps\Visual Studio IDE\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+call "%~dp0..\find_msvc.bat" || exit /b 1
+echo [0/2] Using toolchain: %VCVARS%
+call "%VCVARS%" x64 || exit /b 1
 
 set SRC_DIR=%~dp0
 set OUT_DIR=%SRC_DIR%..\..\..\local\installs\instance1\Binaries\Win64
+
+rem cl emits .obj into the cwd: build from src\ so artifacts do not land in the caller's directory.
+pushd "%SRC_DIR%"
 
 echo [1/2] Generating import libs (kernel32, ws2_32)...
 lib /nologo /def:"%SRC_DIR%kernel32.def" /machine:x64 /out:"%SRC_DIR%kernel32.lib" || exit /b 1
