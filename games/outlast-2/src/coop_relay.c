@@ -1,5 +1,7 @@
 #include "coop_relay.h"
 
+static const CoopFeedPeer kNoPeer;
+
 static void default_header(CoopRelay* r, CoopPacketHeader* hdr, unsigned char type)
 {
     hdr->magic = COOP_MAGIC;
@@ -19,9 +21,16 @@ void coop_relay_init(CoopRelay* r, int is_host)
     r->now_ms = 0;
     r->joining = 0;
     r->slot = -1;
-    r->full = 0;
+    r->answer = COOP_JOIN_OK;
     r->last_join_ms = 0;
-    r->last_ack_ms = 0;
+    r->last_heard_ms = 0;
+    r->has_password = 0;
+    memset(r->key, 0, sizeof(r->key));
+    memset(r->challenge, 0, sizeof(r->challenge));
+    r->nonce = 0;
+    r->acked_join_seq = 0;
+    r->peers[COOP_HOST_SLOT] = kNoPeer;
+    coop_feed_init(&r->feed);
     r->stats.rx_packets = 0;
     r->stats.rx_errors = 0;
     r->stats.rx_invalid = 0;
@@ -30,14 +39,22 @@ void coop_relay_init(CoopRelay* r, int is_host)
     r->stats.tx_relay = 0;
     r->stats.tx_snapshot = 0;
     r->stats.expired = 0;
+    r->apply = 0;
     r->sink = 0;
     r->sink_user = 0;
     coop_session_init(&r->session);
 }
 
+int coop_relay_set_password(CoopRelay* r, const char* password)
+{
+    r->has_password = password[0] != '\0';
+    return coop_auth_key(password, r->key);
+}
+
 int coop_relay_host_start(CoopRelay* r, unsigned int bind_ip, unsigned short bind_port)
 {
-    if (!r->is_host || r->started) return -1;
+    if (!r->is_host || r->started || coop_auth_random(r->secret, sizeof(r->secret)) != 0 ||
+        coop_auth_random(&r->next_stream, sizeof(r->next_stream)) != 0) return -1; // not the last session's ids
     r->sock = coop_net_open(bind_ip, bind_port);
     if (r->sock == COOP_NET_INVALID_SOCKET)
         return -1;
@@ -47,7 +64,7 @@ int coop_relay_host_start(CoopRelay* r, unsigned int bind_ip, unsigned short bin
 
 int coop_relay_client_start(CoopRelay* r, unsigned int host_ip, unsigned short host_port)
 {
-    if (r->is_host || r->started) return -1;
+    if (r->is_host || r->started || coop_auth_random(&r->nonce, sizeof(r->nonce)) != 0) return -1;
     // A host on this PC is reached without opening a port to the network.
     r->sock = coop_net_open((host_ip & 0xFF) == 127 ? host_ip : 0, 0);
     if (r->sock == COOP_NET_INVALID_SOCKET)
@@ -58,23 +75,15 @@ int coop_relay_client_start(CoopRelay* r, unsigned int host_ip, unsigned short h
     return 0;
 }
 
-void coop_relay_stop(CoopRelay* r)
-{
-    if (r->started) {
-        coop_net_close(r->sock);
-        r->sock = COOP_NET_INVALID_SOCKET;
-        r->started = 0;
-        r->joining = 0;
-        r->slot = -1;
-        r->full = 0;
-        coop_session_init(&r->session);
-    }
-}
-
 void coop_relay_set_sink(CoopRelay* r, CoopRelaySink sink, void* user)
 {
     r->sink = sink;
     r->sink_user = user;
+}
+
+void coop_relay_set_apply(CoopRelay* r, CoopRelayApply apply)
+{
+    r->apply = apply;
 }
 
 static int send_to(CoopRelay* r, const void* data, int len, const CoopNetAddress* to)
@@ -82,12 +91,32 @@ static int send_to(CoopRelay* r, const void* data, int len, const CoopNetAddress
     return coop_net_send(r->sock, data, len, to) == len ? 0 : -1;
 }
 
+static int make_proof(const CoopRelay* r, const unsigned char challenge[COOP_PROOF_SIZE], unsigned int nonce,
+                      unsigned char proof[COOP_PROOF_SIZE])
+{
+    unsigned char text[COOP_PROOF_SIZE + 4];
+    memcpy(text, challenge, COOP_PROOF_SIZE);
+    memcpy(text + COOP_PROOF_SIZE, &nonce, 4);
+    return coop_auth_mac(r->key, text, sizeof(text), proof);
+}
+
+// Without an early exit, so the time taken says nothing about how much was right.
+static int same_proof(const unsigned char* a, const unsigned char* b)
+{
+    unsigned char diff = 0;
+    for (int i = 0; i < COOP_PROOF_SIZE; i++) diff |= a[i] ^ b[i];
+    return diff == 0;
+}
+
 static int send_join(CoopRelay* r)
 {
-    CoopPacketHeader hdr;
-    default_header(r, &hdr, COOP_PKT_JOIN);
+    CoopJoin join;
+    default_header(r, &join.hdr, COOP_PKT_JOIN);
+    join.nonce = r->nonce;
+    memcpy(join.challenge, r->challenge, sizeof(join.challenge));
+    if (make_proof(r, r->challenge, r->nonce, join.proof) != 0) return -1;
     r->last_join_ms = r->now_ms;
-    return send_to(r, &hdr, (int)sizeof(hdr), &r->host_addr);
+    return send_to(r, &join, (int)sizeof(join), &r->host_addr);
 }
 
 int coop_relay_join(CoopRelay* r)
@@ -112,39 +141,159 @@ static int relay_to_others(CoopRelay* r, int sender_slot, const void* data, int 
     return result;
 }
 
+static void make_leave(CoopRelay* r, CoopLeave* leave, int slot)
+{
+    default_header(r, &leave->hdr, COOP_PKT_LEAVE);
+    leave->slot = (unsigned char)slot;
+    leave->reserved[0] = leave->reserved[1] = leave->reserved[2] = 0;
+}
+
+// One LEAVE is enough: if it is lost, silence does the same a little later.
+void coop_relay_stop(CoopRelay* r)
+{
+    if (r->started) {
+        CoopLeave leave;
+        make_leave(r, &leave, r->is_host ? COOP_HOST_SLOT : 0); // the host knows a client's slot
+        if (r->is_host) relay_to_others(r, COOP_HOST_SLOT, &leave, (int)sizeof(leave));
+        else if (r->slot >= 0) send_to(r, &leave, (int)sizeof(leave), &r->host_addr);
+        coop_net_close(r->sock);
+        r->sock = COOP_NET_INVALID_SOCKET;
+        r->started = 0;
+        r->joining = 0;
+        r->slot = -1;
+        r->answer = COOP_JOIN_OK;
+        memset(r->challenge, 0, sizeof(r->challenge));
+        r->peers[COOP_HOST_SLOT] = kNoPeer;
+        r->acked_join_seq = 0;
+        coop_session_init(&r->session);
+        coop_feed_init(&r->feed);
+    }
+}
+
 // Host: send the last known state of every other player to a joining address. The original
 // seq is kept: a fresh one would make the live states that follow look old.
 static void send_snapshot(CoopRelay* r, int joiner_slot, const CoopNetAddress* to)
 {
     CoopPlayerState states[COOP_MAX_PLAYERS];
-    int n = coop_session_snapshot(&r->session, joiner_slot, states, COOP_MAX_PLAYERS);
+    int n = coop_session_snapshot(&r->session, joiner_slot, r->now_ms, states, COOP_MAX_PLAYERS);
     for (int i = 0; i < n; i++) {
         if (send_to(r, &states[i], (int)sizeof(states[i]), to) == 0)
             r->stats.tx_snapshot++;
     }
 }
 
-static void handle_join(CoopRelay* r, const void* data, int len, const CoopNetAddress* from, int slot)
+// Host: is this JOIN allowed? If not, what the client should do. The challenge depends only on
+// the address and this session, so unanswered JOINs cost the host no memory.
+static int check_password(CoopRelay* r, const CoopJoin* join, const CoopNetAddress* from,
+                          unsigned char challenge[COOP_PROOF_SIZE])
 {
-    int is_new = slot < 0;
+    unsigned char want[COOP_PROOF_SIZE];
+    unsigned int address[2] = { from->ip, from->port };
+    if (!r->has_password) return COOP_JOIN_OK;
+    if (coop_auth_mac(r->secret, address, sizeof(address), challenge) != 0 ||
+        !same_proof(join->challenge, challenge)) return COOP_JOIN_PROVE;
+    return make_proof(r, challenge, join->nonce, want) == 0 && same_proof(join->proof, want)
+           ? COOP_JOIN_OK : COOP_JOIN_WRONG_PASSWORD;
+}
+
+static void handle_join(CoopRelay* r, const CoopJoin* join, const CoopNetAddress* from, int slot)
+{
     CoopJoinAck ack;
-    if (is_new) slot = coop_session_add(&r->session, from);
-
+    int is_new = 0;
+    memset(&ack, 0, sizeof(ack));
+    ack.join_seq = join->hdr.seq;
+    ack.slot = COOP_SLOT_NONE;
+    ack.answer = (unsigned char)check_password(r, join, from, ack.challenge);
+    if (ack.answer == COOP_JOIN_OK) {
+        if (slot >= 0 && r->peer_nonce[slot] != join->nonce) {
+            coop_session_remove(&r->session, slot); // restarted on the same port
+            slot = -1;
+        }
+        is_new = slot < 0;
+        if (is_new) slot = coop_session_add(&r->session, from);
+        if (slot < 0) {
+            ack.answer = COOP_JOIN_FULL;
+            r->stats.rx_full++;
+        } else {
+            CoopFeedPeer* p = &r->peers[slot];
+            if (is_new) {
+                *p = kNoPeer;
+                r->next_stream++;
+                p->stream = r->next_stream ? r->next_stream : ++r->next_stream;
+                p->catch_up_to = r->feed.head;
+                r->peer_nonce[slot] = join->nonce;
+            }
+            ack.slot = (unsigned char)slot;
+            ack.stream = p->stream;
+            coop_session_touch(&r->session, slot, r->now_ms);
+        }
+    }
     default_header(r, &ack.hdr, COOP_PKT_JOIN_ACK);
-    ack.slot = slot < 0 ? COOP_SLOT_NONE : (unsigned char)slot;
-    ack.reserved[0] = ack.reserved[1] = ack.reserved[2] = 0;
     send_to(r, &ack, (int)sizeof(ack), from);
+    if (ack.answer != COOP_JOIN_OK || !is_new) return;
+    send_snapshot(r, slot, from);
+    if (r->sink)
+        r->sink(r->sink_user, join, (int)sizeof(*join), from, slot);
+}
 
-    if (slot < 0) {
-        r->stats.rx_full++;
-        return;
+// ================= world events =================
+
+static void handle_event(CoopRelay* r, CoopFeedPeer* p, int slot, const CoopEventPacket* pkt)
+{
+    if (pkt->stream != p->stream) return;
+    p->ack_due = 1; // also for a repeat: our last ack may be lost
+    for (unsigned int i = 0; i < pkt->count; i++) {
+        const CoopEventEntry* e = &pkt->entry[i];
+        if (e->order <= p->applied) continue;
+        if (r->apply && !r->apply(r->sink_user, &e->ev, e->catch_up)) return; // it will be resent
+        p->applied = e->order;
+        if (r->is_host) coop_feed_add(&r->feed, &e->ev, (unsigned char)slot, e->seen);
     }
-    coop_session_touch(&r->session, slot, r->now_ms);
-    if (is_new) {
-        send_snapshot(r, slot, from);
-        if (r->sink)
-            r->sink(r->sink_user, data, len, from, slot);
+}
+
+static void handle_event_ack(CoopFeedPeer* p, const CoopEventAck* ack)
+{
+    if (ack->stream != p->stream || ack->order <= p->acked || ack->order > p->sent) return;
+    p->acked = ack->order;
+    if (p->pos < p->acked) p->pos = p->acked;
+}
+
+// Acknowledges what arrived, sends what is new, and repeats what stays unacknowledged.
+static void exchange_events(CoopRelay* r, CoopFeedPeer* p, int slot, const CoopNetAddress* to)
+{
+    if (p->ack_due) {
+        CoopEventAck ack;
+        default_header(r, &ack.hdr, COOP_PKT_EVENT_ACK);
+        ack.stream = p->stream;
+        ack.order = p->applied;
+        send_to(r, &ack, (int)sizeof(ack), to);
+        p->ack_due = 0;
     }
+
+    coop_feed_update_peer(&r->feed, p);
+    CoopEventPacket pkt;
+    unsigned int at = p->pos;
+    int catch_up;
+    pkt.count = 0;
+    while (pkt.count < COOP_EVENTS_PER_PACKET) {
+        const CoopFeedEntry* e = coop_feed_next(&r->feed, p, slot, &at, &catch_up);
+        if (pkt.count == 0) p->pos = e ? e->order - 1 : at;
+        if (!e) break;
+        CoopEventEntry* out = &pkt.entry[pkt.count++];
+        out->order = e->order;
+        out->seen = e->seen;
+        out->ev = e->ev;
+        out->catch_up = (unsigned char)catch_up;
+        out->reserved[0] = out->reserved[1] = out->reserved[2] = 0;
+    }
+    if (pkt.count == 0) return;
+    unsigned int newest = pkt.entry[pkt.count - 1].order;
+    if (newest <= p->sent && r->now_ms - p->last_send_ms < COOP_RELAY_RESEND_MS) return;
+    default_header(r, &pkt.hdr, COOP_PKT_WORLD_EVENT);
+    pkt.stream = p->stream;
+    send_to(r, &pkt, coop_event_packet_size(pkt.count), to);
+    p->last_send_ms = r->now_ms;
+    if (p->sent < newest) p->sent = newest;
 }
 
 static void handle_host_packet(CoopRelay* r, const void* data, int len,
@@ -154,7 +303,7 @@ static void handle_host_packet(CoopRelay* r, const void* data, int len,
     int slot = coop_session_find(&r->session, from);
 
     if (hdr->type == COOP_PKT_JOIN) {
-        handle_join(r, data, len, from, slot);
+        handle_join(r, (const CoopJoin*)data, from, slot);
         return;
     }
 
@@ -170,7 +319,7 @@ static void handle_host_packet(CoopRelay* r, const void* data, int len,
         // The host owns slot assignment: never trust the sender's own slot byte.
         CoopPlayerState fixed = *(const CoopPlayerState*)data;
         fixed.slot = (unsigned char)slot;
-        if (coop_session_update_state(&r->session, slot, &fixed) != 0)
+        if (coop_session_update_state(&r->session, slot, &fixed, r->now_ms) != 0)
             return; // reordered: a newer state was already relayed
         relay_to_others(r, slot, &fixed, (int)sizeof(fixed));
         if (r->sink)
@@ -178,10 +327,20 @@ static void handle_host_packet(CoopRelay* r, const void* data, int len,
         return;
     }
     case COOP_PKT_WORLD_EVENT:
-    case COOP_PKT_LEVEL_BARRIER:
-        if (r->sink)
-            r->sink(r->sink_user, data, len, from, slot);
+        handle_event(r, &r->peers[slot], slot, (const CoopEventPacket*)data);
         return;
+    case COOP_PKT_EVENT_ACK:
+        handle_event_ack(&r->peers[slot], (const CoopEventAck*)data);
+        return;
+    case COOP_PKT_LEAVE: {
+        CoopLeave leave;
+        make_leave(r, &leave, slot);
+        coop_session_remove(&r->session, slot);
+        relay_to_others(r, slot, &leave, (int)sizeof(leave));
+        if (r->sink)
+            r->sink(r->sink_user, &leave, (int)sizeof(leave), from, slot);
+        return;
+    }
     default:
         r->stats.rx_invalid++; // host-only type
     }
@@ -194,12 +353,44 @@ static void handle_client_packet(CoopRelay* r, const void* data, int len,
         r->stats.rx_unknown++;
         return;
     }
-    if (((const CoopPacketHeader*)data)->type == COOP_PKT_JOIN_ACK) {
-        unsigned char slot = ((const CoopJoinAck*)data)->slot;
-        r->full = slot == COOP_SLOT_NONE;
-        r->slot = slot > COOP_HOST_SLOT && slot < COOP_MAX_PLAYERS ? slot : -1;
-        r->last_ack_ms = r->now_ms;
+    if (r->slot >= 0) r->last_heard_ms = r->now_ms; // it only writes to players it knows
+    CoopFeedPeer* host = &r->peers[COOP_HOST_SLOT];
+    switch (((const CoopPacketHeader*)data)->type) {
+    case COOP_PKT_JOIN_ACK: {
+        const CoopJoinAck* ack = (const CoopJoinAck*)data;
+        if ((int)(ack->join_seq - r->acked_join_seq) <= 0) return; // an older answer, late
+        r->acked_join_seq = ack->join_seq;
+        r->slot = ack->slot > COOP_HOST_SLOT && ack->slot < COOP_MAX_PLAYERS ? ack->slot : -1;
+        r->last_heard_ms = r->now_ms;
+        if (ack->answer == COOP_JOIN_PROVE) { // not an outcome yet: r->answer stays
+            memcpy(r->challenge, ack->challenge, sizeof(r->challenge));
+            send_join(r);
+            return;
+        }
+        r->answer = ack->answer;
+        if (r->slot >= 0 && ack->stream != host->stream) {
+            // First connection, or the host had forgotten us. Our undelivered events go out
+            // again in the new stream; one whose ack was lost can then arrive twice.
+            host->stream = ack->stream;
+            host->acked = host->sent = host->applied = 0;
+            host->ack_due = 0;
+            for (int i = 0; i < COOP_FEED_LOG; i++) r->feed.log[i].seen = 0;
+            for (int i = 0; i < r->feed.table_count; i++) r->feed.table[i].seen = 0;
+        }
         return;
+    }
+    case COOP_PKT_WORLD_EVENT:
+        handle_event(r, host, COOP_HOST_SLOT, (const CoopEventPacket*)data);
+        return;
+    case COOP_PKT_EVENT_ACK:
+        handle_event_ack(host, (const CoopEventAck*)data);
+        return;
+    case COOP_PKT_JOIN:
+        r->stats.rx_invalid++;
+        return;
+    case COOP_PKT_LEAVE:
+        if (((const CoopLeave*)data)->slot == COOP_HOST_SLOT) r->slot = -1; // keep asking: it may restart
+        break;
     }
     if (r->sink)
         r->sink(r->sink_user, data, len, from, -1);
@@ -214,7 +405,7 @@ int coop_relay_pump(CoopRelay* r, unsigned int now_ms)
     int drained = 0;
 
     while (processed < COOP_RELAY_MAX_PACKETS_PER_PUMP) {
-        unsigned char buf[128];
+        unsigned char buf[COOP_PACKET_MAX];
         CoopNetAddress from;
         int n = coop_net_recv(r->sock, buf, (int)sizeof(buf), &from);
         if (n == COOP_NET_EMPTY) {
@@ -242,12 +433,19 @@ int coop_relay_pump(CoopRelay* r, unsigned int now_ms)
         if (drained)
             r->stats.expired += (unsigned int)coop_session_expire(&r->session, now_ms, COOP_RELAY_TIMEOUT_MS);
     } else {
-        if (drained && r->slot >= 0 && now_ms - r->last_ack_ms >= COOP_RELAY_TIMEOUT_MS)
+        if (drained && r->slot >= 0 && now_ms - r->last_heard_ms >= COOP_RELAY_TIMEOUT_MS)
             r->slot = -1; // host gone
         if (r->joining && now_ms - r->last_join_ms >= COOP_RELAY_JOIN_INTERVAL_MS)
             send_join(r);
     }
 
+    if (r->is_host) {
+        for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+            if (r->session.players[i].active && i != COOP_HOST_SLOT)
+                exchange_events(r, &r->peers[i], i, &r->session.players[i].addr);
+    } else if (r->slot >= 0) {
+        exchange_events(r, &r->peers[COOP_HOST_SLOT], -1, &r->host_addr);
+    }
     return processed;
 }
 
@@ -261,19 +459,17 @@ int coop_relay_send_state(CoopRelay* r, const CoopPlayerState* state)
         return send_to(r, &pkt, (int)sizeof(pkt), &r->host_addr);
 
     pkt.slot = COOP_HOST_SLOT;
-    coop_session_update_state(&r->session, COOP_HOST_SLOT, &pkt); // for late joiners
+    coop_session_update_state(&r->session, COOP_HOST_SLOT, &pkt, r->now_ms); // for late joiners
     return relay_to_others(r, COOP_HOST_SLOT, &pkt, (int)sizeof(pkt));
 }
 
 int coop_relay_send_event(CoopRelay* r, const CoopWorldEvent* ev)
 {
-    if (!r->started || !ev) return -1;
-
-    CoopWorldEvent pkt = *ev;
-    default_header(r, &pkt.hdr, COOP_PKT_WORLD_EVENT);
-    if (!r->is_host)
-        return send_to(r, &pkt, (int)sizeof(pkt), &r->host_addr);
-    return relay_to_others(r, COOP_HOST_SLOT, &pkt, (int)sizeof(pkt));
+    const CoopFeedPeer* host = &r->peers[COOP_HOST_SLOT];
+    if (!r->started || !ev || !coop_event_ok(ev)) return -1;
+    if (!r->is_host && host->stream == 0) return -1;
+    coop_feed_add(&r->feed, ev, COOP_HOST_SLOT, r->is_host ? 0 : host->applied);
+    return 0;
 }
 
 int coop_relay_player_count(const CoopRelay* r)

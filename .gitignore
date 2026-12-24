@@ -13,3 +13,5 @@ local/
 /games/outlast-2/src/*.lib
 /games/outlast-2/src/*.exp
 /games/outlast-2/src/*.obj
+/games/outlast-2/tests/config_test.ini
+/games/outlast-2/player/dinput8.dll

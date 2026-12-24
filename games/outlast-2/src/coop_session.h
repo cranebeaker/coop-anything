@@ -18,6 +18,7 @@ typedef struct CoopSessionPlayer {
     CoopNetAddress addr;
     unsigned int   last_seen_ms;
     CoopPlayerState state; // last known state, for late-join snapshots
+    unsigned int   state_ms; // when it came
 } CoopSessionPlayer;
 
 typedef struct CoopSession {
@@ -47,13 +48,14 @@ int coop_session_relay_targets(const CoopSession* s, int sender_slot,
                                CoopNetAddress* out, int max);
 
 // Stores a player's state for a slot. Returns 0 on success, -1 for an empty slot or a
-// state older than the stored one.
-int coop_session_update_state(CoopSession* s, int slot, const CoopPlayerState* state);
+// state older than the stored one. Once the stored one is COOP_STATE_STALE_MS old, any state
+// is taken: the player may have restarted behind the same address.
+int coop_session_update_state(CoopSession* s, int slot, const CoopPlayerState* state, unsigned int now_ms);
 
-// Copies states of active players (excluding exclude_slot) that have state.
+// Copies states of active players (excluding exclude_slot) that are not stale.
 // Returns number written (<= max). Used for late-join snapshots.
 int coop_session_snapshot(const CoopSession* s, int exclude_slot,
-                          CoopPlayerState* out, int max);
+                          unsigned int now_ms, CoopPlayerState* out, int max);
 
 // Number of connected clients (the host is not counted).
 int coop_session_count(const CoopSession* s);

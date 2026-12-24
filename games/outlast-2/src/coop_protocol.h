@@ -13,25 +13,31 @@
 // Packet framing: single UDP socket, little-endian, fixed-size structs below.
 // Sequence numbers order player states on the receiver side.
 //
-// shortcut: nothing is retransmitted yet, so a lost WORLD_EVENT, LEVEL_BARRIER or
-// ENEMY_STATE is gone. Add acks and resends before syncing doors, items or story.
-// shortcut: JOIN carries no room password, so anyone who can reach the port can take a
-// slot. Fine on a private VPN; add a token before exposing a host to the internet.
+// Delivery: PLAYER_STATE is sent constantly and never resent. WORLD_EVENT is resent until
+// acknowledged and applied once, in order (coop_events.h).
+//
+// Joining can need a password, see coop_auth.h for what that does and does not protect.
+
+#include "coop_auth.h"
 
 #define COOP_MAGIC          0x4F4C // 'OL'
-#define COOP_PROTO_VERSION  2
+#define COOP_PROTO_VERSION  3
 #define COOP_MAX_PLAYERS    8      // the host plus 7 clients
 #define COOP_HOST_SLOT      0      // clients get 1..7
 #define COOP_SLOT_NONE      0xFF
 #define COOP_TICK_RATE      25     // Hz, player state broadcast
+#define COOP_STATE_STALE_MS 2000   // a player state older than this no longer counts
+#define COOP_WORLD_LIMIT    262144.0f // the UE3 world is +/- this
+#define COOP_SPEED_LIMIT    5000.0f   // per axis; faster is not a player
 
 // Packet types
 #define COOP_PKT_PLAYER_STATE  0x01 // COOP_TICK_RATE, client -> host -> other clients
-#define COOP_PKT_WORLD_EVENT   0x02 // client -> host as a request; host -> clients as fact
-#define COOP_PKT_LEVEL_BARRIER 0x03 // host -> clients, client -> host "ready"
+#define COOP_PKT_WORLD_EVENT   0x02 // client -> host -> other clients, reliable
+#define COOP_PKT_EVENT_ACK     0x03 // either way: last world event applied
 #define COOP_PKT_ENEMY_STATE   0x04 // host -> clients only (AI state, chase target)
 #define COOP_PKT_JOIN          0x05 // client -> host, repeated every second (keep-alive)
-#define COOP_PKT_JOIN_ACK      0x06 // host -> client: your slot, or COOP_SLOT_NONE = full
+#define COOP_PKT_JOIN_ACK      0x06 // host -> client: your slot, or why not
+#define COOP_PKT_LEAVE         0x07 // client -> host; host -> clients: this slot has left
 
 // Player movement / state flags (u8 flags byte)
 #define COOP_FLAG_CROUCH     0x01
@@ -50,6 +56,22 @@
 #define COOP_MISC_BANDAGE     0x08
 #define COOP_MISC_INTERACT    0x10 // holding use/interact
 
+// World event kinds
+#define COOP_EVENT_DOOR       1 // id = coop_door_id, value = open ratio (-1 to 1), flags = COOP_DOOR_*
+#define COOP_EVENT_STORY      2 // id = index in the game's state list (0-255), flags = 1 on, 0 off
+#define COOP_EVENT_CHECKPOINT 3 // id = index in the game's checkpoint list (0-255)
+#define COOP_EVENT_ITEM       4 // id = index in the mod's list of key items (0-255): everybody has it now
+
+#define COOP_DOOR_LOCKED         0x01
+#define COOP_DOOR_BROKEN         0x02
+#define COOP_DOOR_BROKEN_FORWARD 0x04 // which way it broke
+
+// Answers to a JOIN
+#define COOP_JOIN_OK             0
+#define COOP_JOIN_FULL           1
+#define COOP_JOIN_PROVE          2 // join again with a proof for this challenge
+#define COOP_JOIN_WRONG_PASSWORD 3
+
 #pragma pack(push, 1)
 
 typedef struct CoopPacketHeader {
@@ -59,11 +81,34 @@ typedef struct CoopPacketHeader {
     unsigned int   seq;     // monotonic per sender
 } CoopPacketHeader;
 
+typedef struct CoopJoin {
+    CoopPacketHeader hdr;
+    unsigned int   nonce;    // new for every client start: tells a restarted client from a repeat
+    unsigned char  challenge[COOP_PROOF_SIZE]; // the host's, zero until it has sent one
+    unsigned char  proof[COOP_PROOF_SIZE];     // HMAC(password key, challenge + nonce)
+} CoopJoin;
+
 typedef struct CoopJoinAck {
     CoopPacketHeader hdr;
-    unsigned char  slot;    // COOP_SLOT_NONE when the session is full
-    unsigned char  reserved[3];
+    unsigned int   join_seq; // hdr.seq of the JOIN answered, so an old answer is recognised
+    unsigned int   stream;   // id of this connection's event stream
+    unsigned char  slot;     // COOP_SLOT_NONE = not in, see answer
+    unsigned char  answer;   // COOP_JOIN_*
+    unsigned char  reserved[2];
+    unsigned char  challenge[COOP_PROOF_SIZE]; // with COOP_JOIN_PROVE
 } CoopJoinAck;
+
+// What the body is doing, 4 bytes. The game side checks every value before use.
+typedef struct CoopPose {
+    unsigned int mode   : 6; // the game's ELocomotionMode: 0 walk, 1 fall, 16 crawl, 28 swim...
+    unsigned int style  : 3; // 0 normal, 1 wading, 2 limping, 3 hobbling, 4 child
+    unsigned int crawl  : 2; // 0 free, 1 in a tunnel, 2 and 3 looking back
+    unsigned int turn   : 2; // turning on the spot while crawling: 0 no, 1 and 2 each way
+    unsigned int hobble : 4; // how badly, 0-15
+    unsigned int anim   : 9; // whole-body move being played (vault, climb...), 0 = none
+    unsigned int loop   : 1; // that move repeats
+    signed int   lean   : 5; // -15 left .. 15 right
+} CoopPose;
 
 typedef struct CoopPlayerState {
     CoopPacketHeader hdr;
@@ -75,23 +120,49 @@ typedef struct CoopPlayerState {
     float          vel[3];  // velocity, for interpolation/physics prediction
     float          yaw;     // rotation, degrees
     float          pitch;   // head / camera pitch, degrees
+    unsigned int   level;   // same value = same level; a puppet is shown only then
+    CoopPose       pose;
 } CoopPlayerState;
 
+// One change to the shared world, as the game code sees it.
 typedef struct CoopWorldEvent {
-    CoopPacketHeader hdr;
-    unsigned char  kind;    // door open/close/lock, item pickup, story trigger...
-    unsigned char  actorId; // host-assigned stable id for the actor
-    unsigned char  arg0;
-    unsigned char  arg1;
-    float          extra;   // event-specific (e.g., door angle, battery level)
+    unsigned int   id;
+    float          value;
+    unsigned char  kind;    // COOP_EVENT_*
+    unsigned char  flags;
+    unsigned short reserved;
 } CoopWorldEvent;
 
-typedef struct CoopLevelBarrier {
+typedef struct CoopEventEntry {
+    unsigned int   order;    // increasing, with gaps where the receiver needs nothing
+    unsigned int   seen;     // client -> host: last host event applied when this one was made
+    CoopWorldEvent ev;
+    unsigned char  catch_up; // current state for someone who missed the changes themselves
+    unsigned char  reserved[3];
+} CoopEventEntry;
+
+// Repeats everything not yet acknowledged, so any one packet that arrives repairs the loss
+// and reordering before it. Sent at its real length, see coop_event_packet_size.
+#define COOP_EVENTS_PER_PACKET 16
+typedef struct CoopEventPacket {
     CoopPacketHeader hdr;
-    unsigned char  levelId;   // streaming persistent map id
-    unsigned char  phase;     // 0=host requests, 1=client ready, 2=resume
-    unsigned short reserved;
-} CoopLevelBarrier;
+    unsigned int   stream;
+    unsigned int   count;    // 1 to COOP_EVENTS_PER_PACKET
+    CoopEventEntry entry[COOP_EVENTS_PER_PACKET];
+} CoopEventPacket;
+#define COOP_EVENT_PACKET_HEAD 16
+
+typedef struct CoopEventAck {
+    CoopPacketHeader hdr;
+    unsigned int   stream;
+    unsigned int   order;    // everything up to here has been applied
+} CoopEventAck;
+
+typedef struct CoopLeave {
+    CoopPacketHeader hdr;
+    unsigned char  slot;     // set by the host; the host's own slot = the session is over
+    unsigned char  reserved[3];
+} CoopLeave;
 
 typedef struct CoopEnemyState {
     CoopPacketHeader hdr;
@@ -103,27 +174,45 @@ typedef struct CoopEnemyState {
 
 #pragma pack(pop)
 
+#define COOP_PACKET_MAX ((int)sizeof(CoopEventPacket))
+
 // ================= Packet validation helpers =================
 
-// Expected wire size for a packet type, or 0 when the type is unknown.
+static __inline int coop_event_packet_size(unsigned int count)
+{
+    return COOP_EVENT_PACKET_HEAD + (int)(count * sizeof(CoopEventEntry));
+}
+
+// Expected wire size for a fixed-size packet type, or 0 when the type is unknown.
 static __inline unsigned int coop_packet_size(unsigned char type)
 {
     switch (type) {
     case COOP_PKT_PLAYER_STATE:  return (unsigned int)sizeof(CoopPlayerState);
-    case COOP_PKT_WORLD_EVENT:   return (unsigned int)sizeof(CoopWorldEvent);
-    case COOP_PKT_LEVEL_BARRIER: return (unsigned int)sizeof(CoopLevelBarrier);
+    case COOP_PKT_EVENT_ACK:     return (unsigned int)sizeof(CoopEventAck);
     case COOP_PKT_ENEMY_STATE:   return (unsigned int)sizeof(CoopEnemyState);
     case COOP_PKT_JOIN_ACK:      return (unsigned int)sizeof(CoopJoinAck);
-    case COOP_PKT_JOIN:          return (unsigned int)sizeof(CoopPacketHeader);
+    case COOP_PKT_JOIN:          return (unsigned int)sizeof(CoopJoin);
+    case COOP_PKT_LEAVE:         return (unsigned int)sizeof(CoopLeave);
     default:                     return 0;
     }
 }
 
-// Finite and of a believable size (the UE3 world is +/-262144 units). NaN fails too,
-// because it compares false with everything.
-static __inline int coop_float_ok(float v)
+// Finite and within +/- limit. NaN fails too, because it compares false with everything.
+static __inline int coop_float_ok(float v, float limit)
 {
-    return v > -1.0e6f && v < 1.0e6f;
+    return v >= -limit && v <= limit;
+}
+
+// A known kind with values the game code can use without checking again.
+static __inline int coop_event_ok(const CoopWorldEvent* ev)
+{
+    switch (ev->kind) {
+    case COOP_EVENT_DOOR:       return ev->id != 0 && ev->flags <= 7 && ev->value >= -1.0f && ev->value <= 1.0f;
+    case COOP_EVENT_STORY:      return ev->id <= 255 && ev->flags <= 1;
+    case COOP_EVENT_CHECKPOINT:
+    case COOP_EVENT_ITEM:       return ev->id <= 255;
+    default:                    return 0;
+    }
 }
 
 // Returns 1 when buf holds a complete, well-formed packet: at least a header,
@@ -136,6 +225,14 @@ static __inline int coop_packet_validate(const void* buf, int len)
         return 0;
     if (hdr->magic != COOP_MAGIC || hdr->version != COOP_PROTO_VERSION)
         return 0;
+    if (hdr->type == COOP_PKT_WORLD_EVENT) {
+        const CoopEventPacket* pkt = (const CoopEventPacket*)buf;
+        if (len < COOP_EVENT_PACKET_HEAD || pkt->count < 1 || pkt->count > COOP_EVENTS_PER_PACKET ||
+            len != coop_event_packet_size(pkt->count)) return 0;
+        for (unsigned int i = 0; i < pkt->count; i++)
+            if (!coop_event_ok(&pkt->entry[i].ev) || pkt->entry[i].order <= (i ? pkt->entry[i - 1].order : 0)) return 0;
+        return 1;
+    }
     expected = coop_packet_size(hdr->type);
     if (expected == 0)
         return 0;
@@ -144,12 +241,32 @@ static __inline int coop_packet_validate(const void* buf, int len)
     if (hdr->type == COOP_PKT_PLAYER_STATE) {
         const CoopPlayerState* st = (const CoopPlayerState*)buf;
         for (int i = 0; i < 3; i++)
-            if (!coop_float_ok(st->pos[i]) || !coop_float_ok(st->vel[i])) return 0;
-        return coop_float_ok(st->yaw) && coop_float_ok(st->pitch);
+            if (!coop_float_ok(st->pos[i], COOP_WORLD_LIMIT) || !coop_float_ok(st->vel[i], COOP_SPEED_LIMIT)) return 0;
+        return coop_float_ok(st->yaw, 360.0f) && coop_float_ok(st->pitch, 360.0f);
     }
-    if (hdr->type == COOP_PKT_WORLD_EVENT)
-        return coop_float_ok(((const CoopWorldEvent*)buf)->extra);
     return 1;
+}
+
+// ================= Ids that are the same on every PC =================
+
+// FNV-1a.
+static __inline unsigned int coop_hash(const void* data, int len)
+{
+    const unsigned char* b = (const unsigned char*)data;
+    unsigned int h = 2166136261u;
+    for (int i = 0; i < len; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
+// Door id from the 16 bytes of OLDoor.DoorGuid. 0 = no guid: the game then invents one that
+// differs per PC, so do not sync that door. Two doors may collide: check when a level loads.
+static __inline unsigned int coop_door_id(const void* guid)
+{
+    const unsigned char* b = (const unsigned char*)guid;
+    unsigned int h, any = 0;
+    for (int i = 0; i < 16; i++) any |= b[i];
+    h = coop_hash(guid, 16);
+    return any ? (h ? h : 1) : 0;
 }
 
 #endif // COOP_PROTOCOL_H
