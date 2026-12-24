@@ -97,6 +97,9 @@ foreach ($other in @(Get-Process Outlast2 -ErrorAction SilentlyContinue)) {
   if (-not $other.Path -or -not $other.Path.StartsWith("$tests\") -or ($copies | Where-Object { $_.exe -eq $other.Path })) { throw "Outlast 2 is already running (process $($other.Id)); close it first." }
 }
 if ($Pair) { Copy-Item (Join-Path $copies[0].dir 'dinput8.dll') $copies[1].dir -Force }   # the build deploys to the first only
+foreach ($c in $copies) {   # without the mod the game would run on the owner's own saves and mouse; an antivirus can take it at any time
+  try { [IO.File]::OpenRead((Join-Path $c.dir 'dinput8.dll')).Close() } catch { throw "the mod is missing or blocked in $($c.dir): $($_.Exception.InnerException.Message)" }
+}
 if ($Test -in 'menu', 'menupair') { $copies | ForEach-Object { Join-Path $_.dir 'outlast2_coop.ini' } | Where-Object { Test-Path $_ } | Remove-Item }   # the last run's, it would replace the settings below
 $copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } | Remove-Item
 
