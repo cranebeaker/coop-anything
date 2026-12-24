@@ -5,6 +5,7 @@
 // Every address and offset is for one exe (SHA-256 F7993204...54107), see NOTES.md 9 to 14.
 #include "win_min.h"
 #include "coop_game.h"
+#include "coop_config.h"
 
 long _InterlockedIncrement(long volatile*);
 long _InterlockedExchange(long volatile*, long);
@@ -31,6 +32,7 @@ typedef HRESULT (WINAPI *fn_DirectInput8Create)(HINSTANCE, DWORD, REFIID, LPVOID
 static fn_DirectInput8Create g_pRealDirectInput8Create = NULL;
 
 static char g_logPath[260] = "outlast2_coop.log";
+static char g_configPath[260] = "outlast2_coop.ini";
 
 static size_t str_len(const char* s)
 {
@@ -117,6 +119,15 @@ static void log_hex(const char* prefix, uintptr_t v)
     l.n = 0;
     put(&l, prefix); put(&l, "0x"); put_hex(&l, v, 16);
     log_line(&l);
+}
+
+// Started by tests/run_test_client.ps1?
+static int IsTestRun(void)
+{
+    static int state = 0;                                    /* 0 = not read, 1 = yes, -1 = no */
+    char v[4];
+    if (!state) state = GetEnvironmentVariableA("COOP_TEST_RUN", v, sizeof(v)) ? 1 : -1;
+    return state > 0;
 }
 
 // ================= Engine layout (this exe only) =========================================
@@ -259,18 +270,16 @@ static void log_changed(Line* l, char* last)
 #define ENGINE_MAX_SMOOTHED_FPS_OFF 0x804
 static void CapFrameRate(void)
 {
-    static int state = 0;                                    /* 0 = not read, 1 = on, -1 = off */
-    char v[4];
+    static int off = 0;
     Line l;
-    if (!state) state = GetEnvironmentVariableA("COOP_TEST_RUN", v, sizeof(v)) ? 1 : -1;
     BYTE* engine = *(BYTE**)(g_moduleBase + GENGINE_RVA);
-    if (state < 0 || !Readable(engine, ENGINE_MAX_SMOOTHED_FPS_OFF + 4)) return;
+    if (off || !IsTestRun() || !Readable(engine, ENGINE_MAX_SMOOTHED_FPS_OFF + 4)) return;
     float* fps = (float*)(engine + ENGINE_MAX_SMOOTHED_FPS_OFF);
     if (*fps == 30.0f) return;
     l.n = 0;
     put(&l, "[TEST] frame rate cap was "); put_int(&l, (int)*fps);
     if (*fps > 30.0f && *fps < 1000.0f) { *fps = 30.0f; put(&l, ", now 30"); }
-    else { state = -1; put(&l, "; not a frame rate, left alone"); }
+    else { off = 1; put(&l, "; not a frame rate, left alone"); }
     log_line(&l);
 }
 
@@ -302,7 +311,12 @@ static int WorldIsBusy(const BYTE* world)
 
 static BYTE* World(void) { return *(BYTE**)(g_moduleBase + GWORLD_RVA); }
 
+#define LOCAL_CONTROLLER_RVA  0x0219FF58   /* OLPlayerController*, never cleared: check before use */
 #define CONTROLLER_HERO_OFF   0x0C38       /* OLPlayerController's own hero */
+#define CONTROLLER_EFFECTS_OFF 0x0C60      /* its FXManager */
+#define EFFECTS_MODE_OFF      0x161C       /* byte: 0 normal, else camcorder, night vision, ... */
+#define SET_SCREEN_MODE_RVA   0x00E4D1B0
+typedef void (*fn_SetScreenMode)(BYTE* effects, int mode);
 #define USTRUCT_SUPER_OFF     0x80
 #define USTRUCT_SIZE_OFF      0x90         /* PropertiesSize */
 #define DEFAULT_OBJECT_RVA    0x00056020   /* UClass::GetDefaultObject(force) */
@@ -383,8 +397,14 @@ static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
         log_write("[PUPPET ERROR] unexpected class layout or no controller; not spawning");
         return NULL;
     }
+    if (*(BYTE**)(controller + CONTROLLER_HERO_OFF) != hero) return NULL;  /* mid-respawn: try again later */
+    BYTE* effects = *(BYTE**)(controller + CONTROLLER_EFFECTS_OFF);
+    int hasEffects = Readable(effects, EFFECTS_MODE_OFF + 4);
+    BYTE mode = hasEffects ? effects[EFFECTS_MODE_OFF] : 0;
     BYTE* puppet = SpawnWithoutTouch(cls, table, loc, rot);
     *(BYTE**)(controller + CONTROLLER_HERO_OFF) = hero;
+    /* OLHero's start-up also resets the player's screen, which would end night vision */
+    if (hasEffects && mode) ((fn_SetScreenMode)(g_moduleBase + SET_SCREEN_MODE_RVA))(effects, mode);
     if (!puppet) return NULL;
     *(DWORD*)(puppet + ACTOR_FLAGS_OFF) &= ~ACTOR_BLOCKS_ACTORS;  /* players walk through each other, never get stuck */
     ShowPuppetHead(puppet);
@@ -661,14 +681,21 @@ static void GameRemovePuppet(void* user, void* puppet)
     DestroyPuppet((BYTE*)puppet);
 }
 
-static void CoopTick(void)
+// 0 = the engine is mid-way through its frame; call again.
+static int CoopTick(void)
 {
     static const CoopGameCalls calls = { NULL, GameNow, GameLog, GameReadHero, GameSpawnPuppet, GameMovePuppet, GameRemovePuppet };
     static int asked = 0;
     const BYTE* world = World();
-    if (Readable(world, UWORLD_TICK_GROUP_OFF + 4) && WorldIsBusy(world)) return;
-    if (!asked) { asked = 1; coop_game_start_from_env(&g_game, &calls); }
+    if (Readable(world, UWORLD_TICK_GROUP_OFF + 4) && WorldIsBusy(world)) return 0;
+    if (!asked) {
+        asked = 1;
+        const char* error = coop_config_load(g_configPath);
+        if (error) log_write(error);
+        coop_game_start_from_env(&g_game, &calls);
+    }
     coop_game_tick(&g_game);
+    return 1;
 }
 
 // ================= In-game tests, chosen by the launcher (COOP_TEST) =====================
@@ -785,7 +812,7 @@ static void LogPawn(const char* tag, const BYTE* pawn, char* last)
     log_changed(&l, last);
 }
 
-// Logs where the hero is right now. The hero is looked up every time and never cached: a
+// Test runs only: logs where the hero is right now. The hero is looked up every time and never cached: a
 // level change or respawn frees it, and a stale pointer would read reused memory.
 // g_puppet is dropped once it has left the loaded levels, or its memory was reused.
 static void ReportHero(void)
@@ -809,6 +836,10 @@ static void ReportHero(void)
         put(&l, hero ? "[WORLD] OLHero found but not readable" : "[WORLD] no OLHero");
         put(&l, ", levels=");  put_int(&l, levels);
         put(&l, " actors=");   put_int(&l, actors);
+        /* one start in seven loaded the level without a hero: does the game itself have one? */
+        const BYTE* controller = *(const BYTE* const*)(g_moduleBase + LOCAL_CONTROLLER_RVA);
+        put(&l, " game's own hero=0x");
+        put_hex(&l, Readable(controller, CONTROLLER_HERO_OFF + 8) ? *(const uintptr_t*)(controller + CONTROLLER_HERO_OFF) : 0, 16);
         log_changed(&l, lastHero);
         return;
     }
@@ -844,7 +875,7 @@ static void Report(void)
     }
     CheckCloudSavesOff();
     CapFrameRate();
-    if (g_layoutOk) ReportHero();
+    if (g_layoutOk && IsTestRun()) ReportHero();
 }
 
 static void __fastcall Hook_ProcessEvent(void* pObject, void* pFunction, void* pParms, void* pResult)
@@ -857,10 +888,8 @@ static void __fastcall Hook_ProcessEvent(void* pObject, void* pFunction, void* p
             Report();
             g_lastReport = now;
         }
-        if (g_layoutOk && now != g_lastTick) {               /* the clock steps about every 16 ms */
-            g_lastTick = now;
-            CoopTick();
-        }
+        /* the clock steps about every 16 ms */
+        if (g_layoutOk && now != g_lastTick && CoopTick()) g_lastTick = now;
         _InterlockedExchange(&g_reporting, 0);
     }
     g_originalProcessEvent(pObject, pFunction, pParms, pResult);
@@ -975,8 +1004,7 @@ static const CodePatch kWindowSizePatches[3] = {
 
 static void KeepTestWindowSize(void)
 {
-    char v[4];
-    if (!GetEnvironmentVariableA("COOP_TEST_RUN", v, sizeof(v))) return;
+    if (!IsTestRun()) return;
     for (int k = 0; k < 3; k++)
         if (!ApplyPatch(&kWindowSizePatches[k])) { log_write("[TEST] cannot keep the window size (wrong build?)"); return; }
 }
@@ -990,8 +1018,7 @@ static int LeaveInputAlone(void)
         0x01731F60, /* ClipCursor */   0x01731D58, /* SetCursorPos */        0x01731FB0, /* SendInput */
         0x01731D18, /* SetCapture */   0x01731EE0, /* SetForegroundWindow */ 0x01731D78, /* SetWindowsHookExW */
     };
-    char v[4];
-    if (!GetEnvironmentVariableA("COOP_TEST_RUN", v, sizeof(v))) return 1;
+    if (!IsTestRun()) return 1;
     for (int i = 0; i < (int)(sizeof(kImports) / sizeof(kImports[0])); i++) {
         void** import = (void**)(g_moduleBase + kImports[i]);
         DWORD oldProtect = 0;
@@ -1059,6 +1086,9 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
                 g_logPath[0] = '\0';
                 str_cat(g_logPath, modPath, 260);
                 str_cat(g_logPath, "outlast2_coop.log", 260);
+                g_configPath[0] = '\0';
+                str_cat(g_configPath, modPath, 260);
+                str_cat(g_configPath, "outlast2_coop.ini", 260);
             }
         }
 

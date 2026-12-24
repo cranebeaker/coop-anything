@@ -950,6 +950,9 @@ nearest player, and guests show copies (`bBrainDead`, `OLBot+0xC14` bit 15).
 
 ### 16.7 Known gaps and next steps
 
+- **Open, cause unknown**: in one of about seven two-copy starts, the client's level loaded (18 levels, 1171
+  actors) but no `OLHero` ever appeared, so neither side could show the other. The same command worked
+  when repeated. The launcher now fails such a run.
 - Crawling, falling, climbing, hiding and dying are not shown on the puppet.
 - Untested with a puppet: level changes, death and respawn, enemies, saving, `DestroyActor`.
 - Next: send doors, story flags and checkpoints; then enemies; then death and level changes.
