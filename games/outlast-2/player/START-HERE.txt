@@ -13,9 +13,10 @@ EVERY PLAYER, ONCE
 
 HOST (first)
  5. Start the game. Main menu > CO-OP > Host a Game.
- 6. Choose the address: your VPN (or home network, if all in the same house).
- 7. Copy Invite, and send it to your friends in a chat.
- 8. Start Hosting, then Continue or New Game.
+ 6. Check the address: your VPN (or home network, if all in the same house).
+    If it is another one, choose Address to change it.
+ 7. Start Hosting, then Copy Invite, and send it to your friends in a chat.
+ 8. Continue or New Game, on the same page.
 
 FRIENDS (after the host chose Start Hosting)
  9. Copy the invite. Main menu > CO-OP > Join a Friend.

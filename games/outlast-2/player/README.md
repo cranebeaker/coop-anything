@@ -35,9 +35,10 @@ Connect the VPN on every PC, then start Outlast 2 from Steam.
 **Host:**
 
 1. In the main menu choose **CO-OP**, then **Host a Game**.
-2. Choose the address your friends can reach: the VPN's, or your home network's if you are all in the same house.
-3. Choose **Copy Invite** and paste it to your friends in a chat. Everyone uses the same invite.
-4. Choose **Start Hosting**, then **Continue** or **New Game** as usual.
+2. Check the address. It must be one your friends can reach: the VPN's, or your home network's if you are all in the same
+   house. If this PC has more than one, choose **Address** to change to the next.
+3. Choose **Start Hosting**, then **Copy Invite**, and paste it to your friends in a chat. Everyone uses the same invite.
+4. Start the game on the same page, with **Continue** or **New Game**.
 
 **Friends**, any time after the host chose **Start Hosting**:
 
@@ -90,7 +91,7 @@ Otherwise open `outlast2_coop.log` in the game folder, under `Binaries\Win64`, a
 | `the session is full, retrying` | There are 8 players already. You get in when somebody leaves. |
 | `the host has another version of the mod` | You and the host need the same download. Get the newest one, then run the setup and choose **Install** on every PC. |
 | `wrong password` | Your password is not the host's. The host copies a new invite, the friend pastes it. |
-| `cannot listen` | The host's address changed (is the VPN on?), or another program uses the port. Restart the game, choose the address again in **Host a Game** and send a new invite. |
+| `cannot listen` | The host's address changed (is the VPN on?), or another program uses the port. Choose **Host a Game** again, check the address and send a new invite. If that does not help, restart the PC. |
 | `outlast2_coop.ini ...` | The settings file is damaged. Close the game, delete `outlast2_coop.ini` in the same folder, and set up co-op in the menu again. |
 | no `[COOP]` line | Co-op was not started. Choose **CO-OP** in the main menu again. |
 
