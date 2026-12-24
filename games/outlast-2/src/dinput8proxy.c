@@ -192,9 +192,10 @@ static int StrEq(const char* a, const char* b)
     return *a == *b;
 }
 
-// First actor other than `skip` whose class is exactly className, over every loaded level.
-static BYTE* FindActorByClass(const BYTE* world, const char* className, const BYTE* skip, int* levelCount, int* actorCount)
+// First actor other than `skip` whose class is exactly OLHero, over every loaded level.
+static BYTE* FindHero(const BYTE* world, const BYTE* skip, int* levelCount, int* actorCount)
 {
+    static int heroName = -1;                                /* names are never freed, so the index stays valid */
     char name[128];
     CoopTArray levels, actors;
     *levelCount = *actorCount = 0;
@@ -207,12 +208,29 @@ static BYTE* FindActorByClass(const BYTE* world, const char* className, const BY
         *actorCount += actors.Num;
         for (int ai = 0; ai < actors.Num; ai++) {
             BYTE* actor = (BYTE*)actors.Data[ai];
-            if (actor == skip || !Readable(actor, UOBJECT_CLASS_OFF + 8)) continue;
-            if (ObjName(*(void**)(actor + UOBJECT_CLASS_OFF), name, sizeof(name)) && StrEq(name, className))
-                return actor;
+            if (!actor || actor == skip || !Readable(actor, UOBJECT_CLASS_OFF + 8)) continue;
+            const BYTE* cls = *(const BYTE**)(actor + UOBJECT_CLASS_OFF);
+            if (!Readable(cls, UOBJECT_CLASS_OFF + 8)) continue;
+            int idx = *(const int*)(cls + UOBJECT_NAME_OFF);
+            if (heroName < 0 && NameByIndex(idx, name, sizeof(name)) && StrEq(name, "OLHero")) heroName = idx;
+            if (idx == heroName) return actor;
         }
     }
     return NULL;
+}
+
+static int ActorIsLoaded(const BYTE* world, const BYTE* actor)
+{
+    CoopTArray levels, actors;
+    if (!ReadArray(world + UWORLD_LEVELS_OFF, 4096, &levels)) return 0;
+    for (int li = 0; li < levels.Num; li++) {
+        const BYTE* level = (const BYTE*)levels.Data[li];
+        if (!Readable(level, ULEVEL_ACTORS_OFF + sizeof(CoopTArray))) continue;
+        if (!ReadArray(level + ULEVEL_ACTORS_OFF, 100000, &actors)) continue;
+        for (int ai = 0; ai < actors.Num; ai++)
+            if (actors.Data[ai] == actor) return 1;
+    }
+    return 0;
 }
 
 // Logs a line only when it differs from `last` (LINE_MAX bytes, updated here).
@@ -262,6 +280,15 @@ typedef FStr* (*fn_ConsoleCommand)(BYTE* self, FStr* result, const FStr* command
 #define FAR_MOVE_ACTOR_RVA    0x0056B540
 #define CONSOLE_COMMAND_VTBL  0x0270
 
+#define UWORLD_IN_TICK_OFF    0x01D8
+#define UWORLD_TICK_GROUP_OFF 0x01E0       /* 1 = async work running */
+
+// The engine's own test before it complains "Can't spawn/move collidable actor during async work!".
+static int WorldIsBusy(const BYTE* world)
+{
+    return *(const int*)(world + UWORLD_IN_TICK_OFF) && *(const int*)(world + UWORLD_TICK_GROUP_OFF) == 1;
+}
+
 static BYTE* World(void) { return *(BYTE**)(g_moduleBase + GWORLD_RVA); }
 
 #define CONTROLLER_HERO_OFF   0x0C38       /* OLPlayerController's own hero */
@@ -278,19 +305,19 @@ typedef BYTE* (*fn_GetDefaultObject)(void* cls, int force);
 // has one. A puppet therefore gets a function table of its own: OLHero's, with everything
 // between UObject and OLPawn taken from OLPawn. It keeps the hero's data, mesh and clean-up,
 // and behaves like a character nobody plays.
+static void* g_puppetTable[OLHERO_VTBL_SLOTS];
 static void** PuppetTable(void* const* heroTable, void* heroClass)
 {
-    static void* table[OLHERO_VTBL_SLOTS];
     void* const* pawnTable = (void* const*)(g_moduleBase + OLPAWN_VTBL_RVA);
     BYTE* pawnClass = *(BYTE**)((BYTE*)heroClass + USTRUCT_SUPER_OFF);
     char name[32];
-    if (table[0]) return table;
+    if (g_puppetTable[0]) return g_puppetTable;
     if (!ObjName(pawnClass, name, sizeof(name)) || !StrEq(name, "OLPawn")) return NULL;
     BYTE* pawnDefault = ((fn_GetDefaultObject)(g_moduleBase + DEFAULT_OBJECT_RVA))(pawnClass, 0);
     if (!Readable(pawnDefault, 8) || *(void* const**)pawnDefault != pawnTable) return NULL;
     for (int i = 0; i < OLHERO_VTBL_SLOTS; i++)
-        table[i] = i >= UOBJECT_VTBL_SLOTS && i < OLPAWN_VTBL_SLOTS ? pawnTable[i] : heroTable[i];
-    return table;
+        g_puppetTable[i] = i >= UOBJECT_VTBL_SLOTS && i < OLPAWN_VTBL_SLOTS ? pawnTable[i] : heroTable[i];
+    return g_puppetTable;
 }
 
 // Spawns a hero that no player controls. A new OLHero makes itself the local controller's
@@ -364,7 +391,7 @@ static void TestStep(BYTE* hero)
     Line l;
     DWORD now = GetTickCount();
     if (!state) state = GetEnvironmentVariableA("COOP_TEST", test, sizeof(test)) ? 1 : -1;
-    if (state < 0) return;
+    if (state < 0 || WorldIsBusy(World())) return;
     l.n = 0;
 
     if (state == 1) {
@@ -392,6 +419,8 @@ static void TestStep(BYTE* hero)
         else state = -1;
         return;
     }
+
+    if (!g_puppet) { state = -1; return; }                   /* a level change freed it */
 
     /* 0..100..0 units sideways over 4 s, turning to face along the slide */
     int phase = (int)((now - since) % 4000);
@@ -431,7 +460,7 @@ static void LogPawn(const char* tag, const BYTE* pawn, char* last)
 
 // Logs where the hero is right now. The hero is looked up every time and never cached: a
 // level change or respawn frees it, and a stale pointer would read reused memory.
-// shortcut: g_puppet is cached; look it up too before anything but a test uses it.
+// g_puppet is dropped once it has left the loaded levels, or its memory was reused.
 static void ReportHero(void)
 {
     static char lastHero[LINE_MAX], lastPuppet[LINE_MAX];
@@ -439,12 +468,17 @@ static void ReportHero(void)
     int levels, actors;
     l.n = 0;
     const BYTE* world = World();
-    if (!Readable(world, UWORLD_LEVELS_OFF + sizeof(CoopTArray))) {
+    if (!Readable(world, UWORLD_TICK_GROUP_OFF + 4)) {
         put(&l, "[WORLD] no world loaded");
         log_changed(&l, lastHero);
         return;
     }
-    BYTE* hero = FindActorByClass(world, "OLHero", g_puppet, &levels, &actors);
+    if (g_puppet && (!ActorIsLoaded(world, g_puppet) || !Readable(g_puppet, PAWN_HEALTH_OFF + 4) ||
+                     *(void***)g_puppet != g_puppetTable)) {
+        g_puppet = NULL;
+        log_write("[PUPPET] gone");
+    }
+    BYTE* hero = FindHero(world, g_puppet, &levels, &actors);
     if (!hero || !Readable(hero, PAWN_HEALTH_OFF + 4)) {
         put(&l, hero ? "[WORLD] OLHero found but not readable" : "[WORLD] no OLHero");
         put(&l, ", levels=");  put_int(&l, levels);
@@ -528,8 +562,8 @@ static void* PrepareHook(DWORD rva, const BYTE* prologue, int size)
 }
 
 // Second half: redirects it to `detour`, once the caller has stored the trampoline its detour will use.
-// shortcut: other threads are not suspended while the bytes change. The hooked code first
-// runs about 5 s after this; suspend them if a hook is ever installed later.
+// shortcut: other threads are not suspended while the bytes change, which is fine from
+// DllMain, before any game code; suspend them if a hook is ever installed later.
 static void ActivateHook(DWORD rva, int size, const void* detour)
 {
     BYTE* target = g_moduleBase + rva;
@@ -562,7 +596,7 @@ static const CodePatch kCloudPatches[2] = {
                   { 0x31,0xC0,0xC3,0x90,0x90,0x90,0x90 } },  /* return 0 */
 };
 
-static void CheckCloudSavesOff(void)
+static void CheckCloudSavesOff(void)                         /* every report: something may yet set it */
 {
     if (*(void**)(g_moduleBase + CLOUD_POINTER_RVA)) {
         log_write("[SAVES ERROR] cloud saves are on; closing the game");
@@ -570,7 +604,7 @@ static void CheckCloudSavesOff(void)
     }
 }
 
-static void DisableCloudSaves(void)
+static int DisableCloudSaves(void)
 {
     for (int k = 0; k < 2; k++) {
         const CodePatch* c = &kCloudPatches[k];
@@ -580,14 +614,15 @@ static void DisableCloudSaves(void)
         for (int i = 0; ok && i < (int)sizeof(c->from); i++) ok = at[i] == c->from[i];
         if (!ok || !VirtualProtect(at, sizeof(c->to), PAGE_EXECUTE_READWRITE, &oldProtect)) {
             log_write("[SAVES ERROR] cannot turn cloud saves off (wrong build?); closing the game");
-            ExitProcess(9);
+            return 0;
         }
         memcpy(at, c->to, sizeof(c->to));
         VirtualProtect(at, sizeof(c->to), oldProtect, &oldProtect);
         FlushInstructionCache((HANDLE)(long long)-1, at, sizeof(c->to));
     }
-    CheckCloudSavesOff();                                    /* too late if Steam already started */
+    if (*(void**)(g_moduleBase + CLOUD_POINTER_RVA)) return 0;
     log_write("[SAVES] cloud saves off, using local files");
+    return 1;
 }
 
 static void InstallHooks(void)
@@ -596,17 +631,6 @@ static void InstallHooks(void)
     if (!g_originalProcessEvent) return;
     ActivateHook(PROCESSEVENT_RVA, sizeof(kProcessEventPrologue), (const void*)&Hook_ProcessEvent);
     log_write("[HOOK] UObject::ProcessEvent hooked");
-}
-
-static DWORD WINAPI ModWorkerThread(LPVOID param)
-{
-    Sleep(800); // Wait for modules to settle
-
-    g_moduleBase = (BYTE*)GetModuleHandleA(NULL);
-    log_hex("[INIT] module base ", (uintptr_t)g_moduleBase);
-    DisableCloudSaves();
-    InstallHooks();
-    return 0;
 }
 
 static BOOL LoadRealDirectInput8(void)
@@ -658,7 +682,11 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         }
 
         log_write("[INIT] Outlast 2 Co-op Proxy DLL (dinput8.dll) attached.");
-        CreateThread(NULL, 0, ModWorkerThread, NULL, 0, NULL);
+        /* The exe imports this DLL, so this runs before any game code: nothing to race with. */
+        g_moduleBase = (BYTE*)GetModuleHandleA(NULL);
+        log_hex("[INIT] module base ", (uintptr_t)g_moduleBase);
+        if (!DisableCloudSaves()) return FALSE;              /* Windows then refuses to start the game */
+        InstallHooks();
     }
     return TRUE;
 }
