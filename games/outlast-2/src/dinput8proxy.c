@@ -154,9 +154,18 @@ static uintptr_t ReadableBytes(const void* p)
     return (uintptr_t)mbi.BaseAddress + mbi.RegionSize - (uintptr_t)p;
 }
 
+// An object can lie across two regions, so the next one is asked too. Without that, doors and
+// the player's inventory were "unreadable" in some runs.
 static int Readable(const void* p, uintptr_t size)
 {
-    return ((uintptr_t)p & 7) == 0 && ReadableBytes(p) >= size;
+    const BYTE* at = (const BYTE*)p;
+    if ((uintptr_t)p & 7) return 0;
+    for (;;) {
+        uintptr_t n = ReadableBytes(at);
+        if (n >= size) return 1;
+        if (!n) return 0;
+        at += n; size -= n;
+    }
 }
 
 // Copies a TArray header and checks its contents are readable. Returns 0 if unusable.
@@ -508,7 +517,7 @@ static void LogAnimations(const BYTE* pawn, char* last)
 #define DOOR_TARGET_OFF       0x0434
 #define DOOR_GUID_OFF         0x0558       /* same in every copy of the game's files */
 #define DOOR_SIZE             0x0574
-typedef void (*fn_StartOpening)(BYTE* door, BYTE* pawn, float speed, float angle);
+typedef void (*fn_StartOpening)(BYTE* door, BYTE* pawn, float speed, float angle, int silent);
 typedef void (*fn_StartClosing)(BYTE* door, BYTE* pawn, float speed, int sound);
 typedef void (*fn_DoorCall)(BYTE* door);
 #define START_OPENING_RVA     0x00E0F140
@@ -580,7 +589,7 @@ static void DoorTest(DWORD elapsed)
     if (step < 4 && elapsed >= 3000u * (DWORD)step) {
         static const char* const kStep[4] = { "[TEST] opening", "[TEST] closing", "[TEST] locking", "[TEST] unlocking" };
         log_write(kStep[step]);
-        if (step == 0) ((fn_StartOpening)(g_moduleBase + START_OPENING_RVA))(door, NULL, 0.0f, 0.0f);
+        if (step == 0) ((fn_StartOpening)(g_moduleBase + START_OPENING_RVA))(door, NULL, 0.0f, 0.0f, 0);
         if (step == 1) ((fn_StartClosing)(g_moduleBase + START_CLOSING_RVA))(door, NULL, 0.0f, 0);
         if (step == 2) ((fn_DoorCall)(g_moduleBase + LOCK_DOOR_RVA))(door);
         if (step == 3) ((fn_DoorCall)(g_moduleBase + UNLOCK_DOOR_RVA))(door);
@@ -669,11 +678,14 @@ static void CoopTick(void)
     coop_game_tick(&g_game);
 }
 
+#include "ol_world.h"
+
 // ================= In-game tests, chosen by the launcher (COOP_TEST) =====================
 // Start once the hero has stood still for 5 s.
 //   hop     throws the hero up and sideways, so the log shows whether location and velocity agree
 //   puppet  spawns a second OLHero in front of the hero; it stands, walks, runs and crouches on the spot
 //   door    opens, closes, locks and unlocks a door
+//   world   changes and applies doors, flags, checkpoints and the key, see ol_world.h
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 #define PHYS_WALKING 1
 #define PHYS_FALLING 2
@@ -709,7 +721,7 @@ static void TestStep(BYTE* hero)
         }
         home = *(FVec*)(hero + ACTOR_LOCATION_OFF);
         home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
-        if (StrEq(test, "door")) return;
+        if (StrEq(test, "door") || StrEq(test, "world")) return;
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
         log_write("[TEST] spawning a second OLHero");
         g_puppet = SpawnPuppet(hero, &home, (FRot*)(hero + ACTOR_ROTATION_OFF));
@@ -720,6 +732,7 @@ static void TestStep(BYTE* hero)
         return;
     }
 
+    if (StrEq(test, "world")) { WldTest(hero); return; }
     int pair = StrEq(test, "pair");
     if (!pair && !g_puppet && !StrEq(test, "door")) { state = -1; return; }          /* a level change freed it */
 
