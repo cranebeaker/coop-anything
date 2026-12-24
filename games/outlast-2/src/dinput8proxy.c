@@ -611,6 +611,9 @@ static void DoorTest(DWORD elapsed)
 
 // ================= Co-op: the game side of coop_game.c ===================================
 static CoopGame g_game;
+static void ReadPose(const BYTE* hero, CoopPlayerState* out);         /* ol_anim.h */
+static void ApplyPose(BYTE* puppet, const CoopPlayerState* s);
+static void ForgetPose(const BYTE* puppet);
 
 static unsigned int GameNow(void* user) { return GetTickCount(); }
 static void GameLog(void* user, const char* line) { log_write(line); }
@@ -643,6 +646,7 @@ static int GameReadHero(void* user, CoopPlayerState* out)
     out->level = LevelId();
     if (*(const int*)(hero + PAWN_HEALTH_OFF) <= 0) out->flags |= COOP_FLAG_DEAD;
     if (*(const DWORD*)(hero + PAWN_FLAGS_OFF) & PAWN_CROUCHED) out->flags |= COOP_FLAG_CROUCH;
+    ReadPose(hero, out);
     return 1;
 }
 
@@ -659,13 +663,12 @@ static int GameMovePuppet(void* user, void* puppet, const CoopPlayerState* to)
     if (!ActorListed(World(), p) || !IsPuppet(p)) return 0;  /* level change or clean-up took it */
     p[ACTOR_PHYSICS_OFF] = 0;                                /* PHYS_None: we place it, gravity must not */
     MovePuppet(p, (const FVec*)to->pos, &rot);
-    /* shortcut: only idle, walk, run and crouch; crawling, falling and climbing need their
-       mode sent too. */
     int dead = (to->flags & COOP_FLAG_DEAD) != 0;
     HidePuppet(p, dead);
     FVec vel = { dead ? 0.0f : to->vel[0], dead ? 0.0f : to->vel[1], 0.0f };
     FRot view = { (int)(to->pitch * (65536.0f / 360.0f)), rot.yaw, 0 };
     AnimatePuppet(p, &vel, &view, to->flags & COOP_FLAG_CROUCH, 0);
+    ApplyPose(p, to);
     return 1;
 }
 
@@ -673,7 +676,9 @@ static void* GameSpawnPuppet(void* user, int slot, const CoopPlayerState* at)
 {
     BYTE* hero = Hero();
     FRot rot = PuppetRotation(at);
-    return hero ? SpawnPuppet(hero, (const FVec*)at->pos, &rot) : NULL;
+    BYTE* puppet = hero ? SpawnPuppet(hero, (const FVec*)at->pos, &rot) : NULL;
+    ForgetPose(puppet);
+    return puppet;
 }
 
 static void GameRemovePuppet(void* user, void* puppet)
@@ -704,11 +709,24 @@ static int CoopTick(void)
 //   puppet  spawns a second OLHero in front of the hero; it stands, walks, runs and crouches on the spot
 //   door    opens, closes, locks and unlocks a door
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
+//   anims   a second OLHero goes through every state a player can be in, see ol_anim.h
 //   life    two copies: the client destroys its puppet, dies, reloads and changes map; the host watches
 #include "ol_life.h"
 #define PHYS_WALKING 1
 #define PHYS_FALLING 2
 static BYTE* g_puppet = NULL;
+
+static void TakeScreenshot(BYTE* hero)
+{
+    static const WORD kShot[] = { 's','h','o','t',0 };
+    FStr cmd = { kShot, 5, 5 }, result = { NULL, 0, 0 };
+    BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
+    if (!Readable(controller, 8)) return;
+    (*(fn_ConsoleCommand*)(*(BYTE**)controller + CONSOLE_COMMAND_VTBL))(controller, &result, &cmd, 0);
+    log_write("[TEST] screenshot requested");                /* the result string leaks; tests only */
+}
+
+#include "ol_anim.h"
 
 static void TestStep(BYTE* hero)
 {
@@ -743,6 +761,7 @@ static void TestStep(BYTE* hero)
         if (StrEq(test, "door")) return;
         if (StrEq(test, "life")) return;
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
+        if (StrEq(test, "anims") && AnimPair()) { log_write("[TEST] anims: two copies"); return; }
         log_write("[TEST] spawning a second OLHero");
         g_puppet = SpawnPuppet(hero, &home, (FRot*)(hero + ACTOR_ROTATION_OFF));
         put(&l, "[TEST] spawn returned 0x"); put_hex(&l, (uintptr_t)g_puppet, 16);
@@ -753,10 +772,12 @@ static void TestStep(BYTE* hero)
     }
 
     if (StrEq(test, "life")) { LifeTest(hero, now - since); return; }
+    if (StrEq(test, "anims") && AnimPair()) { AnimPairTest(hero, &home, now - since); return; }
     int pair = StrEq(test, "pair");
     if (!pair && !g_puppet && !StrEq(test, "door")) { state = -1; return; }          /* a level change freed it */
 
     if (StrEq(test, "door")) { DoorTest(now - since); return; }
+    if (StrEq(test, "anims")) { AnimTest(hero, g_puppet, &home, now - since); return; }
     int step = (int)((now - since) / 3000);
     const BYTE* shown = pair ? (const BYTE*)g_game.puppets[1] : g_puppet;
     if (pair && !g_game.relay.is_host) {
@@ -785,14 +806,8 @@ static void TestStep(BYTE* hero)
     static DWORD animMs = 0;
     if (now - animMs >= 700 && ActorListed(World(), shown)) { animMs = now; LogAnimations(shown, lastAnim); }
     if (shot < 4 && now - since > 2000u + 3000u * (unsigned)shot) {
-        static const WORD kShot[] = { 's','h','o','t',0 };
-        FStr cmd = { kShot, 5, 5 }, result = { NULL, 0, 0 };
-        BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
         shot++;
-        if (Readable(controller, 8)) {
-            (*(fn_ConsoleCommand*)(*(BYTE**)controller + CONSOLE_COMMAND_VTBL))(controller, &result, &cmd, 0);
-            log_write("[TEST] screenshot requested");        /* the result string leaks; tests only */
-        }
+        TakeScreenshot(hero);
     }
 }
 

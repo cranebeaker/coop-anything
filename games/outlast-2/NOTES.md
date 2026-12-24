@@ -953,7 +953,39 @@ nearest player, and guests show copies (`bBrainDead`, `OLBot+0xC14` bit 15).
 - **Open, cause unknown**: in one of about seven two-copy starts, the client's level loaded (18 levels, 1171
   actors) but no `OLHero` ever appeared, so neither side could show the other. The same command worked
   when repeated. The launcher now fails such a run.
-- Crawling, falling, climbing, hiding and dying are not shown on the puppet.
+- Dying is not shown on the puppet. Moves that still look wrong are listed in §16.8.
 - Untested with a puppet: level changes, death and respawn, enemies, saving, `DestroyActor`.
 - Next: send doors, story flags and checkpoints; then enemies; then death and level changes.
 - Reach a checkpoint and confirm the `.sav` lands in the copy's `OLGame\SaveData`.
+
+### 16.8 Animation beyond walking and crouching (src/ol_anim.h, 2026-12-24)
+
+
+`ReadPose` packs the real hero into `CoopPose` (4 bytes, protocol 3: mode, walking style, crawl child, turn, hobble,
+whole-body move, looping, lean). `ApplyPose` writes it to the puppet, whose own animation tree does the rest.
+
+OBSERVED (`-Test anims`, one copy; a screenshot of each marked *):
+- crawl* `player_crawl_forwards`, still* `ADD_player_crawl_idle` (only after about 2 s, a delay in the node), tunnel `player_crawl_airvent_forward`
+- fall* `player_falling_loop`, slope* `player_slope_sliding_loop`, swim* `player_swim_front`, fast* `player_swim_crawl`, ladder* `player_ladder_move_up_rh`
+- squeeze `player_squeeze_move_left`, ledge walk `player_ledge_walk_move_left`, locker, bed, water hiding: idle poses
+- limp* `player_walk_hurt_forward`, hobble* `player_walk_hobble_forward`, lean* `player_lean_left_idle`, camcorder* `player_camcorder_idle` with the mesh in the hand
+- whole-body moves: vault* `player_jump_over_from_run`, climb* `player_climb_up_wall_1pt5m`, slide* `player_slide_under`
+- looking up and down turns the head mesh about its attachment yaw axis; at 45 degrees a gap opened at the neck, so half the angle is used
+
+OBSERVED (`-Pair -Test anims`): the client's real hero, dropped 2.5 m, went mode 1, then mode 2 with whole-body move 34
+`player_landing_big`, then 0, and the host's puppet showed the same three. The limp flag, camcorder state and mode 16 were
+written into the client's hero by the test (not caused by input) and arrived the same way.
+
+How the pieces work:
+- Whole-body moves: the hero has 473 consecutive FNames (`AnimName*`, +0x9FBC). The index is sent, not the name. Played with
+  0x3F0070(slot, name, rate, in, out, loop, restart, start, end) on +0x7BC and +0x7878; root motion discarded (sequence +0x18C, 6 bytes = 1)
+  because the sender's position already contains it.
+- The swimming nodes use Acceleration, which did not survive on a puppet (always the idle pose). Clearing bUseAcceleration (+0x140, 0x10) on OLAnimBlendDirectional makes them use Velocity.
+- Modes 4, 20, 25, 29 (ledge hang, barrel, raft, inventory) read a controller the puppet lacks. DERIVED unsafe, so mode 0 plus a looping sequence.
+
+DERIVED, not proven:
+- Footsteps: a step per stride covered, posted as an AkEvent on the puppet. Tests run with -nosound, where the audio device is missing (id 0), so nobody has heard one.
+- Camcorder screen light: enabled with the camcorder, but no glow is visible in the screenshot.
+
+Still shown as something else: ledge hang, barrel, raft and inventory (one fixed loop); door peeking, cutscenes and
+paired walking (standing or walking); arm-only moves and the night-vision light (not at all).
