@@ -320,6 +320,42 @@ static void** PuppetTable(void* const* heroTable, void* heroClass)
     return g_puppetTable;
 }
 
+#define HERO_MESH_OFF         0x044C       /* Pawn.Mesh, the visible body */
+#define HERO_HEADMESH_OFF     0x66A4       /* OLHero.HeadMesh: 02_Blake.Blake_head, hidden by default */
+#define SET_BODY_SETUP_RVA    0x00EF1D60   /* OLHero: set body setup (EHeroBodySetup) */
+#define HBS_NOPROXY           1            /* head on the visible body, body casts its own shadow */
+#define UPDATE_POCKETS_RVA    0x00F02660   /* OLHero: hides pocket batteries and bandages unless in use */
+#define SET_HIDDEN_VTBL       0x04D0       /* UPrimitiveComponent */
+#define GET_MATERIAL_VTBL     0x0538       /* UMeshComponent */
+#define SET_MATERIAL_VTBL     0x0540
+#define BLAKE_ARMS_MATERIAL   2            /* element of 02_Blake.Blake */
+typedef void  (*fn_SetBodySetup)(BYTE* hero, int setup);
+typedef void  (*fn_UpdatePockets)(BYTE* hero);
+typedef void  (*fn_SetHidden)(BYTE* comp, int hidden);
+typedef void* (*fn_GetMaterial)(BYTE* comp, int element);
+typedef void  (*fn_SetMaterial)(BYTE* comp, int element, void* material);
+
+// The player's own head is a separate mesh that only casts a shadow. Move it onto the visible
+// body and show it. It ships without a material, so it borrows the skin of the arms.
+static void ShowPuppetHead(BYTE* puppet)
+{
+    BYTE* body = *(BYTE**)(puppet + HERO_MESH_OFF);
+    BYTE* head = *(BYTE**)(puppet + HERO_HEADMESH_OFF);
+    if (!Readable(body, 8) || !Readable(head, 8)) { log_write("[PUPPET ERROR] no body or head mesh"); return; }
+    ((fn_SetBodySetup)(g_moduleBase + SET_BODY_SETUP_RVA))(puppet, HBS_NOPROXY);
+    ((fn_UpdatePockets)(g_moduleBase + UPDATE_POCKETS_RVA))(puppet);
+    void* skin = (*(fn_GetMaterial*)(*(BYTE**)body + GET_MATERIAL_VTBL))(body, BLAKE_ARMS_MATERIAL);
+    if (skin) (*(fn_SetMaterial*)(*(BYTE**)head + SET_MATERIAL_VTBL))(head, 0, skin);
+    (*(fn_SetHidden*)(*(BYTE**)head + SET_HIDDEN_VTBL))(head, 0);
+
+    Line l;
+    l.n = 0;
+    put(&l, "[PUPPET] head on body=");  put_int(&l, *(BYTE**)(head + 0x0124) == body);
+    put(&l, " hidden=");                put_int(&l, (int)(*(DWORD*)(head + 0x0188) >> 2 & 1));
+    put(&l, " skin=0x");                put_hex(&l, (uintptr_t)skin, 16);
+    log_line(&l);
+}
+
 // Spawns a hero that no player controls. A new OLHero makes itself the local controller's
 // hero during start-up, which would hand it the camera, so that link is put back.
 static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
@@ -334,7 +370,9 @@ static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
     BYTE* puppet = ((fn_SpawnActor)(g_moduleBase + SPAWN_ACTOR_RVA))(World(), cls, 0,
                        loc, rot, NULL, 1, 0, NULL, NULL, 0);
     *(BYTE**)(controller + CONTROLLER_HERO_OFF) = hero;
-    if (puppet) *(void***)puppet = table;
+    if (!puppet) return NULL;
+    *(void***)puppet = table;
+    ShowPuppetHead(puppet);
     return puppet;
 }
 
