@@ -43,7 +43,7 @@ static int near_peer(const CoopRevive* r, int slot, float limit, float* dist_sq)
 
 static int peer_is(const CoopRevive* r, int slot, int state)
 {
-    return slot != r->slot && r->in.peer[slot].present && r->peer[slot].known && r->peer[slot].status.state == state;
+    return slot != r->slot && r->peer[slot].here && r->peer[slot].known && r->peer[slot].status.state == state;
 }
 
 static int someone_standing(const CoopRevive* r)
@@ -79,13 +79,29 @@ int coop_revive_tick(CoopRevive* r, int slot, const CoopReviveInput* in, unsigne
     const void* old_hero = r->in.hero;
     if (slot != r->slot) r->unsent = 1;
     r->slot = slot;
-    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
-        if (in->peer[i].present && !r->in.peer[i].present) r->unsent = 1;
-        if (!in->peer[i].present && r->in.peer[i].present) r->peer[i].known = 0;    // the next one there may be someone else
-    }
+    CoopReviveInput last = r->in;
     r->in = *in;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        if (in->peer[i].present) {
+            if (!last.peer[i].present) r->unsent = 1;
+            r->peer[i].here = 1;
+            r->peer[i].seen_ms = now;
+            continue;
+        }
+        for (int k = 0; k < 3; k++) r->in.peer[i].pos[k] = last.peer[i].pos[k];
+        // The next one in that slot may be someone else: forget the status as well.
+        if (r->peer[i].here && in->peer[i].left) r->peer[i].here = r->peer[i].known = 0;
+        if (now - r->peer[i].seen_ms >= COOP_REVIVE_GRACE_MS) r->peer[i].here = 0;
+        if (!r->peer[i].here && now - r->peer[i].ms >= COOP_REVIVE_GRACE_MS) r->peer[i].known = 0;
+    }
 
-    if (!in->hero) { become(r, COOP_REVIVE_DEAD, now); return COOP_REVIVE_NOTHING; }
+    if (in->hero) r->hero_ms = now;
+    else {
+        // Someone standing whose level loads is not dead: do not take the hope of a friend who is down.
+        if (in->dead || r->me.state != COOP_REVIVE_UP || now - r->hero_ms >= COOP_REVIVE_GRACE_MS) become(r, COOP_REVIVE_DEAD, now);
+        else become(r, COOP_REVIVE_UP, now);
+        return COOP_REVIVE_NOTHING;
+    }
     if (in->hero != old_hero) become(r, COOP_REVIVE_UP, now);   // respawned, or another level
     if (r->is_protected && now - r->protect_ms >= COOP_REVIVE_PROTECT_MS) r->is_protected = 0;
 
