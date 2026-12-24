@@ -134,7 +134,8 @@ static void DestroyPuppet(BYTE* puppet)
 }
 
 #else  // ================= second part: the test =================================================
-// COOP_TEST=life with -Pair. The client goes through every event; the host watches its puppet.
+// COOP_TEST=life with -Pair. The client goes through every event; the host watches its puppet, and so
+// does every further client, which quits after that.
 
 #define ACTOR_TOUCHING_OFF    0x0160       /* TArray<AActor*> */
 #define UWORLD_FORCE_GC_OFF   0x0258
@@ -237,9 +238,9 @@ static void LifeReport(const BYTE* hero, const BYTE* puppet)
     log_changed(&l, last);
 }
 
-// The host only watches: puppet seen, hidden while its player is dead, seen again, and gone
-// while that player is on another map.
-static void LifeWatch(const BYTE* puppet)
+// The others only watch: puppet seen, hidden while its player is dead, seen again, and gone
+// while that player is on another map. 1 = seen it all.
+static int LifeWatch(const BYTE* puppet)
 {
     static const char* const kSeen[6] = { "puppet of a living player is visible", "puppet of a dead player is hidden",
                                           "puppet is visible again after the respawn", "no puppet of a player on another map",
@@ -249,17 +250,26 @@ static void LifeWatch(const BYTE* puppet)
     const CoopInterpPlayer* p = &g_game.interp.players[1];
     if (step == 5 && !p->active && !ActorListed(World(), puppet)) {   /* only a leave message clears `active` */
         LifeCheck(kSeen[step++], 1);
+        if (g_testPlayers > 2) LifeCheck("everyone else is still here", TestPuppets() >= g_testPlayers - 2);
         log_write("[TEST] life passed");
     }
-    if (step >= 5 || !p->active) return;
+    if (step >= 5 || !p->active) return step > 5;
     const CoopPlayerState* s = &p->buf[p->count - 1].state;
     int listed = ActorListed(World(), puppet);
     int hidden = listed && (*(const DWORD*)(puppet + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN);
     int now = step == 1 ? hidden && (s->flags & COOP_FLAG_DEAD)
             : step == 3 ? !listed && s->level && s->level != LevelId()
             : listed && !hidden && !(s->flags & COOP_FLAG_DEAD);
-    if (!now) return;
-    LifeCheck(kSeen[step++], 1);
+    if (now) LifeCheck(kSeen[step++], 1);
+    return 0;
+}
+
+static void LifeQuit(BYTE* controller)
+{
+    WORD wide[8];
+    FStr cmd = Wide("exit", wide, 8), result = { NULL, 0, 0 };
+    log_write("[LIFE] quitting");
+    VTBL_CALL(fn_ConsoleCommand, controller, CONSOLE_COMMAND_VTBL)(controller, &result, &cmd, 0);
 }
 
 static void LifeTest(BYTE* hero, DWORD elapsed)
@@ -268,12 +278,16 @@ static void LifeTest(BYTE* hero, DWORD elapsed)
     static DWORD at = 0;                                     /* when the current step began */
     static const BYTE *oldHero, *oldPuppet;
     static unsigned int oldLevel;
-    BYTE* puppet = (BYTE*)g_game.puppets[g_game.relay.is_host ? 1 : 0];
+    BYTE* puppet = (BYTE*)g_game.puppets[g_testMe == 1 ? 0 : 1];
     BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
     int alive = !IsDead(hero);
     WORD wide[64];
     LifeReport(hero, puppet);
-    if (g_game.relay.is_host) { LifeWatch(puppet); return; }
+    if (g_testMe != 1) {
+        if (!LifeWatch(puppet)) at = elapsed;
+        else if (g_testMe && !step && elapsed - at > 6000 && Readable(controller, CONTROLLER_HERO_OFF + 8)) { step = 1; LifeQuit(controller); }
+        return;
+    }
     if (step == 10 || !Readable(controller, CONTROLLER_HERO_OFF + 8)) return;
     int here = ActorListed(World(), puppet) && IsPuppet(puppet);
 
@@ -327,9 +341,7 @@ static void LifeTest(BYTE* hero, DWORD elapsed)
         LifeCheck("the host's puppet is back after a full map load", 1);
         if (!g_lifeFailures) log_write("[TEST] life passed");
     } else if (step == 9 && elapsed - at > 6000) {           /* not during the loading movie: the game itself crashes then */
-        FStr cmd = Wide("exit", wide, 64), result = { NULL, 0, 0 };
-        log_write("[LIFE] quitting");
-        VTBL_CALL(fn_ConsoleCommand, controller, CONSOLE_COMMAND_VTBL)(controller, &result, &cmd, 0);
+        LifeQuit(controller);
     } else return;
     step++;
     at = elapsed;
