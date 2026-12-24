@@ -442,6 +442,8 @@ static void EnemyTake(Enemy* e, BYTE* bot)
 {
     BYTE* pawn = e->pawn;
     DWORD flags = *(DWORD*)(pawn + ACTOR_FLAGS1_OFF);
+    /* one taken over before it chose a target never would, and the game reads it unchecked in paired walks (0xE2B8A2) */
+    if (!*(BYTE**)(bot + BOT_TARGET_OFF)) *(BYTE**)(bot + BOT_TARGET_OFF) = Hero();
     if (e->taken && IsCopy(bot)) return;                     /* else new, or the game itself woke it */
     e->taken = 1;
     e->was.at = *(const FVec*)(pawn + ACTOR_LOCATION_OFF);
