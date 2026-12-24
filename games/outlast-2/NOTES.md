@@ -191,8 +191,7 @@ OpenOL (Outlast 1) host-authoritative puppet model. Packet definitions live in
 - **Client autonomous:** local pawn physics, camera, stamina; broadcasts own state at
   20–30 Hz (`COOP_TICK_RATE = 25 Hz`) over unreliable UDP; receives relayed state for
   remote puppets and host-authored world state.
-- **Reliable channels: designed, not built.** `WORLD_EVENT`, `LEVEL_BARRIER` and `ENEMY_STATE`
-  need retransmission until acknowledged; today a lost one is gone. Only `JOIN` repeats (§7.10).
+- **Reliable:** world events (doors, story flags, checkpoints), see §7.12. Enemies and hits: §7.14.
 
 ### 7.2 Puppet state schema (`CoopPlayerState`)
 
@@ -212,10 +211,10 @@ Interpolation: hold 100–150 ms of buffered state, interpolate pos/vel, snap ro
 ### 7.3 Relay packet design
 
 - Header: `magic ('OL' 0x4F4C)` + `version` + `type` + `seq` (all little-endian, packed).
-- Types: `0x01 PLAYER_STATE` (unreliable, 25 Hz), `0x02 WORLD_EVENT` (reliable),
-  `0x03 LEVEL_BARRIER` (host → clients, ack; level streaming gate), `0x04 ENEMY_STATE`
-  (reliable, host → clients), `0x05 JOIN` (repeated at 1 Hz, doubles as keep-alive),
-  `0x06 JOIN_ACK` (slot or "full"). Protocol version 2 since §7.10.
+- Types: `0x01 PLAYER_STATE` (unreliable, 25 Hz), `0x02 WORLD_EVENT` (reliable, §7.12),
+  `0x03 EVENT_ACK`, `0x04 ENEMY_STATE` (not used yet), `0x05 JOIN` (repeated at 1 Hz, doubles
+  as keep-alive), `0x06 JOIN_ACK` (slot or "full"), `0x07 LEAVE`,
+  `0x04 ENEMY_STATE`, `0x08 MESSAGE` and `0x09 MESSAGE_ACK` (§7.14). Protocol version 5.
 - Transport: single UDP socket to relay (OpenOL-Relay pattern) or direct Steam
   P2P/Spacewar relay (per `playbook/networking-steam-spacewar.md`).
 
@@ -347,8 +346,8 @@ the fix is removed:
   session is the host plus 7 clients.
 - Also: clock wraparound, senders above 80 Hz, reordered states on the host, restart after stop.
 
-Still open: no resend for world events, level barriers or enemy state; no room password (fine on
-a private VPN, not on the open internet); never run over a real network or inside the game.
+Still open: no resend for world events, level barriers or enemy state; no room password (events and
+password came later: §7.12, §7.13); never run over a real network or inside the game.
 
 `tests/run.bat` now builds with `/O2` like the DLL. Result: **PASS, 32 groups** (protocol 4, UDP 4,
 session 5, relay 10, interpolation 9).
@@ -357,21 +356,85 @@ session 5, relay 10, interpolation 9).
 
 `src/coop_game.c` joins the relay and interpolation to the game through six callbacks, and
 `dinput8proxy.c` implements them (find the hero, spawn, move and destroy a puppet). It ticks from
-the ProcessEvent hook, at most once per 16 ms clock step. Set all three to turn it on:
+the ProcessEvent hook, at most once per 16 ms clock step. Set the first three to turn it on:
 
 | Variable | Host | Client |
 |---|---|---|
 | `COOP_ROLE` | `host` | `client` |
 | `COOP_ADDRESS` | own address to listen on (`0.0.0.0` = every adapter) | the host's IPv4 address |
 | `COOP_PORT` | UDP port | the same port |
+| `COOP_PASSWORD` | optional, up to 63 characters (§7.13) | the same |
 
-- A puppet is removed after 2 s without states. There is no "leave" packet; a quit, a crash and a
-  level load all look like silence.
-- States carry no level id, so two players in different levels see misplaced puppets.
+- A puppet is removed after 2 s without states (crash, level load), or at once on a `LEAVE` (§7.12).
 - Only position, velocity, yaw, pitch, crouched and "dead" are sent.
 
 `tests/coop_game_test.c` runs a host and a client over loopback with fake games. `tests/run.bat`:
 **PASS, 37 groups**. Two real copies: §16.4. NOT TESTED: `DestroyActor` on a puppet.
+
+### 7.12 Reliable world events, leaving, level id (2026-12-24)
+
+`src/coop_events.c` holds what changed; `coop_relay.c` delivers it. The game code uses one call,
+`coop_game_send_event`, and one callback, `apply` (`coop_game.h`).
+
+- Kinds: door (id from `coop_door_id(DoorGuid)`, open ratio, locked, broken and which way), story
+  flag (list index, on/off), checkpoint (list index).
+- Every packet repeats all unacknowledged events (up to 16), so any packet that arrives repairs
+  the loss before it. Each player gets each event once, in order, except its own.
+- If two players change the same thing at once, the host's order wins, and a player whose change
+  was made without seeing the other's gets its own back so that all copies agree.
+- Late joiners, and players more than 256 events behind, get the current state (`catch_up` = 1)
+  instead of the history. Live events only start after that, so no checkpoint is skipped live.
+- `apply` may answer "not now" (loading): the event is offered again and later ones wait.
+- Player states carry a level id (hash of the map's name). Puppets show only in the same level.
+
+`tests/coop_events_test.c`: a host and three clients behind proxies that drop, duplicate, delay and
+reorder packets (up to 25% loss each way).
+
+NOT TESTED in the game: the level id, and world events (no door, story or checkpoint code yet).
+Limits: an event whose ack was lost just before a dropped connection can arrive twice after the
+reconnect. The state table holds 512 different things; changes beyond that reach connected
+players but not late joiners.
+
+### 7.13 Session password and review fixes (2026-12-24)
+
+Password (`src/coop_auth.c`, Windows' own cryptography): the host answers a JOIN with a challenge
+made for that address and session. The client returns HMAC-SHA256 over the challenge and its nonce,
+with a key made from the password (PBKDF2, 100,000 rounds). A wrong one logs `wrong password`.
+
+- Protects against: strangers joining, reading the password off the network, and using a recorded
+  JOIN from another address or in a later session.
+- Does NOT protect against: guessing a short password offline from recorded traffic, or forging
+  packets from a player's address, because nothing after the JOIN is encrypted or signed. The client
+  gets no proof of who the host is. A VPN covers these. The settings file holds it in plain text.
+
+Fixed after a review, each with a test that fails without the fix:
+
+- A client dropped a live host when only the JOIN answers were lost. Any host packet counts now.
+- A player whose packet numbers restarted stayed frozen for good; now for at most 2 s.
+- Positions are limited to +/-262144 and speed to 5000 per axis; extrapolation stays in the world.
+  The sender slows a faster hero down to the limit instead of being ignored.
+- A puppet stands still when packets stop, instead of walking on the spot.
+- A puppet the game destroys comes back after 1 s, not on the next frame.
+- Joining players no longer get states older than 2 s, and a client never shows its own puppet.
+
+`tests/run.bat`: **PASS, 55 groups**. The password was NOT TESTED in the game or between two PCs.
+
+### 7.14 Enemies and hits on the network (2026-12-24)
+
+- **Enemies**, host to clients, 15 times a second, not resent. The host's game lists up to 32
+  (`read_enemies`), sent 16 per packet (592 bytes at most). Clients get them through `enemies` with
+  the same 100 ms delay, teleport and silence rules as players.
+- An enemy disappears when a complete list comes without it. Half a list removes nothing, because
+  the other half may be lost. An empty list is sent too. Clients in another level get no calls.
+- **Hits** (`coop_game_send_message`, `message`), host to one client or all: resent until
+  acknowledged, once, in order. They have their own queue, so a client that joins later, or was
+  dropped, never gets old ones, and world events that wait do not hold them up.
+- Fixed on the way: a late packet from a host that had said goodbye froze everything from the next
+  host for 2 s. A client without a connection now ignores player and enemy states.
+- **Reviving** uses world event kind 4. The host refuses one about someone other than its sender.
+
+`tests/run.bat`: **PASS, 61 groups**; enemies and hits over 20 to 25% loss with reordering.
+NOT TESTED in the game. A client more than 256 hits behind loses the waiting ones.
 
 ---
 
@@ -950,7 +1013,42 @@ nearest player, and guests show copies (`bBrainDead`, `OLBot+0xC14` bit 15).
 
 ### 16.7 Known gaps and next steps
 
-- Crawling, falling, climbing, hiding and dying are not shown on the puppet.
+- **Open, cause unknown**: in one of about seven two-copy starts, the client's level loaded (18 levels, 1171
+  actors) but no `OLHero` ever appeared, so neither side could show the other. The same command worked
+  when repeated. The launcher now fails such a run.
+- Dying is not shown on the puppet. Moves that still look wrong are listed in §16.8.
 - Untested with a puppet: level changes, death and respawn, enemies, saving, `DestroyActor`.
 - Next: send doors, story flags and checkpoints; then enemies; then death and level changes.
 - Reach a checkpoint and confirm the `.sav` lands in the copy's `OLGame\SaveData`.
+
+### 16.8 Animation beyond walking and crouching (src/ol_anim.h, 2026-12-24)
+
+
+`ReadPose` packs the real hero into `CoopPose` (4 bytes, protocol 3: mode, walking style, crawl child, turn, hobble,
+whole-body move, looping, lean). `ApplyPose` writes it to the puppet, whose own animation tree does the rest.
+
+OBSERVED (`-Test anims`, one copy; a screenshot of each marked *):
+- crawl* `player_crawl_forwards`, still* `ADD_player_crawl_idle` (only after about 2 s, a delay in the node), tunnel `player_crawl_airvent_forward`
+- fall* `player_falling_loop`, slope* `player_slope_sliding_loop`, swim* `player_swim_front`, fast* `player_swim_crawl`, ladder* `player_ladder_move_up_rh`
+- squeeze `player_squeeze_move_left`, ledge walk `player_ledge_walk_move_left`, locker, bed, water hiding: idle poses
+- limp* `player_walk_hurt_forward`, hobble* `player_walk_hobble_forward`, lean* `player_lean_left_idle`, camcorder* `player_camcorder_idle` with the mesh in the hand
+- whole-body moves: vault* `player_jump_over_from_run`, climb* `player_climb_up_wall_1pt5m`, slide* `player_slide_under`
+- looking up and down turns the head mesh about its attachment yaw axis; at 45 degrees a gap opened at the neck, so half the angle is used
+
+OBSERVED (`-Pair -Test anims`): the client's real hero, dropped 2.5 m, went mode 1, then mode 2 with whole-body move 34
+`player_landing_big`, then 0, and the host's puppet showed the same three. The limp flag, camcorder state and mode 16 were
+written into the client's hero by the test (not caused by input) and arrived the same way.
+
+How the pieces work:
+- Whole-body moves: the hero has 473 consecutive FNames (`AnimName*`, +0x9FBC). The index is sent, not the name. Played with
+  0x3F0070(slot, name, rate, in, out, loop, restart, start, end) on +0x7BC and +0x7878; root motion discarded (sequence +0x18C, 6 bytes = 1)
+  because the sender's position already contains it.
+- The swimming nodes use Acceleration, which did not survive on a puppet (always the idle pose). Clearing bUseAcceleration (+0x140, 0x10) on OLAnimBlendDirectional makes them use Velocity.
+- Modes 4, 20, 25, 29 (ledge hang, barrel, raft, inventory) read a controller the puppet lacks. DERIVED unsafe, so mode 0 plus a looping sequence.
+
+DERIVED, not proven:
+- Footsteps: a step per stride covered, posted as an AkEvent on the puppet. Tests run with -nosound, where the audio device is missing (id 0), so nobody has heard one.
+- Camcorder screen light: enabled with the camcorder, but no glow is visible in the screenshot.
+
+Still shown as something else: ledge hang, barrel, raft and inventory (one fixed loop); door peeking, cutscenes and
+paired walking (standing or walking); arm-only moves and the night-vision light (not at all).

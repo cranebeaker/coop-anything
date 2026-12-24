@@ -14,11 +14,12 @@ param(
   [int]$Height = 480,
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
-  [ValidateSet('', 'hop', 'puppet', 'door', 'enemy', 'pair')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
+  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'anims', 'enemy')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
   [switch]$KeepRunning,
   [switch]$Pair,            # run a host and a client together, from two install folders
   [string]$SecondInstall = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance2'),
   [int]$Port = 27777,
+  [int]$ClientPort = $Port, # where the client connects; tools/chaos can sit between the two
   [int]$StopTimeoutMs = 10000
 )
 $ErrorActionPreference = 'Stop'
@@ -45,6 +46,20 @@ public static class Win {
     Rect r; if (!GetClipCursor(out r)) return false;
     return r.right - r.left < GetSystemMetrics(78) || r.bottom - r.top < GetSystemMetrics(79); }
   public static void FreeMouse() { ClipCursor(IntPtr.Zero); }
+  // Kills the games if this script is killed: `finally` does not run then.
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr sec, string name);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int cls, byte[] info, int len);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+  static IntPtr job;
+  public static void DieWithScript(IntPtr process) {
+    if (job == IntPtr.Zero) {
+      job = CreateJobObject(IntPtr.Zero, null);
+      var info = new byte[144];   // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, x64
+      BitConverter.GetBytes(0x2000).CopyTo(info, 16);   // LimitFlags = KILL_ON_JOB_CLOSE
+      if (!SetInformationJobObject(job, 9, info, info.Length)) throw new System.ComponentModel.Win32Exception();
+    }
+    if (!AssignProcessToJobObject(job, process)) throw new System.ComponentModel.Win32Exception();
+  }
   public static uint ForegroundPid() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
   public static int StartHidden(string exe, string args, string dir) {
     // The desktop handle stays open until this script ends; the game then keeps it alive.
@@ -81,20 +96,21 @@ $copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } 
 
 # The map must come first: UE3 reads the first argument as the map to load.
 $gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash')
-$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; enemy = 'enemy done: ignored first=1 chased=1 hits=[1-9]\d* .* drifted=0 hits by the copy=0 blocked=[1-9]\d* bad states refused=2 of 2'; pair = 'pair started' }   # log line that proves each -Test
+$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; enemy = 'enemy done: ignored first=1 chased=1 hits=[1-9]\d* .* drifted=0 hits by the copy=0 blocked=[1-9]\d* bad states refused=2 of 2 hidden while not listed=1|enemy pair (host|client) done'; anims = 'anims: (all steps shown|two copies)' }   # log line that proves each -Test
 $failures = @()
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test
+$lockedBefore = [Win]::MouseLocked()   # by the owner's own game
 try {
   foreach ($c in $copies) {
     $env:COOP_ROLE = $c.role
     $env:COOP_ADDRESS = if ($Pair) { '127.0.0.1' } else { '' }
-    $env:COOP_PORT = if ($Pair) { "$Port" } else { '' }
+    $env:COOP_PORT = if ($Pair) { if ($c.role -eq 'client') { "$ClientPort" } else { "$Port" } } else { '' }
     $c.p = Get-Process -Id ([Win]::StartHidden($c.exe, ($gameArgs -join ' '), $c.dir))
     $null = $c.p.Handle   # without this, ExitCode is empty after an early exit
+    if (-not $KeepRunning) { [Win]::DieWithScript($c.p.Handle) }
   }
   $end = (Get-Date).AddSeconds($Seconds)
-  $lockedBefore = [Win]::MouseLocked()   # by the owner's own game
   while (-not $failures -and (Get-Date) -lt $end) {
     Start-Sleep -Milliseconds 100
     if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse(); $failures += 'the mouse was locked; freed it and stopped' }
@@ -116,6 +132,8 @@ try {
     Write-Output "--- $($c.name) hook log ---"
     $lines
     if ($lines -match 'ERROR\]') { $failures += "$($c.name): the hook reported an error" }
+    if ($Pair -and -not ($lines -match 'puppet spawned')) { $failures += "$($c.name): never saw the other player" }
+    if ($lines -match 'lost the host|session is full|destroyed by the game') { $failures += "$($c.name): the connection or the puppet broke" }
     if ($Test -and -not ($lines -match $testPassed[$Test])) { $failures += "$($c.name): the $Test test did not run or did not work" }
   }
   $ok = -not $failures
@@ -127,6 +145,7 @@ try {
       if (-not $c.p.WaitForExit($StopTimeoutMs)) { $failures += "$($c.name) did not stop, process id $($c.p.Id)" }
     }
   }
+  if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse() }
   'COOP_TEST_RUN', 'COOP_TEST', 'COOP_ROLE', 'COOP_ADDRESS', 'COOP_PORT' | ForEach-Object { Set-Item "env:$_" $null }
 }
 if ($failures) { $failures | ForEach-Object { Write-Output "FAILED: $_" }; exit 1 }
