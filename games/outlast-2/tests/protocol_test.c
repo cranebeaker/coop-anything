@@ -109,7 +109,8 @@ static void test_validate(void)
         { { 5, 1.0f, COOP_EVENT_DOOR, 8, 0 }, 0 },      { { 255, 0.0f, COOP_EVENT_STORY, 1, 0 }, 1 },
         { { 256, 0.0f, COOP_EVENT_STORY, 1, 0 }, 0 },   { { 1, 0.0f, COOP_EVENT_STORY, 2, 0 }, 0 },
         { { 180, 0.0f, COOP_EVENT_CHECKPOINT, 0, 0 }, 1 }, { { 256, 0.0f, COOP_EVENT_CHECKPOINT, 0, 0 }, 0 },
-        { { 1, 0.0f, 0, 0, 0 }, 0 },                    { { 1, 0.0f, 5, 0, 0 }, 0 },
+        { { 255, 0.0f, COOP_EVENT_ITEM, 0, 0 }, 1 },    { { 256, 0.0f, COOP_EVENT_ITEM, 0, 0 }, 0 },
+        { { 1, 0.0f, 0, 0, 0 }, 0 },                    { { 1, 0.0f, 6, 0, 0 }, 0 },
         { { 7, 0.0f, COOP_EVENT_REVIVE, 0xF2, 9 }, 1 }, { { 8, 0.0f, COOP_EVENT_REVIVE, 0, 0 }, 0 },
         { { 1, 0.0f, COOP_EVENT_REVIVE, 3, 0 }, 0 },    { { 1, 0.0f, COOP_EVENT_REVIVE, 0x81, 0 }, 0 },
     };

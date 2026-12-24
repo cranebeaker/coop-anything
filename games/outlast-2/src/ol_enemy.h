@@ -133,17 +133,20 @@ static int IsEnemy(const BYTE* pawn)
 // plus how many earlier pawns came from that spawner.
 // shortcut: an enemy that dies before a guest has seen it shifts the count for that spawner;
 // send spawn events if a level is found that does this.
+static int g_enemiesDropped = 0;                             /* the test reads it */
 static void ListEnemies(void)
 {
     const BYTE* world = World();
+    const BYTE *level, *info;
+    BYTE* pawn;
     CoopTArray actors;
     for (int i = 0; i < ENEMY_MAX; i++) g_enemies[i].listed = 0;
-    if (!Readable(world, UWORLD_TICK_GROUP_OFF + 4)) return;
-    const BYTE* level = *(const BYTE* const*)(world + UWORLD_LEVEL_OFF);
-    if (!Readable(level, ULEVEL_ACTORS_OFF + sizeof(CoopTArray)) || !ReadArray(level + ULEVEL_ACTORS_OFF, 100000, &actors)) return;
-    const BYTE* info = (const BYTE*)actors.Data[0];
-    if (!Readable(info, WORLDINFO_PAWNS_OFF + 8)) return;
-    BYTE* pawn = *(BYTE* const*)(info + WORLDINFO_PAWNS_OFF);
+    if (!Readable(world, UWORLD_TICK_GROUP_OFF + 4)) goto done;
+    level = *(const BYTE* const*)(world + UWORLD_LEVEL_OFF);
+    if (!Readable(level, ULEVEL_ACTORS_OFF + sizeof(CoopTArray)) || !ReadArray(level + ULEVEL_ACTORS_OFF, 100000, &actors)) goto done;
+    info = (const BYTE*)actors.Data[0];
+    if (!Readable(info, WORLDINFO_PAWNS_OFF + 8)) goto done;
+    pawn = *(BYTE* const*)(info + WORLDINFO_PAWNS_OFF);
     for (int n = 0; n < 512 && Readable(pawn, PAWN_HEALTH_OFF + 4); n++, pawn = *(BYTE**)(pawn + PAWN_NEXT_OFF)) {
         int name = *(int*)(pawn + UOBJECT_NAME_OFF), number = *(int*)(pawn + UOBJECT_NUMBER_OFF), at = -1, empty = -1;
         for (int i = 0; i < ENEMY_MAX && at < 0; i++) {
@@ -163,8 +166,10 @@ static void ListEnemies(void)
         e->listed = 1;
         if (!e->base) e->pawn = NULL;
     }
+done:                                                        /* also without a world: a map load frees them all */
     for (int i = 0; i < ENEMY_MAX; i++) {
         Enemy* e = &g_enemies[i];
+        if (!e->listed && e->pawn) g_enemiesDropped++;
         if (!e->listed) { e->pawn = NULL; continue; }
         if (e->id) continue;
         int earlier = 0;
@@ -198,7 +203,8 @@ static int CanBeHunted(BYTE* hero)
 {
     return ActorListed(World(), hero) && Readable(hero, PAWN_HEALTH_OFF + 4) &&
            !(*(DWORD*)(hero + 0xF0) & 8) && *(int*)(hero + PAWN_HEALTH_OFF) > 0 &&   /* 8 = bDeleteMe */
-           !(*(DWORD*)(hero + HERO_FLAGS_OFF) & HERO_IS_GHOST);   /* the game's "leave this one alone"; set on a player who is down */
+           !(*(DWORD*)(hero + HERO_FLAGS_OFF) & HERO_IS_GHOST) &&   /* the game's "leave this one alone"; set on a player who is down */
+           !(IsPuppet(hero) && *(DWORD*)(hero + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN);     /* that player is dead */
 }
 
 // Points every enemy at the nearest living player. heroes[0] is the local hero; NULL entries
@@ -216,7 +222,7 @@ static void EnemiesPickTargets(BYTE* const* heroes, int count)
         UpdateFacing(alive[k]);
     }
     ListEnemies();
-    for (int i = 0; n && i < ENEMY_MAX; i++) {
+    for (int i = 0; i < ENEMY_MAX; i++) {
         BYTE* pawn = g_enemies[i].pawn;
         BYTE* bot = pawn ? EnemyBot(pawn) : NULL;
         if (!bot || (*(DWORD*)(bot + BOT_FLAGS_OFF) & BOT_BRAIN_DEAD)) continue;
@@ -233,7 +239,7 @@ static void EnemiesPickTargets(BYTE* const* heroes, int count)
         BYTE activity = bot[BOT_ACTIVITY_OFF];
         if (nowD >= 0 && (best == now || bestD > nowD * ENEMY_SWITCH_RATIO || activity == 7 || activity >= 9 ||
                           pawn[OLPAWN_SPECIAL_OFF])) continue;
-        *(BYTE**)(bot + BOT_TARGET_OFF) = best;
+        *(BYTE**)(bot + BOT_TARGET_OFF) = n ? best : heroes[0];   /* nobody left: as in the game, which has only this one */
     }
 }
 
@@ -289,7 +295,13 @@ static const BYTE kTryKnockbackPrologue[20] = {
 };
 typedef int (*fn_TryHit)(BYTE* bot, int nonFatal);
 static fn_TryHit g_originalTryDamage = NULL, g_originalTryKnockback = NULL;
-static int IsCopy(const BYTE* bot) { return (*(const DWORD*)(bot + BOT_FLAGS_OFF) & BOT_BRAIN_DEAD) != 0; }
+static int IsCopy(const BYTE* bot)                           /* the host runs it; the game also switches minds off itself */
+{
+    if (!(*(const DWORD*)(bot + BOT_FLAGS_OFF) & BOT_BRAIN_DEAD)) return 0;
+    for (int i = 0; i < ENEMY_MAX; i++)
+        if (g_enemies[i].pawn && g_enemies[i].pawn == *(BYTE* const*)(bot + BOT_PAWN_OFF)) return g_enemies[i].taken;
+    return 0;
+}
 static int g_copyHitsBlocked = 0;                            /* the test reads it */
 static int Hook_TryDamage(BYTE* bot, int nonFatal)
 {
@@ -568,7 +580,6 @@ static void EnemiesHostTick(void)
 
 // Host: before a puppet is destroyed, or once the game itself did that. So no enemy keeps a
 // pointer to it. Only compares the pointer, so the puppet may be gone already.
-static int g_forgotten = 0;                                  /* the test reads it */
 static void EnemiesForget(const BYTE* puppet)
 {
     ListEnemies();
@@ -576,7 +587,6 @@ static void EnemiesForget(const BYTE* puppet)
         BYTE* bot = g_enemies[i].pawn ? EnemyBot(g_enemies[i].pawn) : NULL;
         if (!bot || *(BYTE**)(bot + BOT_TARGET_OFF) != puppet) continue;
         *(BYTE**)(bot + BOT_TARGET_OFF) = Hero();
-        g_forgotten++;
     }
 }
 
@@ -847,6 +857,9 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
         BYTE* puppet = (BYTE*)g_game.puppets[1];
         const BYTE* target = *(BYTE**)(bot + BOT_TARGET_OFF);
         static BYTE* gone = NULL;
+        static int letGo = 0;
+        static float side = 1.0f;
+        static DWORD stoodMs = 0;
         DWORD* heroFlags = (DWORD*)(hero + HERO_FLAGS_OFF);
         if (g_hitsSent && !gone && puppet && target == puppet) {   /* behind the co-op code's back, with nobody else to hunt */
             gone = puppet;
@@ -858,9 +871,8 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
         if (gone && *heroFlags & HERO_IS_GHOST) {
             if (puppet == gone) return;                      /* not noticed yet */
             *heroFlags &= ~HERO_IS_GHOST;
-            put(&l, "[TEST] enemies that let go of it="); put_int(&l, g_forgotten); put(&l, target == gone ? ", ERROR] still a target" : "");
-            log_line(&l);
-            l.n = 0;
+            letGo = target != gone;
+            log_write(letGo ? "[TEST] the enemy let go of it" : "[TEST ERROR] it is still a target");
         }
         *(DWORD*)(pawn + ENEMY_CONFIG_OFF) &= ~(DWORD)ENEMY_IGNORES_PLAYER;   /* set by the story here, see EnemyTest */
         if (puppet && target == puppet && bot[BOT_ACTIVITY_OFF] == 5) hunted = 1;
@@ -870,9 +882,11 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
             if (!downSince) { downSince = elapsed; log_write("[TEST] the client is down"); }
             if (elapsed - downSince > 200 && target == puppet) spared = 0;
         }
-        if (g_forgotten && !wasAttacked && downSince && elapsed - downSince > 3000) {
-            wasAttacked = 1;
-            spot = *at; spot.x += fwd->x * 250.0f; spot.y += fwd->y * 250.0f;
+        if (letGo && !done && downSince && elapsed - downSince > 3000 && (!wasAttacked || elapsed - stoodMs > 6000)) {
+            wasAttacked = 1;                                 /* and again on its other side if it cannot get there */
+            stoodMs = elapsed;
+            spot = *at; spot.x += fwd->x * 250.0f * side; spot.y += fwd->y * 250.0f * side;
+            side = -side;
             MovePuppet(hero, &spot, &face);
             log_write("[TEST] the host's hero stands in front of the enemy");
         }
@@ -929,10 +943,12 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
     }
     if (now < health) health = now;
     static DWORD stoodMs = 0;
+    static float side = 1.0f;
     if (!stoodMs) stoodMs = elapsed;
-    if (g_revive.me.state == COOP_REVIVE_UP && elapsed - stoodMs > 6000) {          /* it walked past: stand in its way again */
+    if (g_revive.me.state == COOP_REVIVE_UP && elapsed - stoodMs > 6000) {          /* it walked past or cannot get here: try its other side */
         stoodMs = elapsed;
-        spot = *at; spot.x += fwd->x * 300.0f; spot.y += fwd->y * 300.0f;
+        spot = *at; spot.x += fwd->x * 300.0f * side; spot.y += fwd->y * 300.0f * side;
+        side = -side;
     }
     float x = at->x - last.x, y = at->y - last.y;
     if (x * x + y * y > 400.0f) { moved += 20.0f; last = *at; }   /* counts whole steps of 20 */
@@ -948,6 +964,82 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
         log_line(&l);
     }
     if (elapsed - logMs >= 500) { logMs = elapsed; LogEnemy(pawn, hero, NULL); LogAnimations(pawn, lastAnim); }
+}
+
+// COOP_TEST=enemymap, -Pair. The client is hunted, then dies: no enemy may stay after its hidden
+// puppet. Back again, it loads the map while it follows the host's enemies, then the host does.
+static FStr Wide(const char* s, WORD* buf, int cap);
+static void EnemyMapTest(BYTE* hero, DWORD elapsed)
+{
+    static int step = 0, frames = 0, wrong = 0, handed = 0;
+    static DWORD since = 0, hiddenMs = 0;
+    static FVec spot;
+    static const char* const kHost[5] = { "hunts the client", "left the dead client alone", "the client is loading",
+                                          "the client is back, loading the map here", "back here, the client too" };
+    static const char* const kClient[4] = { "hit, dying now", "alive again and following, loading the map",
+                                            "loaded and following again", "back in charge while the host loads" };
+    BYTE* pawn = NULL;
+    ListEnemies();
+    for (int i = 0; i < ENEMY_MAX && !pawn; i++) pawn = g_enemies[i].pawn;
+    BYTE* bot = pawn ? EnemyBot(pawn) : NULL;
+    BYTE* pc = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
+    int host = g_game.relay.is_host, ok = 0, load = 0;
+    if (!bot || !Readable(pc, 8) || IsDead(hero) || step == 5) { since = elapsed; return; }
+    const FVec* at = (const FVec*)(pawn + ACTOR_LOCATION_OFF);
+    const FVec* fwd = (const FVec*)(pawn + OLPAWN_FORWARD_OFF);
+    if (host) {
+        BYTE* puppet = (BYTE*)g_game.puppets[1];
+        int hidden = puppet && *(DWORD*)(puppet + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN;
+        int hunts = puppet && *(BYTE**)(bot + BOT_TARGET_OFF) == puppet;
+        *(DWORD*)(pawn + ENEMY_CONFIG_OFF) &= ~(DWORD)ENEMY_IGNORES_PLAYER;   /* set by the story here, see EnemyTest */
+        if (!hidden) hiddenMs = elapsed;
+        else if (elapsed - hiddenMs > 200) { frames++; wrong += hunts; }
+        if (step == 0) ok = hunts && g_hitsSent;
+        if (step == 1) ok = frames && puppet && !hidden;
+        if (step == 2) ok = !puppet;
+        if (step == 3) { if (!puppet) since = elapsed; ok = load = elapsed - since > 5000; }
+        if (step == 4) { if (!puppet) since = elapsed; ok = elapsed - since > 3000; }
+    } else {
+        int copy = IsCopy(bot);
+        if (!copy) since = elapsed;
+        if (step == 0 && copy) {
+            FRot face = { 0, 0, 0 };
+            if (!spot.x || (int)(elapsed - hiddenMs) > 6000) {   /* it walked past: stand in its way again */
+                hiddenMs = elapsed;
+                spot = *at; spot.x += fwd->x * 300.0f; spot.y += fwd->y * 300.0f;
+            }
+            hero[ACTOR_PHYSICS_OFF] = 0;
+            MovePuppet(hero, &spot, &face);
+            ok = g_hitsTaken > 0;
+        }
+        if (step == 1) ok = load = elapsed - since > 4000;
+        if (step == 2) { ok = elapsed - since > 1500; handed = g_handedBack; }
+        if (step == 3) ok = g_handedBack > handed;
+        if (step == 4) ok = elapsed - since > 1000;
+    }
+    if (!ok) return;
+    Line l;
+    l.n = 0;
+    if (step < 4 || host) { put(&l, "[TEST] enemies: "); put(&l, host ? kHost[step] : kClient[step]); log_line(&l); l.n = 0; }
+    since = elapsed;
+    if (!host && !step) {
+        static const FVec zero = { 0.0f, 0.0f, 0.0f };
+        hero[ACTOR_PHYSICS_OFF] = PHYS_WALKING;
+        (*(void (**)(BYTE*, int, BYTE*, BYTE, const FVec*, int))(*(BYTE**)hero + HERO_TAKE_HIT_VTBL))(hero, 105, NULL, 6, &zero, 0);
+    }
+    if (++step == 5) {
+        put(&l, wrong || !g_enemiesDropped ? "[TEST ERROR] enemy map " : "[TEST] enemy map ");
+        put(&l, host ? "host" : "client");                put(&l, wrong || !g_enemiesDropped ? " failed" : " done");
+        put(&l, ": let go of when the level went="); put_int(&l, g_enemiesDropped);
+        if (host) { put(&l, " frames with the client dead="); put_int(&l, frames); put(&l, " still hunting it="); put_int(&l, wrong); }
+        else      { put(&l, " handed back=");                 put_int(&l, g_handedBack); }
+        log_line(&l);
+    }
+    if (load) {
+        WORD wide[64];
+        FStr cmd = Wide("open VSlice1_Persistent#CP_VS1_Cornfield1_3", wide, 64), result = { NULL, 0, 0 };
+        (*(fn_ConsoleCommand*)(*(BYTE**)pc + CONSOLE_COMMAND_VTBL))(pc, &result, &cmd, 0);
+    }
 }
 
 #endif // OL_ENEMY_H

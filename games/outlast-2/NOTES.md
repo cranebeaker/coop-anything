@@ -1127,3 +1127,27 @@ DERIVED (disassembly) unless marked.
 - bIsGhost (hero+0x68CC, 0x100000) makes enemies ignore the hero.
 - One line of text: 0xF0E920 (hud, type 3, priority 0, FString*, seconds). OBSERVED on screen; it goes away by itself.
   OBSERVED: ShowSubtitle (0xF2E9D0) showed nothing; DERIVED: the HUD update overwrites it every frame.
+
+### 16.12 Shared doors, story, checkpoints and keys (src/ol_world.h, 2026-12-24)
+
+Tests: `run_test_client.ps1 -Pair -Test world` and `-Test wdeath`, both with `-Map 'Crash_Persistent#CP_Crash_ToLynn' -Seconds 60`
+
+- Every 200 ms each copy compares doors, story flags, the checkpoint and key items with the state last agreed on and sends the
+  differences. A received change is written to the agreed state first, then carried out, so it is not sent back. OBSERVED
+- The host announces its whole state once (about 90 events); the relay hands it to anyone who joins later. OBSERVED
+- Checkpoints: one step ahead in the same chapter goes through CheckpointReached. Anything else is a full map load,
+  `open <world package>#<checkpoint>`. Three failed loads in a row and it stays where it is, with an error line. The give-up was never triggered in a test.
+- StartNewGameAtCheckpoint (`+0xAD0`) is not enough: the first call after a map load works, a second one (School -> VSlice1) logs
+  "No valid gamestate list", finds no StartSpot, and the hero falls out of the world. OBSERVED twice. Cause UNKNOWN. The lists are
+  actors in the sublevel x_checkpoints, so marking them as root objects does not help. OBSERVED
+- `OLPlayerController+0xC78` bit 0x80000000 = bTravellingToCheckpoint; the function that logs "Travel complete" (`0xF47B30`) clears it.
+  Nothing is restored before that. A map load takes about 6 s until the world is put right again. OBSERVED
+- A key is handed over only in the level its pickup lies in; until then it is remembered. OBSERVED (remembered), not tested: going back for it.
+- Death rewinds flags and doors; both are put back about 2 s after the respawn, including what changed meanwhile. OBSERVED, both roles.
+
+Gaps:
+- Not tested: more than 2 players, both dead at once, packet loss with the real game, two players using one door at the same moment.
+- Not tested: a session started from the main menu (world Intro_Persistent), where the load would be `open Intro_Persistent#...`.
+- A new checkpoint in another chapter pulls the other player there by a map load at once, whatever they are doing.
+- Only keys in the mod's list are shared; batteries, bandages, notes and recordings stay personal.
+- An enemy, a door in motion or a cutscene is not covered here.

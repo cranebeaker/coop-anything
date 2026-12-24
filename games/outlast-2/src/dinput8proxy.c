@@ -407,6 +407,7 @@ static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
     BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
     void* cls = *(void**)(hero + UOBJECT_CLASS_OFF);
     void** table = PuppetTable(*(void* const**)hero, cls);
+    if (!Readable(controller, CONTROLLER_HERO_OFF + 8)) return NULL;       /* hero just made: try again later */
     if (!table) {
         log_write("[PUPPET ERROR] unexpected class layout; not spawning");
         return NULL;
@@ -543,7 +544,7 @@ static void LogAnimations(const BYTE* pawn, char* last)
 #define DOOR_TARGET_OFF       0x0434
 #define DOOR_GUID_OFF         0x0558       /* same in every copy of the game's files */
 #define DOOR_SIZE             0x0574
-typedef void (*fn_StartOpening)(BYTE* door, BYTE* pawn, float speed, float angle);
+typedef void (*fn_StartOpening)(BYTE* door, BYTE* pawn, float speed, float angle, int silent);
 typedef void (*fn_StartClosing)(BYTE* door, BYTE* pawn, float speed, int sound);
 typedef void (*fn_DoorCall)(BYTE* door);
 #define START_OPENING_RVA     0x00E0F140
@@ -615,7 +616,7 @@ static void DoorTest(DWORD elapsed)
     if (step < 4 && elapsed >= 3000u * (DWORD)step) {
         static const char* const kStep[4] = { "[TEST] opening", "[TEST] closing", "[TEST] locking", "[TEST] unlocking" };
         log_write(kStep[step]);
-        if (step == 0) ((fn_StartOpening)(g_moduleBase + START_OPENING_RVA))(door, NULL, 0.0f, 0.0f);
+        if (step == 0) ((fn_StartOpening)(g_moduleBase + START_OPENING_RVA))(door, NULL, 0.0f, 0.0f, 0);
         if (step == 1) ((fn_StartClosing)(g_moduleBase + START_CLOSING_RVA))(door, NULL, 0.0f, 0);
         if (step == 2) ((fn_DoorCall)(g_moduleBase + LOCK_DOOR_RVA))(door);
         if (step == 3) ((fn_DoorCall)(g_moduleBase + UNLOCK_DOOR_RVA))(door);
@@ -709,9 +710,12 @@ static void GameRemovePuppet(void* user, void* puppet)
     DestroyPuppet((BYTE*)puppet);
 }
 
+#include "ol_world.h"
+
 static int GameApply(void* user, const CoopWorldEvent* ev, int catch_up)
 {
-    if (ev->kind == COOP_EVENT_REVIVE) ReviveReceive(ev, catch_up);
+    if (ev->kind != COOP_EVENT_REVIVE) return WldGameApply(user, ev, catch_up);
+    ReviveReceive(ev, catch_up);
     return 1;
 }
 
@@ -733,6 +737,7 @@ static int CoopTick(void)
     coop_game_tick(&g_game);
     EnemiesGuestTick();
     ReviveTick();
+    WldTick();   /* last: it can start a map load */
     return 1;
 }
 
@@ -742,6 +747,9 @@ static int CoopTick(void)
 //   puppet  spawns a second OLHero in front of the hero; it stands, walks, runs and crouches on the spot
 //   door    opens, closes, locks and unlocks a door
 //   enemy   puts a puppet near an enemy: ignored, hunted, hit, then the enemy replayed with its mind off
+//   enemymap  two copies: enemies while the client dies, then while each copy loads the map again
+//   world   doors, story flags, checkpoints and the key: one copy alone, or two with -Pair; see ol_world.h
+//   wdeath  two copies: each player dies once while the other changes doors and flags
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 //   anims   a second OLHero goes through every state a player can be in, see ol_anim.h
 //   life    two copies: the client destroys its puppet, dies, reloads and changes map; the host watches
@@ -750,6 +758,7 @@ static int CoopTick(void)
 #include "ol_life.h"
 #define PHYS_FALLING 2
 static BYTE* g_puppet = NULL;
+static int g_worldPair = 0;
 
 static void TakeScreenshot(BYTE* hero)
 {
@@ -769,7 +778,7 @@ static void ActivateHook(DWORD rva, int size, const void* detour);
 
 static void TestStep(BYTE* hero)
 {
-    static char test[8];
+    static char test[16];
     static int state = 0;                                    /* 0 = not read, 1 = armed, 2 = running, -1 = off */
     static DWORD since = 0;
     static FVec home;
@@ -797,8 +806,9 @@ static void TestStep(BYTE* hero)
         }
         home = *(FVec*)(hero + ACTOR_LOCATION_OFF);
         home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
-        if (StrEq(test, "door") || StrEq(test, "enemy")) return;
-        if (StrEq(test, "life")) return;
+        if (StrEq(test, "door") || StrEq(test, "enemy") || StrEq(test, "enemymap")) return;
+        if (StrEq(test, "world") || StrEq(test, "wdeath")) { g_worldPair = g_game.relay.started; return; }
+        if (StrEq(test, "life")) { g_wldOff = 1; return; }  /* it wants the players in different chapters */
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
         if (StrEq(test, "anims") && AnimPair()) { log_write("[TEST] anims: two copies"); return; }
         if ((StrEq(test, "revive") && AnimPair()) || StrEq(test, "hunted")) return;
@@ -811,7 +821,10 @@ static void TestStep(BYTE* hero)
         return;
     }
 
+    if (StrEq(test, "world")) { if (g_worldPair) WldPairTest(hero); else WldTest(hero); return; }
+    if (StrEq(test, "wdeath")) { WldDeathTest(hero); return; }
     if (StrEq(test, "life")) { LifeTest(hero, now - since); return; }
+    if (StrEq(test, "enemymap")) { EnemyMapTest(hero, now - since); return; }
     if (StrEq(test, "anims") && AnimPair()) { AnimPairTest(hero, &home, now - since); return; }
     if (StrEq(test, "hunted")) { HuntedTest(hero, now - since); return; }
     if (StrEq(test, "revive")) {
