@@ -1230,6 +1230,14 @@ Limits:
 - Three players, the host at its menu, one guest in a level: the guests share nothing between them until the host starts.
 - In the tests New Game and Continue are the calls at the end of the menu's script, not the buttons themselves.
 
+Open: two crashes, one time each, not solved (2026-12-24)
+- OBSERVED: a guest taken from the menu to CP_Crash2_PostSlide crashed at 0xE2B8A2 about 6 s after arriving (`menupair`, second session).
+  The code reads `OLBot.TargetPlayer` (+0x4BC) of the enemy the hero walks with (`OLHero.PairedWalk` +0x7BF4, enemy LocoMode 13) without a
+  check for NULL. GUESS: EnemyTake made that bot brain dead before it had chosen a target, and such a bot never chooses one. The host in the
+  same place did not crash. An earlier `menupair` passed, but its second session went to CP_Crash_ToLynn.
+- OBSERVED: a host crashed at 0xC7E618 (script code, called from the menu's Flash movie) 5 s after `mainmenu` started a new game 0.04 s after the
+  menu had appeared. The cause is UNKNOWN. The test now waits 5 s at the menu first; not run again since.
+
 ### 16.13 Enemies (src/ol_enemy.h, 2026-12-24)
 
 The host runs every enemy and picks its target among all living players. Guests show a copy and receive the hits meant for them.

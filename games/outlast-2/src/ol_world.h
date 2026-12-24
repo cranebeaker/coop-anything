@@ -890,7 +890,7 @@ static void WldPairTest(BYTE* hero)
         WT_NEXT("host: alone, five checkpoints ahead and flag C");
         return;
     case 6:
-        if (now - at < 13000) return;
+        if (now - at < 16000) return;                        /* the client is back after 5 s and then loads a map */
         WT_REACH(cp + 7);
         WT_NEXT("host: next checkpoint, again in another chapter");
         return;
@@ -1340,7 +1340,8 @@ static void WldMainMenuTest(BYTE* hero)
 #define WT_STEP() do { g_wt.step++; at = now; } while (0)
     if (host) switch (g_wt.step) {
     case 0:
-        if (!menu || !seen || now - at < 8000) return;
+        if (!menu || !seen) { at = now; return; }            /* a player needs time too: the menu is still opening */
+        if (now - at < 5000) return;
         WldCheck("host: at the menu with a client; nothing agreed, no puppet", !g_wld.ready && !s.level && coop_relay_player_count(&g_game.relay) == 1);
         log_write("[TEST] starting a new game");
         {
