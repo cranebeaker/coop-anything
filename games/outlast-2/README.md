@@ -66,7 +66,7 @@ Not tested: two PCs, the internet, a plain Steam install, real players, sound, m
 
 With four copies (one host, three guests; `-MoreInstalls`): `menustart`, `pair`, `revive`, `life`, `world` and `wwipe` pass.
 
-All clean runs were repeated after the last change to the mod, except `revlag` and `revgone`. The bad Wi-Fi runs are from before the CO-OP menu.
+All clean runs were repeated after the last change to the mod, and over bad Wi-Fi `pair`, `revive`, `life` and `world`; the other bad Wi-Fi runs are from before the CO-OP menu.
 
 ## How to play
 

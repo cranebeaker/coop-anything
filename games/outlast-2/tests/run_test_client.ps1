@@ -160,7 +160,7 @@ try {
     if ($lines -match 'ERROR\]') { $failures += "$($c.name): the hook reported an error" }
     $seen = @($lines | Select-String 'player (\d) here, puppet spawned' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique).Count
     if ($Pair -and $seen -lt $others) { $failures += "$($c.name): saw $seen of $others other players" }
-    $ownDoing = [int]@{ 'life client' = 1; 'world client' = 2; 'enemy host' = 1; 'wback client' = 2; 'wwipe client' = [int]($others -gt 1); 'saves ' = 2; 'saves host' = 2; 'saves client' = 2 }["$Test $($c.role)"] * $others   # puppets these tests destroy themselves, a map load takes everyone's
+    $ownDoing = [int]@{ 'life client' = 1; 'revgone client' = 1; 'world client' = 2; 'enemy host' = 1; 'wback client' = 2; 'wwipe client' = [int]($others -gt 1); 'saves ' = 2; 'saves host' = 2; 'saves client' = 2 }["$Test $($c.role)"] * $others   # puppets these tests destroy themselves, a map load takes everyone's
     if (($Test -notin 'revgone', 'menupair' -and $lines -match 'lost the host') -or $lines -match 'session is full' -or @($lines -match 'destroyed by the game').Count -gt $ownDoing) { $failures += "$($c.name): the connection or the puppet broke" }
     if ($Test -and -not ($lines -match $testPassed[$Test])) { $failures += "$($c.name): the $Test test did not run or did not work" }
   }
