@@ -56,6 +56,7 @@ Open `outlast2_coop.log` in the game folder, under `Binaries\Win64`, and look at
 | Line | What to do |
 |---|---|
 | `joining`, then nothing | Wrong address, host not in the game yet, VPN off, or firewall. In Windows' "Allow an app through firewall", allow Outlast2 on the host's PC. |
+| `the host has another version of the mod` | You and the host need the same download. Get the newest one, then run the setup on both PCs. |
 | `wrong password` | The password is not the same on both PCs. Run the setup again. |
 | `cannot listen` | The host's address changed, or another program uses the port. Run the setup again. |
 | `outlast2_coop.ini ...` | The settings file is damaged. Run the setup again. |
