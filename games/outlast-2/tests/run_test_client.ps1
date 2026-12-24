@@ -19,6 +19,7 @@ param(
   [switch]$Pair,            # run a host and a client together, from two install folders
   [string]$SecondInstall = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance2'),
   [int]$Port = 27777,
+  [int]$ClientPort = $Port, # where the client connects; tools/chaos can sit between the two
   [int]$StopTimeoutMs = 10000
 )
 $ErrorActionPreference = 'Stop'
@@ -104,7 +105,7 @@ try {
   foreach ($c in $copies) {
     $env:COOP_ROLE = $c.role
     $env:COOP_ADDRESS = if ($Pair) { '127.0.0.1' } else { '' }
-    $env:COOP_PORT = if ($Pair) { "$Port" } else { '' }
+    $env:COOP_PORT = if ($Pair) { if ($c.role -eq 'client') { "$ClientPort" } else { "$Port" } } else { '' }
     $c.p = Get-Process -Id ([Win]::StartHidden($c.exe, ($gameArgs -join ' '), $c.dir))
     $null = $c.p.Handle   # without this, ExitCode is empty after an early exit
     if (-not $KeepRunning) { [Win]::DieWithScript($c.p.Handle) }

@@ -52,7 +52,7 @@ static void step(void)
         coop_revive_to_event(pipe[k].from, &pipe[k].s, &ev);
         CHECK(coop_event_ok(&ev));
         int slot = coop_revive_from_event(&ev, &s);
-        if (!cut[pipe[k].from] && !cut[pipe[k].to]) coop_revive_receive(&c[pipe[k].to], slot, &s, now);
+        if (!cut[pipe[k].from] && !cut[pipe[k].to]) coop_revive_receive(&c[pipe[k].to], slot, &s, 0, now);
     }
     for (int i = 0; i < n; i++) {
         CoopReviveStatus s;
@@ -99,7 +99,9 @@ static void test_revive(void)
 {
     setup(2, 1000); run(1000);
     CHECK(!coop_revive_shielded(&c[0]) && coop_revive_would_save(&c[0]));
+    unsigned char seq = c[0].me.seq;
     CHECK(hurt(0) == COOP_LETHAL_DOWN);
+    CHECK(c[0].me.seq == (unsigned char)(seq + 1));     // else a late message could undo it
     CHECK(coop_revive_shielded(&c[0]));
     CHECK(hurt(0) == COOP_LETHAL_KEEP);
     CHECK(coop_revive_seconds_left(&c[0], now) == 30);
@@ -149,7 +151,7 @@ static void test_distance(void)
         setup(2, 1000); run(500); hurt(0);
         CoopReviveStatus s = { COOP_REVIVE_UP, 0, 1, 50 };
         in[0].peer[1].pos[0] = k ? zero / zero : 201.0f;
-        coop_revive_receive(&c[0], 1, &s, now);
+        coop_revive_receive(&c[0], 1, &s, 0, now);
         coop_revive_tick(&c[0], 0, &in[0], now);
         CHECK(!c[0].being_helped);
         in[0].peer[1].pos[0] = 199.0f;
@@ -258,10 +260,10 @@ static void test_late_and_repeated_messages(void)
 {
     CoopReviveStatus help = { COOP_REVIVE_UP, 0, 1, 40 }, old = { COOP_REVIVE_DOWN, COOP_SLOT_NONE, 9, 39 };
     setup(2, 1000); run(500); hurt(0);
-    coop_revive_receive(&c[0], 1, &help, now);
-    coop_revive_receive(&c[0], 1, &old, now + 10);      // sent before, arrives after
+    coop_revive_receive(&c[0], 1, &help, 0, now);
+    coop_revive_receive(&c[0], 1, &old, 0, now + 10);      // sent before, arrives after
     CHECK(c[0].peer[1].status.seq == 40);
-    coop_revive_receive(&c[0], 1, &help, now + 20);     // again
+    coop_revive_receive(&c[0], 1, &help, 0, now + 20);     // again
     CHECK(c[0].peer[1].status.target == 0);
     // Help for the first down does nothing for the second.
     setup(2, 1000); run(500); hurt(0); in[1].hold = 1; run(4400); in[1].hold = 0; run(3000);
@@ -269,7 +271,7 @@ static void test_late_and_repeated_messages(void)
     help.seq = (unsigned char)(c[0].peer[1].status.seq + 1);
     for (int i = 0; i < 150; i++) {
         now += STEP;
-        coop_revive_receive(&c[0], 1, &help, now);
+        coop_revive_receive(&c[0], 1, &help, 0, now);
         CHECK(coop_revive_tick(&c[0], 0, &in[0], now) == COOP_REVIVE_NOTHING);
     }
     // sequence numbers wrap
@@ -278,8 +280,53 @@ static void test_late_and_repeated_messages(void)
     for (int i = 0; i < 6; i++) { hurt(1); run(200); CHECK(coop_revive_peer_down(&c[0], 1)); in[1].hero = i & 1 ? &hero_id[1] : &hero_id[2]; run(200); CHECK(!coop_revive_peer_down(&c[0], 1)); }
     // a player who started again counts from 0
     help.seq = 0; c[0].peer[1].status.seq = 100; now += 5000;
-    coop_revive_receive(&c[0], 1, &help, now);
+    coop_revive_receive(&c[0], 1, &help, 0, now);
     CHECK(c[0].peer[1].status.seq == 0);
+}
+
+static void test_next_player_in_a_slot(void)
+{
+    static const int kLast[2] = { COOP_REVIVE_DOWN, COOP_REVIVE_DEAD };
+    for (int k = 0; k < 2; k++) {
+        // Player 1 leaves while down or dead. Player 2, who joins later, is told so by the host.
+        setup(3, 1000); cut[2] = 1; run(500);
+        CHECK(hurt(1) == COOP_LETHAL_DOWN);
+        if (kLast[k] == COOP_REVIVE_DEAD) in[1].hero = NULL;
+        run(200);
+        CoopReviveStatus stale = c[1].me;
+        CHECK(stale.state == kLast[k] && c[0].peer[1].status.state == kLast[k]);
+        cut[1] = 1; run(100);
+        CHECK(!c[0].peer[1].known && !coop_revive_peer_down(&c[0], 1));
+        cut[2] = 0;
+        coop_revive_receive(&c[2], 1, &stale, 1, now);
+        run(200);
+        CHECK(!c[2].peer[1].known && c[2].peer[0].known);
+        // Someone else gets the slot, counting from 0. Until they speak they are neither down nor help.
+        coop_revive_init(&c[1]); in[1].hero = &hero_id[1];
+        for (int i = 0; i < 3; i += 2) {
+            in[i].peer[1].present = 1;
+            coop_revive_tick(&c[i], i, &in[i], now);
+            CHECK(!coop_revive_peer_down(&c[i], 1) && !c[i].peer[1].known);
+        }
+        cut[1] = 0; run(3 * STEP);
+        for (int i = 0; i < 3; i += 2) CHECK(c[i].peer[1].known && c[i].peer[1].status.state == COOP_REVIVE_UP);
+        for (int i = 0; i < 3; i += 2) CHECK(c[1].peer[i].known);
+        CHECK(hurt(1) == COOP_LETHAL_DOWN);                 // and a full member of the group
+        run(200);
+        CHECK(coop_revive_peer_down(&c[0], 1) && coop_revive_peer_down(&c[2], 1));
+    }
+    // In another level: heard, but no help.
+    CoopReviveStatus up = { COOP_REVIVE_UP, COOP_SLOT_NONE, 0, 1 };
+    setup(1, 1000); run(500);
+    coop_revive_receive(&c[0], 1, &up, 0, now);
+    CHECK(c[0].peer[1].known && hurt(0) == COOP_LETHAL_DIE);
+    // One side loses sight for a moment, the other notices nothing: known again within seconds.
+    setup(2, 1000); run(10000);
+    in[0].peer[1].present = 0;
+    coop_revive_tick(&c[0], 0, &in[0], now);
+    CHECK(!c[0].peer[1].known);
+    run(3 * COOP_REVIVE_REPEAT_MS + 200);
+    CHECK(c[0].peer[1].known && hurt(0) == COOP_LETHAL_DOWN);
 }
 
 static void test_bad_messages(void)
@@ -287,12 +334,12 @@ static void test_bad_messages(void)
     CoopReviveStatus s = { 3, 0, 0, 100 };
     CoopWorldEvent ev;
     setup(2, 1000); run(500);
-    coop_revive_receive(&c[0], 1, &s, now);
+    coop_revive_receive(&c[0], 1, &s, 0, now);
     CHECK(c[0].peer[1].status.state == COOP_REVIVE_UP);
     s.state = COOP_REVIVE_DOWN;
-    coop_revive_receive(&c[0], 0, &s, now);             // nobody else speaks for this player
-    coop_revive_receive(&c[0], -1, &s, now);
-    coop_revive_receive(&c[0], COOP_MAX_PLAYERS, &s, now);
+    coop_revive_receive(&c[0], 0, &s, 0, now);             // nobody else speaks for this player
+    coop_revive_receive(&c[0], -1, &s, 0, now);
+    coop_revive_receive(&c[0], COOP_MAX_PLAYERS, &s, 0, now);
     CHECK(c[0].me.state == COOP_REVIVE_UP && !c[0].peer[0].known);
     CHECK(!coop_revive_peer_down(&c[0], -1) && !coop_revive_peer_down(&c[0], COOP_MAX_PLAYERS));
     s.target = COOP_SLOT_NONE; s.down_no = 200; s.seq = 255;
@@ -344,8 +391,12 @@ static void test_traffic(void)
     CoopReviveStatus s;
     int sent = 0;
     setup(2, 1000); run(8000);
-    for (int i = 0; i < 100; i++) { now += STEP; coop_revive_tick(&c[0], 0, &in[0], now); sent += coop_revive_outgoing(&c[0], now, &s); }
-    CHECK(sent == 0);
+    for (int i = 0; i < 30000 / STEP; i++) {
+        now += STEP;
+        coop_revive_tick(&c[0], 0, &in[0], now);
+        if (coop_revive_outgoing(&c[0], now, &s)) { sent++; coop_revive_sent(&c[0], now); }
+    }
+    CHECK(sent >= 9 && sent <= 10);                     // once every 3 s when nothing happens
     hurt(0);
     CHECK(coop_revive_outgoing(&c[0], now, &s) && s.state == COOP_REVIVE_DOWN);
     CHECK(coop_revive_outgoing(&c[0], now, &s));
@@ -411,6 +462,7 @@ void test_entry(void)
     RUN(test_helper_disconnects_or_falls);
     RUN(test_level_change_while_down);
     RUN(test_late_and_repeated_messages);
+    RUN(test_next_player_in_a_slot);
     RUN(test_bad_messages);
     RUN(test_clock_wrap);
     RUN(test_told_to_die_but_alive);

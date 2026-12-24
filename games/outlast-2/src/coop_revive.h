@@ -75,7 +75,9 @@ int  coop_revive_would_save(const CoopRevive* r);
 int  coop_revive_shielded(const CoopRevive* r);
 
 // A player's status arrived. Safe with any content, repeated or late.
-void coop_revive_receive(CoopRevive* r, int slot, const CoopReviveStatus* s, unsigned int now);
+// stored = 1: replayed by the host for someone who just joined. Ignored, as it can be from an
+// earlier player in that slot; whoever is there now repeats their own.
+void coop_revive_receive(CoopRevive* r, int slot, const CoopReviveStatus* s, int stored, unsigned int now);
 
 // 1 = *out has to be sent to everyone. Call coop_revive_sent once that worked.
 int  coop_revive_outgoing(const CoopRevive* r, unsigned int now, CoopReviveStatus* out);

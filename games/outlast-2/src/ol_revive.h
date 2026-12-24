@@ -19,8 +19,7 @@
 #define CAN_BE_FATALITIZED_RVA    0x00EA47D0   /* (hero) -> 1 or 0 */
 #define OLHERO_VTBL_RVA           0x01BCFCB0
 #define CAN_BE_FATALITIZED_SLOT   468
-#define PC_DUCK_OFF               0x0468       /* bDuck */
-#define PAWN_WANTS_CROUCH         0x8u         /* bWantsToCrouch */
+#define PAWN_CROUCH_BITS          0x18u        /* bWantsToCrouch, bIsCrouched */
 #define ADD_HUD_MESSAGE_RVA       0x00F0E920   /* (hud, type, priority, FString*, seconds); the same text again renews its time */
 
 #define HERO_GHOST                0x100000u    /* bIsGhost: enemies neither see nor attack this hero */
@@ -49,7 +48,7 @@ void* _ReturnAddress(void);
 static fn_HeroDeath  g_originalHeroDeath = NULL;
 static fn_HeroDamage g_originalHeroDamage = NULL;
 static CoopRevive g_revive;
-static struct { BYTE* hero; BYTE* controller; DWORD flags; } g_held;   /* hero = NULL: nobody is held */
+static struct { BYTE* hero; BYTE* controller; DWORD flags, pawn_flags; } g_held;   /* hero = NULL: nobody is held */
 static int g_reviveFriend = 0;                               /* tests: pretend player 1 stands beside the hero */
 
 static BYTE* HeroController(const BYTE* hero)
@@ -80,15 +79,14 @@ static void HoldHero(BYTE* hero)
     if (g_held.hero != hero) {
         g_held.hero = hero;
         g_held.controller = pc;
+        g_held.pawn_flags = *(DWORD*)(hero + PAWN_FLAGS_OFF) & PAWN_CROUCH_BITS;
         g_held.flags = *(DWORD*)(hero + HERO_FLAGS_OFF) & (HERO_FORCED_CROUCH | HERO_GHOST);
     }
     SetHealth(hero, 1);
     pc[PC_IGNORE_MOVE_OFF] = 1;
     *(DWORD*)(hero + HERO_FLAGS_OFF) |= HERO_FORCED_CROUCH | HERO_GHOST;
-    pc[PC_DUCK_OFF] = 1;                                     /* every player move sets bWantsToCrouch from this */
-    *(DWORD*)(hero + PAWN_FLAGS_OFF) |= PAWN_WANTS_CROUCH;
-    /* crouching is a move too, so that one comes first */
-    if (*(DWORD*)(hero + PAWN_FLAGS_OFF) & PAWN_CROUCHED) *(float*)(hero + HERO_NO_MOVES_UNTIL_OFF) = WorldTime() + 1.0f;
+    *(DWORD*)(hero + PAWN_FLAGS_OFF) |= PAWN_CROUCH_BITS;    /* the game forces a crouch like this too, 0xE95179 */
+    *(float*)(hero + HERO_NO_MOVES_UNTIL_OFF) = WorldTime() + 1.0f;
 }
 
 // `hero` = the living hero or NULL. The held one may be gone, but its controller outlives it.
@@ -98,12 +96,12 @@ static void ReleaseHero(BYTE* hero)
     BYTE* pc = hero ? HeroController(hero) : NULL;
     if (hero == g_held.hero) {
         *(DWORD*)(hero + HERO_FLAGS_OFF) = (*(DWORD*)(hero + HERO_FLAGS_OFF) & ~(HERO_FORCED_CROUCH | HERO_GHOST)) | g_held.flags;
-        *(DWORD*)(hero + PAWN_FLAGS_OFF) &= ~PAWN_WANTS_CROUCH;  /* stands up as soon as there is room */
+        /* did not move while down, so there is still room to stand for one who stood */
+        *(DWORD*)(hero + PAWN_FLAGS_OFF) = (*(DWORD*)(hero + PAWN_FLAGS_OFF) & ~PAWN_CROUCH_BITS) | g_held.pawn_flags;
         *(float*)(hero + HERO_NO_MOVES_UNTIL_OFF) = 0.0f;
     }
     if (!hero) return;                                       /* try again with the next hero */
     if (pc == g_held.controller && !(*(DWORD*)(pc + PC_CINEMATIC_OFF) & PC_CINEMATIC)) pc[PC_IGNORE_MOVE_OFF] = 0;
-    if (pc == g_held.controller) pc[PC_DUCK_OFF] = 0;
     g_held.hero = NULL;
 }
 
@@ -246,11 +244,11 @@ static void ReviveTick(void)
     if (pc) TellPlayer(hero, &in, now);
 }
 
-static void ReviveReceive(const CoopWorldEvent* ev)
+static void ReviveReceive(const CoopWorldEvent* ev, int catch_up)
 {
     CoopReviveStatus s;
     int slot = coop_revive_from_event(ev, &s);
-    coop_revive_receive(&g_revive, slot, &s, GetTickCount());
+    coop_revive_receive(&g_revive, slot, &s, catch_up, GetTickCount());
 }
 
 // How the others see a player who is down: lying on the ground.
@@ -336,7 +334,7 @@ static void FriendSays(int target)
 {
     static BYTE seq = 0;
     CoopReviveStatus s = { COOP_REVIVE_UP, (BYTE)target, g_revive.me.down_no, ++seq };
-    coop_revive_receive(&g_revive, 1, &s, GetTickCount());
+    coop_revive_receive(&g_revive, 1, &s, 0, GetTickCount());
 }
 
 static void ReviveAloneTest(BYTE* hero, BYTE* body, const FVec* home, DWORD ms)

@@ -79,7 +79,10 @@ int coop_revive_tick(CoopRevive* r, int slot, const CoopReviveInput* in, unsigne
     const void* old_hero = r->in.hero;
     if (slot != r->slot) r->unsent = 1;
     r->slot = slot;
-    for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (in->peer[i].present && !r->in.peer[i].present) r->unsent = 1;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        if (in->peer[i].present && !r->in.peer[i].present) r->unsent = 1;
+        if (!in->peer[i].present && r->in.peer[i].present) r->peer[i].known = 0;    // the next one there may be someone else
+    }
     r->in = *in;
 
     if (!in->hero) { become(r, COOP_REVIVE_DEAD, now); return COOP_REVIVE_NOTHING; }
@@ -129,9 +132,9 @@ int coop_revive_shielded(const CoopRevive* r)
     return r->me.state == COOP_REVIVE_DOWN || r->is_protected;
 }
 
-void coop_revive_receive(CoopRevive* r, int slot, const CoopReviveStatus* s, unsigned int now)
+void coop_revive_receive(CoopRevive* r, int slot, const CoopReviveStatus* s, int stored, unsigned int now)
 {
-    if (slot < 0 || slot >= COOP_MAX_PLAYERS || slot == r->slot || s->state > COOP_REVIVE_DEAD) return;
+    if (stored || slot < 0 || slot >= COOP_MAX_PLAYERS || slot == r->slot || s->state > COOP_REVIVE_DEAD) return;
     // Older than what is known: late. After a silence it is a player who started again.
     if (r->peer[slot].known && (signed char)(s->seq - r->peer[slot].status.seq) < 0 &&
         now - r->peer[slot].ms < 3 * COOP_REVIVE_REPEAT_MS) return;
@@ -142,11 +145,11 @@ void coop_revive_receive(CoopRevive* r, int slot, const CoopReviveStatus* s, uns
 
 int coop_revive_outgoing(const CoopRevive* r, unsigned int now, CoopReviveStatus* out)
 {
-    // Repeated while it matters, so that a lost message is not missed for long.
+    // Repeated, faster while it matters: others forget it whenever they lose sight of this player.
     int matters = r->me.state == COOP_REVIVE_DOWN || r->me.target != COOP_SLOT_NONE ||
                   now - r->changed_ms < 5 * COOP_REVIVE_REPEAT_MS;
     *out = r->me;
-    return r->slot >= 0 && (r->unsent || (matters && now - r->sent_ms >= COOP_REVIVE_REPEAT_MS));
+    return r->slot >= 0 && (r->unsent || now - r->sent_ms >= (matters ? 1u : 3u) * COOP_REVIVE_REPEAT_MS);
 }
 
 void coop_revive_sent(CoopRevive* r, unsigned int now)

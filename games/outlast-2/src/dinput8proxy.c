@@ -626,7 +626,7 @@ static void ApplyPose(BYTE* puppet, const CoopPlayerState* s);
 static void ForgetPose(const BYTE* puppet);
 static void ReviveTick(void);                                         /* ol_revive.h */
 static void ReviveReadPose(CoopPlayerState* out);
-static void ReviveReceive(const CoopWorldEvent* ev);
+static void ReviveReceive(const CoopWorldEvent* ev, int catch_up);
 
 static unsigned int GameNow(void* user) { return GetTickCount(); }
 static void GameLog(void* user, const char* line) { log_write(line); }
@@ -703,7 +703,7 @@ static void GameRemovePuppet(void* user, void* puppet)
 
 static int GameApply(void* user, const CoopWorldEvent* ev, int catch_up)
 {
-    if (ev->kind == COOP_EVENT_REVIVE) ReviveReceive(ev);
+    if (ev->kind == COOP_EVENT_REVIVE) ReviveReceive(ev, catch_up);
     return 1;
 }
 

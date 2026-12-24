@@ -45,6 +45,9 @@ typedef void (*CoopRelaySink)(void* user, const void* packet, int packet_len,
 // the same event (the game is loading); nothing after it arrives until then.
 typedef int (*CoopRelayApply)(void* user, const CoopWorldEvent* ev, int catch_up);
 
+// Client: called once for every message to this player, in order.
+typedef void (*CoopRelayMessage)(void* user, const CoopMessage* msg);
+
 typedef struct CoopRelay {
     int              is_host;
     int              started;
@@ -66,10 +69,13 @@ typedef struct CoopRelay {
     unsigned int     acked_join_seq; // client only: newest JOIN the host has answered
     CoopFeed         feed;
     CoopFeedPeer     peers[COOP_MAX_PLAYERS]; // host: by client slot; client: [COOP_HOST_SLOT] only
+    CoopFeed         msg_feed;                     // the same two for messages; the host's feed only
+    CoopFeedPeer     msg_peers[COOP_MAX_PLAYERS];
     unsigned int     next_stream;                  // host only
     unsigned int     peer_nonce[COOP_MAX_PLAYERS]; // host only
     CoopRelayStats   stats;
     CoopRelayApply   apply;     // NULL = events are taken and ignored
+    CoopRelayMessage message;   // NULL = messages are taken and ignored
     CoopRelaySink    sink;
     void*            sink_user;
 } CoopRelay;
@@ -94,6 +100,8 @@ void coop_relay_stop(CoopRelay* r);
 void coop_relay_set_sink(CoopRelay* r, CoopRelaySink sink, void* user);
 void coop_relay_set_apply(CoopRelay* r, CoopRelayApply apply); // gets the sink's user pointer
 
+void coop_relay_set_message(CoopRelay* r, CoopRelayMessage message); // same
+
 // Client: start joining. `pump` repeats the JOIN; r->slot is set once the host answers.
 int coop_relay_join(CoopRelay* r);
 
@@ -105,6 +113,13 @@ int coop_relay_send_state(CoopRelay* r, const CoopPlayerState* state);
 // invalid or, on a client, there has been no connection yet. Events made while a lost
 // connection is being repaired are kept.
 int coop_relay_send_event(CoopRelay* r, const CoopWorldEvent* ev);
+
+// Host: queue a message for one client or all; `pump` delivers it. Returns 0, or -1 if it is
+// invalid or that client is not connected.
+int coop_relay_send_message(CoopRelay* r, const CoopMessage* msg);
+
+// Host: send the list of all enemies (up to COOP_ENEMY_MAX, each coop_enemy_ok) to every client.
+int coop_relay_send_enemies(CoopRelay* r, unsigned int level, const CoopEnemy* list, int count);
 
 // Processes up to COOP_RELAY_MAX_PACKETS_PER_PUMP received packets.
 // `now_ms` drives JOIN repeats and expiry.

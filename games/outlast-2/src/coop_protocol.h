@@ -13,19 +13,21 @@
 // Packet framing: single UDP socket, little-endian, fixed-size structs below.
 // Sequence numbers order player states on the receiver side.
 //
-// Delivery: PLAYER_STATE is sent constantly and never resent. WORLD_EVENT is resent until
-// acknowledged and applied once, in order (coop_events.h).
+// Delivery: PLAYER_STATE and ENEMY_STATE are sent constantly and never resent. WORLD_EVENT and
+// MESSAGE are resent until acknowledged and arrive once, in order (coop_events.h).
 //
 // Joining can need a password, see coop_auth.h for what that does and does not protect.
 
 #include "coop_auth.h"
 
 #define COOP_MAGIC          0x4F4C // 'OL'
-#define COOP_PROTO_VERSION  4
+#define COOP_PROTO_VERSION  5
 #define COOP_MAX_PLAYERS    8      // the host plus 7 clients
 #define COOP_HOST_SLOT      0      // clients get 1..7
 #define COOP_SLOT_NONE      0xFF
+#define COOP_SLOT_ALL       0xFF   // a message to every client
 #define COOP_TICK_RATE      25     // Hz, player state broadcast
+#define COOP_ENEMY_RATE     15     // Hz, the host's enemies
 #define COOP_STATE_STALE_MS 2000   // a player state older than this no longer counts
 #define COOP_WORLD_LIMIT    262144.0f // the UE3 world is +/- this
 #define COOP_SPEED_LIMIT    5000.0f   // per axis; faster is not a player
@@ -34,10 +36,12 @@
 #define COOP_PKT_PLAYER_STATE  0x01 // COOP_TICK_RATE, client -> host -> other clients
 #define COOP_PKT_WORLD_EVENT   0x02 // client -> host -> other clients, reliable
 #define COOP_PKT_EVENT_ACK     0x03 // either way: last world event applied
-#define COOP_PKT_ENEMY_STATE   0x04 // host -> clients only (AI state, chase target)
+#define COOP_PKT_ENEMY_STATE   0x04 // COOP_ENEMY_RATE, host -> clients only
 #define COOP_PKT_JOIN          0x05 // client -> host, repeated every second (keep-alive)
 #define COOP_PKT_JOIN_ACK      0x06 // host -> client: your slot, or why not
 #define COOP_PKT_LEAVE         0x07 // client -> host; host -> clients: this slot has left
+#define COOP_PKT_MESSAGE       0x08 // host -> one or all clients, reliable, laid out as WORLD_EVENT
+#define COOP_PKT_MESSAGE_ACK   0x09 // client -> host: last message received
 
 // Player movement / state flags (u8 flags byte)
 #define COOP_FLAG_CROUCH     0x01
@@ -65,6 +69,11 @@
 #define COOP_DOOR_LOCKED         0x01
 #define COOP_DOOR_BROKEN         0x02
 #define COOP_DOOR_BROKEN_FORWARD 0x04 // which way it broke
+
+// Message kinds
+#define COOP_MSG_DAMAGE       1 // to the player hit: id = enemy (0 = none), amount, type, flags
+
+#define COOP_DAMAGE_NON_FATAL 0x01
 
 // Answers to a JOIN
 #define COOP_JOIN_OK             0
@@ -133,10 +142,21 @@ typedef struct CoopWorldEvent {
     unsigned short reserved;
 } CoopWorldEvent;
 
+// A moment, not a state: whoever is not connected when it is sent never gets it.
+typedef struct CoopMessage {
+    unsigned int   id;
+    short          amount;
+    unsigned char  type;    // the game's damage type
+    unsigned char  flags;
+    unsigned char  kind;    // COOP_MSG_*
+    unsigned char  to;      // client slot, or COOP_SLOT_ALL
+    unsigned short reserved;
+} CoopMessage;
+
 typedef struct CoopEventEntry {
     unsigned int   order;    // increasing, with gaps where the receiver needs nothing
     unsigned int   seen;     // client -> host: last host event applied when this one was made
-    CoopWorldEvent ev;
+    union { CoopWorldEvent ev; CoopMessage msg; };
     unsigned char  catch_up; // current state for someone who missed the changes themselves
     unsigned char  reserved[3];
 } CoopEventEntry;
@@ -164,17 +184,40 @@ typedef struct CoopLeave {
     unsigned char  reserved[3];
 } CoopLeave;
 
-typedef struct CoopEnemyState {
+// One enemy, as the host's game sees it.
+typedef struct CoopEnemy {
+    unsigned int   id;        // same enemy in every copy, never 0
+    float          pos[3];
+    float          vel[2];
+    unsigned int   anim;      // hash of the one-off animation (attack, vault...), 0 = none
+    unsigned short anim_ms;   // where it is in it
+    unsigned short yaw;       // 65536 = 360 degrees
+    unsigned char  loco;      // the game's EAILocoMode
+    unsigned char  style;     // 0 unaware, 1 alert
+    unsigned char  anim_loops;
+    unsigned char  target;    // slot of the player it hunts, COOP_SLOT_NONE = nobody
+} CoopEnemy;
+
+// All of the host's enemies, in one or more parts. The parts of one list have consecutive
+// hdr.seq, so seq - part tells which list a part belongs to. An enemy missing from a complete
+// list is gone. Sent at its real length, see coop_enemy_packet_size.
+#define COOP_ENEMIES_PER_PACKET 16
+#define COOP_ENEMY_PARTS        2
+#define COOP_ENEMY_MAX          (COOP_ENEMIES_PER_PACKET * COOP_ENEMY_PARTS)
+typedef struct CoopEnemyPacket {
     CoopPacketHeader hdr;
-    unsigned char  enemyId;  // host-assigned id for OLEnemyPawn
-    unsigned char  state;    // idle / patrol / chase / attack / stunned
-    unsigned char  targetSlot; // 0-7 = which player is being chased
+    unsigned int   level;     // as CoopPlayerState.level
+    unsigned char  part;      // 0 to parts - 1
+    unsigned char  parts;
+    unsigned char  count;     // in this part
     unsigned char  reserved;
-} CoopEnemyState;
+    CoopEnemy      enemy[COOP_ENEMIES_PER_PACKET];
+} CoopEnemyPacket;
+#define COOP_ENEMY_PACKET_HEAD 16
 
 #pragma pack(pop)
 
-#define COOP_PACKET_MAX ((int)sizeof(CoopEventPacket))
+#define COOP_PACKET_MAX ((int)sizeof(CoopEnemyPacket)) // the largest
 
 // ================= Packet validation helpers =================
 
@@ -183,13 +226,18 @@ static __inline int coop_event_packet_size(unsigned int count)
     return COOP_EVENT_PACKET_HEAD + (int)(count * sizeof(CoopEventEntry));
 }
 
+static __inline int coop_enemy_packet_size(unsigned int count)
+{
+    return COOP_ENEMY_PACKET_HEAD + (int)(count * sizeof(CoopEnemy));
+}
+
 // Expected wire size for a fixed-size packet type, or 0 when the type is unknown.
 static __inline unsigned int coop_packet_size(unsigned char type)
 {
     switch (type) {
     case COOP_PKT_PLAYER_STATE:  return (unsigned int)sizeof(CoopPlayerState);
-    case COOP_PKT_EVENT_ACK:     return (unsigned int)sizeof(CoopEventAck);
-    case COOP_PKT_ENEMY_STATE:   return (unsigned int)sizeof(CoopEnemyState);
+    case COOP_PKT_EVENT_ACK:
+    case COOP_PKT_MESSAGE_ACK:   return (unsigned int)sizeof(CoopEventAck);
     case COOP_PKT_JOIN_ACK:      return (unsigned int)sizeof(CoopJoinAck);
     case COOP_PKT_JOIN:          return (unsigned int)sizeof(CoopJoin);
     case COOP_PKT_LEAVE:         return (unsigned int)sizeof(CoopLeave);
@@ -216,6 +264,20 @@ static __inline int coop_event_ok(const CoopWorldEvent* ev)
     }
 }
 
+static __inline int coop_message_ok(const CoopMessage* m)
+{
+    return m->kind == COOP_MSG_DAMAGE && m->amount >= 0 && m->flags <= 1 &&
+           ((m->to > COOP_HOST_SLOT && m->to < COOP_MAX_PLAYERS) || m->to == COOP_SLOT_ALL);
+}
+
+static __inline int coop_enemy_ok(const CoopEnemy* e)
+{
+    for (int i = 0; i < 3; i++) if (!coop_float_ok(e->pos[i], COOP_WORLD_LIMIT)) return 0;
+    return e->id != 0 && coop_float_ok(e->vel[0], COOP_SPEED_LIMIT) && coop_float_ok(e->vel[1], COOP_SPEED_LIMIT) &&
+           e->loco <= 14 && e->style <= 1 && e->anim_loops <= 1 &&
+           (e->target < COOP_MAX_PLAYERS || e->target == COOP_SLOT_NONE);
+}
+
 // Returns 1 when buf holds a complete, well-formed packet: at least a header,
 // matching magic and version, a known type, an exact length and sane floats.
 static __inline int coop_packet_validate(const void* buf, int len)
@@ -226,12 +288,22 @@ static __inline int coop_packet_validate(const void* buf, int len)
         return 0;
     if (hdr->magic != COOP_MAGIC || hdr->version != COOP_PROTO_VERSION)
         return 0;
-    if (hdr->type == COOP_PKT_WORLD_EVENT) {
+    if (hdr->type == COOP_PKT_WORLD_EVENT || hdr->type == COOP_PKT_MESSAGE) {
         const CoopEventPacket* pkt = (const CoopEventPacket*)buf;
         if (len < COOP_EVENT_PACKET_HEAD || pkt->count < 1 || pkt->count > COOP_EVENTS_PER_PACKET ||
             len != coop_event_packet_size(pkt->count)) return 0;
-        for (unsigned int i = 0; i < pkt->count; i++)
-            if (!coop_event_ok(&pkt->entry[i].ev) || pkt->entry[i].order <= (i ? pkt->entry[i - 1].order : 0)) return 0;
+        for (unsigned int i = 0; i < pkt->count; i++) {
+            const CoopEventEntry* e = &pkt->entry[i];
+            if (e->order <= (i ? pkt->entry[i - 1].order : 0)) return 0;
+            if (!(hdr->type == COOP_PKT_MESSAGE ? coop_message_ok(&e->msg) : coop_event_ok(&e->ev))) return 0;
+        }
+        return 1;
+    }
+    if (hdr->type == COOP_PKT_ENEMY_STATE) {
+        const CoopEnemyPacket* pkt = (const CoopEnemyPacket*)buf;
+        if (len < COOP_ENEMY_PACKET_HEAD || pkt->count > COOP_ENEMIES_PER_PACKET || pkt->parts > COOP_ENEMY_PARTS ||
+            pkt->part >= pkt->parts || len != coop_enemy_packet_size(pkt->count)) return 0;
+        for (int i = 0; i < pkt->count; i++) if (!coop_enemy_ok(&pkt->enemy[i])) return 0;
         return 1;
     }
     expected = coop_packet_size(hdr->type);
