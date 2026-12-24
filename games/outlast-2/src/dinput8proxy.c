@@ -312,6 +312,8 @@ static BYTE* World(void) { return *(BYTE**)(g_moduleBase + GWORLD_RVA); }
 #define OLPAWN_VTBL_SLOTS     411
 typedef BYTE* (*fn_GetDefaultObject)(void* cls, int force);
 
+static int PuppetTakeDamage(BYTE* puppet, int damage, BYTE* attacker, BYTE type, const FVec* dir, int nonFatal);  /* ol_enemy.h */
+
 // OLHero's native code reads its player controller in 106 functions without checking that it
 // has one. A puppet therefore gets a function table of its own: OLHero's, with everything
 // between UObject and OLPawn taken from OLPawn. It keeps the hero's data, mesh and clean-up,
@@ -331,6 +333,8 @@ static void** PuppetTable(void* const* heroTable, void* heroClass)
     static const WORD kStubbed[] = { 412, 413, 415, 422, 433, 434, 435, 437, 441, 443, 465, 470, 476 };
     for (int i = 0; i < (int)(sizeof(kStubbed) / sizeof(kStubbed[0])); i++)
         g_puppetTable[kStubbed[i]] = g_moduleBase + RET_ZERO_RVA;
+    g_puppetTable[407] = (void*)&PuppetTakeDamage;           /* enemy hits, see ol_enemy.h */
+    g_puppetTable[388] = g_moduleBase + 0x4D70;              /* CanDoSpecialMove: no, so nothing can grab a puppet */
     return g_puppetTable;
 }
 
@@ -589,6 +593,8 @@ static void DoorTest(DWORD elapsed)
     if (elapsed - logMs >= 500) { logMs = elapsed; LogDoor("[DOOR]", door); }
 }
 
+#include "ol_enemy.h"
+
 // ================= Co-op: the game side of coop_game.c ===================================
 static CoopGame g_game;
 
@@ -674,6 +680,7 @@ static void CoopTick(void)
 //   hop     throws the hero up and sideways, so the log shows whether location and velocity agree
 //   puppet  spawns a second OLHero in front of the hero; it stands, walks, runs and crouches on the spot
 //   door    opens, closes, locks and unlocks a door
+//   enemy   puts a puppet near an enemy: ignored, hunted, hit, then the enemy replayed with its mind off
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 #define PHYS_WALKING 1
 #define PHYS_FALLING 2
@@ -709,7 +716,7 @@ static void TestStep(BYTE* hero)
         }
         home = *(FVec*)(hero + ACTOR_LOCATION_OFF);
         home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
-        if (StrEq(test, "door")) return;
+        if (StrEq(test, "door") || StrEq(test, "enemy")) return;
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
         log_write("[TEST] spawning a second OLHero");
         g_puppet = SpawnPuppet(hero, &home, (FRot*)(hero + ACTOR_ROTATION_OFF));
@@ -721,6 +728,7 @@ static void TestStep(BYTE* hero)
     }
 
     int pair = StrEq(test, "pair");
+    if (StrEq(test, "enemy")) { EnemyTest(hero, &g_puppet, now - since); return; }
     if (!pair && !g_puppet && !StrEq(test, "door")) { state = -1; return; }          /* a level change freed it */
 
     if (StrEq(test, "door")) { DoorTest(now - since); return; }
@@ -1006,6 +1014,7 @@ static void InstallHooks(void)
     if (!g_originalProcessEvent) return;
     ActivateHook(PROCESSEVENT_RVA, sizeof(kProcessEventPrologue), (const void*)&Hook_ProcessEvent);
     log_write("[HOOK] UObject::ProcessEvent hooked");
+    if (InstallEnemyHooks()) log_write("[HOOK] enemy functions hooked");
 }
 
 static BOOL LoadRealDirectInput8(void)
