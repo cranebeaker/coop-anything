@@ -646,7 +646,8 @@ static void MenuPairTest(BYTE* hero)
         if (!round && !MenuPlay(hero, host ? "ce" "e" "Q" "ddde" "H" "b" "M" : "ce" "de" "ddde" "J" "S")) return;
         if (host) {
             WORD wide[24];
-            FStr first = Wide("CP_Crash_ToLynn", wide, 24);
+            /* the second time where the first session ended: what was agreed there must not come along */
+            FStr first = Wide(round ? "CP_Crash2_PostSlide" : "CP_Crash_ToLynn", wide, 24);
             log_write("[TEST] starting a new game");
             VTBL_CALL(fn_StartAtCheckpoint, pc, START_AT_VTBL)(pc, &first, 1);
         }
@@ -655,12 +656,17 @@ static void MenuPairTest(BYTE* hero)
         if (!together || (host && now - at < 14000)) return;   /* time for the client to load */
         MenuCheck(host ? "a client who joined from its menu is here" : "taken to the host's level without starting a game", g_wld.checkpoint == here);
         MenuCheck(host ? "the host saves in SaveData" : "the client saves in SaveCoop", coopSaves == !host);
+        MenuCheck("the story flag of an earlier session is not on", !(WldFlags()[WT_FLAG_A].bits & WLD_FLAG_ACTIVE) && !g_wld.flagOn[WT_FLAG_A]);
         cp = here;
+        if (host && !round) {
+            WldName flag = WldFlags()[WT_FLAG_A].name;
+            ((fn_WldSetFlag)(g_moduleBase + WLD_FLAG_ON_RVA))(&flag);
+        }
         if (host) (*(fn_WldCpReached*)(*(BYTE**)game + WLD_CP_REACHED_VTBL))(game, cps[cp + 1]);   /* both save */
         break;
     case 2:
-        if (!together || here != cp + 1) return;
-        MenuCheck("both at the next checkpoint", 1);
+        if (!together || here != cp + 1 || g_wld.flagOn[WT_FLAG_A] == round) return;
+        MenuCheck("both at the next checkpoint, with the story flag of this session", 1);
         break;
     default:
         if (now - at < 5000) return;
