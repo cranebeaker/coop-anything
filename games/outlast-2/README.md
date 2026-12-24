@@ -4,15 +4,15 @@
 |---|---|
 | Engine | Unreal Engine 3 (custom UE3.5, 64-bit DirectX 11) |
 | Versions tested | Steam buildid 2601375 (12 Mar 2018 update), SHA-256 `F7993204F4A865AAE46473A7B5AF59D6D0F1F8DD134158157CD95AA726554107` |
-| Projects | (none found for Outlast 2; documented gap). Sibling project: [OpenOL](https://github.com/ShyKiss/OpenOL) for Outlast 1 |
-| QA level | none |
+| Projects | This one, built from zero (no release yet). Sibling project: [OpenOL](https://github.com/ShyKiss/OpenOL) for Outlast 1 |
+| QA level | automated (two game copies on one PC) |
 | Last updated | 2026-12-24 |
 
 ## Where things stand
 
-Outlast 2 does not currently have a playable co-op mod; it is documented here as an active gap. While the game shipped strictly as single-player, its binary retains Unreal Engine 3 replication structures and native network driver classes (`UNetDriver`, `TcpNetDriver`).
+Two copies of the game on one PC play together in automatic tests. It has not been tried on two PCs, by real players, or on a plain Steam install.
 
-A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (RVA `0x76FB0`) and intercepts live calls in an isolated copy of the game. The engine's name table, object table and reflection data have been read in the running process, which gives the memory offsets of the player's position, rotation, velocity and health. It boots straight into a level, finds the player object (`OLHero`), and reads position and speed that match real movement. In a test it also moved the player by writing the speed. Two copies of the game on one PC connect, and each shows the other player as a second Blake who stands, walks, runs and crouches (NOTES §16). Doors can be opened, closed and locked by the mod, but doors, items, enemies, deaths and story progress are not shared yet.
+A proxy `dinput8.dll` in `src/` hooks the game and shows the other player as a second Blake. Shared: animations, doors, story flags, checkpoints, key items, and enemies, which the host runs for everyone. A player who would die goes down instead and can be revived by a friend. Whoever joins is moved to the host's checkpoint and saves to a separate folder. Details are in [NOTES.md](NOTES.md) §16; the player guide is [player/README.md](player/README.md).
 
 ## Existing work
 
@@ -34,40 +34,49 @@ A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (R
 
 ## What we changed
 
-The proxy DLL and hook are built and deployed to the isolated copy (`local/installs/instance1`) by `src/build.bat`. The owner's install is untouched. Runs before 2026-12-24 used the game's default config folder in Documents, which is shared between copies (NOTES §15.2).
+The proxy DLL is built into an isolated copy (`local/installs/instance1`) by `src/build.bat`. The owner's install is untouched.
 
 The networking stack is also in place in `games/outlast-2/src/`, compiled into the DLL and driven by the game: sync protocol (`coop_protocol.h`), UDP transport (`coop_net.c`), relay session table (`coop_session.c`), the host/client relay pump (`coop_relay.c`) and remote-puppet interpolation (`coop_interp.c`). Host-authoritative: clients send their pawn state, the host relays it, owns slot assignment (slot 0 is the host, plus up to 7 clients) and answers late joins with a snapshot; remote puppets are played back through a 100 ms jitter buffer.
 
 ## QA
 
-In the game (isolated copy):
+In the game, 2026-12-24: two copies as host and client on one PC, both without a visible window (`tests/run_test_client.ps1 -Pair -Test NAME`).
 
-- `ProcessEvent` hook: live calls intercepted, over 1,000,000 in one run, no crash (NOTES §9).
-- Reflection: `GNames[0] == "None"`, and all 157 `Actor` properties fit the class size (NOTES §13).
-- Main menu, 75 s: `OLHero` found and read every 2 s, no crash (NOTES §14).
-- Crash site level: loads by command line; position and velocity match a test hop (151 against 149 units/s, NOTES §14.0).
-- Two copies, host and client on 127.0.0.1, 29 s: each spawns the other; the host shows the client's hero walking and crouching (NOTES §16.4). Running was tested on one copy.
-- Door: opened, closed, locked and unlocked by the mod in the village level (NOTES §16.5).
-- Saves: Steam cloud saves are turned off in the DLL; the profile is written inside the copy (NOTES §15.2). No `.sav` seen yet.
-- Not tested: player input, reaching a checkpoint, two PCs, level changes, death or enemies with a second player.
+| Test | Checks | Clean | Bad Wi-Fi |
+|---|---|---|---|
+| `pair` | each sees the other walk and crouch | pass | pass, 12 min, no drop, flat memory |
+| `anims` | falling, landing, limping, crawling, camcorder | pass | pass |
+| `revive` | down, revived, letting go, both down | pass | pass |
+| `life` | death, respawn, checkpoint, other chapter, quitting | pass | one miss: quitting showed after 2 s, not at once |
+| `world`, `wdeath` | doors, story, key, checkpoints, late join; the same after deaths | pass | pass |
+| `wwipe`, `wback` | everybody dead at once; the host goes back a checkpoint | pass | pass |
+| `saves` | who joins saves to `SaveCoop` | pass | not run |
+| `enemy` | an enemy hunts, hits, spares a downed player | pass | pass |
+| `enemymap` | level loads with enemies followed | pass | not run |
+| `revlag`, `revgone` | connection cut, or chapter changed, while down | pass | - |
 
-Offline, `tests/run.bat`: **PASS, 90 groups** (2026-12-24)
+Also: 21 starts at Burnt Forest without a crash after a workaround for a crash of the game itself (NOTES §16.14), and one session installed by the real setup script with a password.
 
-- Protocol 5, UDP loopback 4, session 5, relay 16 (real host and clients over loopback), interpolation 10, host and client with fake games 11 (with the password), world events, enemies and hits over a bad network 16, revive rules 18, and over the bad network 2, settings file 3.
-- Covers malformed and hostile packets, late join, rejoin, full session, dead host, slot reuse, host hitches, loss, reordering and clock wraparound.
+Offline, `tests/run.bat`: **PASS, 92 groups**. `tests/setup_test.ps1`: pass, on fake game folders.
+
+Not tested: two PCs, the internet, a plain Steam install, real players, sound, more than two copies, other enemy types or several enemies, most chapters, starting from the main menu.
 
 ## How to play
 
-Not yet playable. Official co-op gameplay in the Outlast universe is available in *The Outlast Trials*.
+There is no download yet. Build it and follow [player/README.md](player/README.md).
 
 ## Known issues
 
-- Single-player campaign design: Scripted sequences and jump scares assume exactly one protagonist and camera perspective.
-- Doors, story flags and checkpoints have a tested network path but no game code yet (NOTES §7.12). Neither have enemies and hits (§7.14). The password keeps strangers out but does not encrypt or sign the traffic (NOTES §7.13).
-- Level streaming triggers and Kismet sequences require a host-authoritative sync layer to prevent sequence breaking.
+- Windows Defender flagged the DLL as `Trojan:Win32/Bearfoos.A!ml`, a machine-learning guess about an unsigned DLL that hooks a game.
+- Quitting during a loading movie crashed the game twice out of two tries; not checked without the mod.
+- Once, a level loaded without the player in it. Not seen since; cause unknown (NOTES §16.7).
+- Enemies cannot grab or play a killing scene on the player who joined. An enemy that exists only on the host is not shown.
+- A new chapter pulls the other player along at once. Cutscenes are not shared.
+- Some moves look simpler on the other player (NOTES §16.8), and their face is a stand-in.
+- The password keeps strangers out but does not encrypt the traffic (NOTES §7.13).
 
 ## Next steps
 
-1. Share doors, story flags and checkpoints.
-2. Enemies that react to both players, run by the host.
-3. Death, respawn, level changes and saving with a second player present.
+1. Two PCs and two real players, start to finish.
+2. Several enemies at once and other enemy types; grabs on the player who joined.
+3. A signed release.

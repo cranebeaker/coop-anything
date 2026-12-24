@@ -1015,7 +1015,7 @@ id `DoorGuid` `+0x558` (16 bytes, from the level file), locked `+0x2DC` bit 4, s
 `+0x3C4`, open ratio `+0x430`, target `+0x434`. Calls: open `0xE0F140`, close `0xE0F650`, lock `0xE11960`,
 unlock `0xE119C0`. Not sent over the network yet.
 
-### 16.6 Enemies (DERIVED, not tried in the game)
+### 16.6 Enemies (DERIVED; tried later, see §16.13)
 
 Each `OLBot` has one target (`TargetPlayer` `+0x4BC`), taken from the player controller's hero, so enemies
 ignore a puppet until the mod sets that field. Plain hits on a puppet do nothing; eight grab and kill
@@ -1028,9 +1028,7 @@ nearest player, and guests show copies (`bBrainDead`, `OLBot+0xC14` bit 15).
   actors) but no `OLHero` ever appeared, so neither side could show the other. The same command worked
   when repeated. The launcher now fails such a run.
 - Dying is not shown on the puppet. Moves that still look wrong are listed in §16.8.
-- Untested with a puppet: level changes, death and respawn, enemies, saving, `DestroyActor`.
-- Next: send doors, story flags and checkpoints; then enemies; then death and level changes.
-- Reach a checkpoint and confirm the `.sav` lands in the copy's `OLGame\SaveData`.
+- What was tested, and what was not, is in the README's QA section.
 
 ### 16.8 Animation beyond walking and crouching (src/ol_anim.h, 2026-12-24)
 
@@ -1103,7 +1101,7 @@ All OBSERVED on one PC, client started with `-ClientPort` pointing at the relay,
   once: it took 2 s. DERIVED: the single LEAVE packet was lost and the silence timeout did the job, as designed.
 - 12 two-copy starts in a row without the relay: both puppets every time. The start without a hero was not seen again.
 - `bad_wifi` with the revive test: a player went down and was revived 6 s later; then everyone down, both dead at once, both respawned.
-Not tested this way yet: doors, story, enemies.
+Later the same way, all pass: anims, world, wdeath, wwipe, wback, enemy, and 12 minutes of walking (2100 of 48434 packets lost, no drop, memory flat).
 
 ### 16.11 Reviving a downed player (src/coop_revive.c, src/ol_revive.h, 2026-12-24)
 

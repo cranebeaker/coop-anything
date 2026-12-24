@@ -106,6 +106,12 @@ try {
   Setup '-Action', 'install', '-GameDir', $game, '-Role', 'host', '-Address', '1.2.3.4'
   Check 'settings cannot be written: no DLL left behind' ($code -eq 1 -and $out -match 'NOT DONE' -and -not (Test-Path -LiteralPath "$bin\dinput8.dll"))
 
+  $held = [IO.File]::Open("$pkg\dinput8.dll", 'Open', 'Read', 'None')   # unreadable, as when an antivirus blocks it
+  $game = New-Game 'blocked'; $state = Get-State $game
+  Setup '-Action', 'install', '-GameDir', $game, '-Role', 'host', '-Address', '1.2.3.4'
+  $held.Close()
+  Check 'blocked mod file: says so, nothing changed' ($code -eq 1 -and $out -match 'NOT DONE: cannot read' -and $out -match 'antivirus' -and (Get-State $game) -eq $state)
+
   $game = New-Game 'unzipped'; $bin = "$game\Binaries\Win64"
   foreach ($f in 'setup.ps1', 'dinput8.dll') { [IO.File]::Copy("$pkg\$f", "$bin\$f") }
   $out = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$bin\setup.ps1" -Action install -GameDir $game -Role host -Address 1.2.3.4 | Out-String); $code = $LASTEXITCODE

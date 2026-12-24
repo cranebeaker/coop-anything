@@ -48,7 +48,10 @@ function Find-Game {
 
 # The mod's own start-up line is inside the DLL, in every version of it.
 function Test-OurDll([string]$Path) {
-  [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Path)).Contains('Outlast 2 Co-op Proxy DLL')
+  try { $bytes = [IO.File]::ReadAllBytes($Path) } catch {
+    Stop-Setup "cannot read $Path`: $($_.Exception.InnerException.Message)" 'If your antivirus blocked it, see "If your antivirus blocks the mod" in README.md. If the game is running, close it.'
+  }
+  [Text.Encoding]::ASCII.GetString($bytes).Contains('Outlast 2 Co-op Proxy DLL')
 }
 
 # Same rule as the mod: four numbers, nothing else.

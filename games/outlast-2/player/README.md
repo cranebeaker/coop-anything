@@ -68,6 +68,13 @@ Open `outlast2_coop.log` in the game folder, under `Binaries\Win64`, and look at
 
 If the game does not start at all with the mod installed, look for `ERROR` in that log, then remove the mod.
 
+## If your antivirus blocks the mod
+
+Windows Defender has flagged `dinput8.dll` as `Trojan:Win32/Bearfoos.A!ml`. The `!ml` means a guess by its machine learning,
+not a known virus: the file is unsigned and changes how the game runs, which is also what some malware does. Do not
+turn your antivirus off. Use only a file you built yourself or got from someone you trust; the source is all here. You
+can send the file to Microsoft as a false alarm at https://www.microsoft.com/wdsi/filesubmission.
+
 ## Building the download
 
 From `games/outlast-2`, with the Visual Studio C++ build tools installed:

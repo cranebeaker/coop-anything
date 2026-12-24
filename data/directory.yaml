@@ -11666,25 +11666,27 @@
 - game: Outlast 2
   year: 2017
   engine: Unreal Engine 3
-  project: (none found)
-  url: ''
+  project: Outlast 2 Co-op
+  url: https://github.com/cranebeaker/coop-anything/tree/main/games/outlast-2
   other_urls: []
-  kind: gap
-  status: none
-  coop_scope: {}
-  players: unknown
-  networking: unknown
-  open_source: unknown
-  last_activity: unknown
-  qa: none
-  notes: No working co-op or multiplayer mod found for Outlast 2. Sibling title Outlast 1 has the OpenOL client mod and relay server. The Outlast Trials provides official multiplayer. Co-op-from-zero work in progress in this repo (games/outlast-2) - a proxy dinput8.dll intercepts UObject::ProcessEvent in an isolated copy and reads the engine's reflection data and property offsets; protocol, UDP transport, relay session, host relay and puppet interpolation pass 37 offline check groups (tests/run.bat). The player's position and velocity are read correctly in a level, and two copies on one PC connect and show each other's hero walking and crouching; doors, items, enemies and story progress are not shared yet, and two PCs have not been tried.
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: 'partial'
+    enemies: 'yes'
+    world_state: 'partial'
+    items: partial
+  players: '2'
+  networking: direct-ip
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: "Built from zero in 2026-12, no release yet. A proxy dinput8.dll shows the other player as a second hero over direct UDP (LAN or VPN). Shared - animations, doors, story flags, checkpoints, key items, enemies run by the host, and reviving a downed player. Eleven two-copy tests with real game clients on one PC, seven of them also over simulated bad Wi-Fi, and 92 offline test groups. Not tried on two PCs, with real players, or on a plain Steam install. Only one enemy type tested; Windows Defender may flag the unsigned DLL. Write-up in games/outlast-2."
   sources:
   - https://www.nexusmods.com/outlast2
   - https://github.com/cranebeaker/coop-anything/tree/main/games/outlast-2
-  checked: '2026-10-24'
-  searched:
-  - 'WebSearch: Outlast 2 co-op multiplayer mod on github.com, nexusmods.com, moddb.com, steamcommunity.com, reddit.com'
-  - 'Nexus Mods Outlast 2 catalog: checked all mods (O2menu trainer found; no co-op mods)'
+  checked: '2026-12-24'
 - game: Kill The Crows
   year: 2023
   engine: Unity 2022.1.5 (Mono)
