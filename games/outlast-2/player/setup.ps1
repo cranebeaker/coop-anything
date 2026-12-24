@@ -12,7 +12,8 @@ param(
   [string]$Address = '',      # host: this PC's own address to listen on; client: the host's address
   [string]$Port = '27777',
   [string]$Password = '',     # the same on every PC; empty = none
-  [string]$SteamDir = ''      # instead of asking the registry
+  [string]$SteamDir = '',     # instead of asking the registry
+  [string]$SearchDir = ''     # instead of looking through the drives
 )
 $ErrorActionPreference = 'Stop'
 $ExeHash = 'F7993204F4A865AAE46473A7B5AF59D6D0F1F8DD134158157CD95AA726554107'
@@ -28,7 +29,7 @@ function Stop-Setup([string]$What, [string]$Do) {
 function Test-GameDir([string]$Dir) { $Dir -and (Test-Path -LiteralPath (Join-Path $Dir 'Binaries\Win64\Outlast2.exe') -PathType Leaf) }
 
 # Every Steam library is listed in one file; the game's own manifest names its folder.
-function Find-Game {
+function Find-SteamGame {
   $steam = $SteamDir
   if (-not $steam) { $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath }
   if (-not $steam) { $steam = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -ErrorAction SilentlyContinue).InstallPath }
@@ -45,6 +46,24 @@ function Find-Game {
     $dir = Join-Path $library ('steamapps\common\' + $Matches[1])
     if (Test-GameDir $dir) { return $dir }
   }
+}
+
+# Not in Steam: the usual places on every drive. The supported version wins if there are several copies.
+function Find-OtherGame {
+  # -LiteralPath throughout: folder names may contain [ and ].
+  function Get-Inside($Dirs) { foreach ($d in $Dirs) { Get-ChildItem -LiteralPath $d -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName } } }
+  if ($SearchDir) { $places = @($SearchDir) }
+  else {
+    $drives = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady } | ForEach-Object { $_.Name })
+    $top = @(Get-Inside $drives)
+    $places = @($top | Where-Object { (Split-Path $_ -Leaf) -match 'Games|^Program Files' }) + "$env:USERPROFILE\Downloads" + "$env:USERPROFILE\Desktop"
+  }
+  $inside = @(Get-Inside $places)
+  $dirs = @($places) + $inside + @(Get-Inside $inside) + $top + @(Get-Inside $top) | Where-Object { $_ } | Select-Object -Unique
+  $found = @($dirs | Where-Object { Test-GameDir $_ } | ForEach-Object { Get-Item -LiteralPath (Join-Path $_ 'Binaries\Win64\Outlast2.exe') })
+  $best = $found | Where-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash -eq $ExeHash } | Select-Object -First 1
+  if (-not $best) { $best = $found | Select-Object -First 1 }
+  if ($best) { $best.Directory.Parent.Parent.FullName }
 }
 
 # The mod's own start-up line is inside the DLL, in every version of it.
@@ -73,10 +92,12 @@ if ($Ask) {
   }
 }
 
-if (-not $GameDir) { $GameDir = Find-Game }
+if (-not $GameDir) { $GameDir = Find-SteamGame }
+if (-not $GameDir) { Write-Host 'Looking for Outlast 2 on your drives...'; $GameDir = Find-OtherGame }
 if (-not $GameDir -and $Ask) {
-  Write-Host "`nI could not find Outlast 2. In Steam: right-click the game > Manage > Browse local files,"
-  $GameDir = Read-Host 'then paste the folder path here'
+  Write-Host "`nI could not find Outlast 2. Open its folder, the one that contains Binaries and OLGame"
+  Write-Host '(in Steam: right-click the game > Manage > Browse local files), and copy the path from the address bar.'
+  $GameDir = Read-Host 'Paste the folder path here'
 }
 $GameDir = $GameDir.Trim().Trim('"')
 if (-not (Test-GameDir $GameDir)) {

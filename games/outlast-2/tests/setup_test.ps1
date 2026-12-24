@@ -98,6 +98,12 @@ try {
   Setup '-Action', 'install', '-SteamDir', $steam, '-Role', 'host', '-Address', '1.2.3.4'
   Check 'finds the game in a second Steam library' ($code -eq 0 -and (Test-Path -LiteralPath "$found\Binaries\Win64\dinput8.dll"))
 
+  [void](New-Game 'drive [1]\Games\Outlast 2' 'other version'); $found = New-Game 'drive [1]\Games\Outlast [x]\Outlast 2'
+  Setup '-Action', 'install', '-SteamDir', "$root\none", '-SearchDir', "$root\drive [1]\Games"
+  Check 'finds a copy outside Steam, the supported version first' ($code -eq 0 -and (Test-Path -LiteralPath "$found\Binaries\Win64\dinput8.dll") -and -not (Test-Path -LiteralPath "$root\drive [1]\Games\Outlast 2\Binaries\Win64\dinput8.dll"))
+  Setup '-Action', 'install', '-SteamDir', "$root\none", '-SearchDir', "$pkg"
+  Check 'no copy anywhere: refused' ($code -eq 1 -and $out -match 'not an Outlast 2 folder')
+
   # Hosting and joining are in the game's menu: an install asks nothing about them.
   $ini = "$bin\outlast2_coop.ini"
   Answer "1`ny`n" '-GameDir', $game

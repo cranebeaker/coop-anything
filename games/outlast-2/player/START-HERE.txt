@@ -9,7 +9,8 @@ EVERY PLAYER, ONCE
  2. Not all in the same house? Install the same VPN (Radmin VPN or
     Tailscale) on every PC and join the same network.
  3. Unzip everything into one folder.
- 4. Double-click Outlast2-Coop-Setup.bat and choose 1 (Install).
+ 4. Double-click Outlast2-Coop-Setup.bat and choose 1 (Install). It looks for
+    the game in Steam and in the Games folder of every drive, or asks you.
 
 HOST (first)
  5. Start the game. Main menu > CO-OP > Host a Game.
