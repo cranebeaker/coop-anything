@@ -42,7 +42,7 @@ static struct {
     int     resumed;
     BYTE*   hero;                          /* only compared: a new one means the level was loaded again */
     int     checkpoint;                    /* agreed, -1 = not told yet; the game follows one step per poll */
-    int     load;                          /* not 0: too far to step, load that checkpoint; counts the tries */
+    int     load;                          /* not 0: load that checkpoint, unless one step gets there; counts the tries */
     int     joined;                        /* client: has been told the host's checkpoint */
     unsigned int session;                  /* the co-op session all this belongs to, CoopGame.sessions */
     int     played;                        /* has been in a level in this session */
@@ -329,6 +329,7 @@ static int WldAllDead(void)
     if (!g_game.relay.started) return 0;                     /* the one-copy test */
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         if (i == me || !coop_interp_sample(&g_game.interp, i, GetTickCount(), &other)) continue;
+        if (!other.level) continue;                          /* at the main menu, where the hero never dies */
         if (!(other.flags & COOP_FLAG_DEAD)) return 0;
         if (i == COOP_HOST_SLOT) hostSeen = 1;
     }
@@ -351,7 +352,8 @@ static int WldPoll(CoopWorldEvent* out, int cap)
     BYTE* hero = Hero();
     BYTE* game = WldGame();
     if (!hero || !game || IsDead(hero)) {   /* not by health: a player who is down keeps up with the world */
-        if (hero && game && g_wld.ready && WldAllDead()) {
+        /* a checkpoint still ahead of this copy was reached by a friend: going there needs the agreed state */
+        if (hero && game && g_wld.ready && g_wld.checkpoint <= g_wld.checkpointHere && WldAllDead()) {
             log_write("[WORLD] everybody died; starting again from the checkpoint");
             WldForget();
         }
@@ -378,7 +380,8 @@ static int WldPoll(CoopWorldEvent* out, int cap)
     }
 
     if (g_wld.ready && !g_wld.resumed && !g_wld.load) {      /* not by a load of ours: the player's own choice */
-        if (cp > g_wld.checkpoint) ahead = 1;
+        if (cp > g_wld.checkpoint && !g_wld.played) g_wld.load = 1;   /* a guest's save from another session */
+        else if (cp > g_wld.checkpoint) ahead = 1;
         else if (cp < g_wld.checkpointHere && g_game.relay.is_host) {
             log_write("[WORLD] an earlier checkpoint was loaded; starting from its state");
             WldForget();
@@ -417,8 +420,8 @@ static int WldPoll(CoopWorldEvent* out, int cap)
         g_wld.checkpoint = cp;
     }
     if (cp < g_wld.checkpoint || (g_wld.load && cp != g_wld.checkpoint)) {
-        WldName next = cps[g_wld.load ? g_wld.checkpoint : cp + 1];
-        if (g_wld.load || WldChapter(next).index != WldChapter(cps[cp]).index) {
+        WldName next = cps[cp < g_wld.checkpoint ? cp + 1 : g_wld.checkpoint];
+        if ((g_wld.load && cp + 1 != g_wld.checkpoint) || WldChapter(next).index != WldChapter(cps[cp]).index) {
             g_wld.load++;
             g_wld.aliveSince = 0; g_wld.resumed = 0;
             WldLoadCheckpoint(hero, &cps[g_wld.checkpoint]);
@@ -575,6 +578,7 @@ static void WldNote(const char* tag, const CoopWorldEvent* c, int count)
 
 static int WldGameApply(void* user, const CoopWorldEvent* ev, int catchUp)
 {
+    if (g_wld.session != g_game.sessions) return 0;          /* WldTick has still to clear the last session's state */
     int done = WldApply(ev, catchUp);
     if (done == WLD_LATER) return 0;
     if (!catchUp) WldNote("[WORLD] received", ev, 0);
@@ -638,8 +642,9 @@ static void WldTick(void)
     int menu = WldAtMainMenu();
     if (menu && (host || !g_game.relay.started)) UseSaveFolder(0);   /* only here: a game in progress goes on in its folder */
     if (g_wldOff || !g_game.relay.started) { polled = now; return; }
-    /* a client without a host keeps its changes: they still differ when it is back */
-    if (!host && g_game.relay.slot < 0 && g_wld.ready) return;
+    /* A client that lost its host keeps its changes: they still differ when it is back. One that has not
+       reached the host yet must not start comparing, or its own game's progress would be sent as news. */
+    if (!host && g_game.relay.slot < 0) return;
     polled = now;
     if (menu) { WldInMenu(); return; }
     int n = WldPoll(list, WLD_MAX_CHANGES);
@@ -658,6 +663,7 @@ static void WldTick(void)
     }
 }
 
+#ifndef WLD_OFFLINE                         /* tests/world_test.c runs only what is above, on a made-up game */
 // ================= Test `world` (one copy) ===============================================
 // "Game" steps call the function the game itself uses, behind the back of the shared state:
 // each must be reported exactly once. "Applied" steps go through WldApply: each must take
@@ -1446,4 +1452,5 @@ static void WldMainMenuTest(BYTE* hero)
     if (!g_wt.failed) log_write("[TEST] mainmenu passed");
     g_wt.step = -1;
 }
+#endif  // WLD_OFFLINE
 #endif
