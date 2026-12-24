@@ -51,9 +51,9 @@ In the game (isolated copy):
 - Saves: Steam cloud saves are turned off in the DLL; the profile is written inside the copy (NOTES §15.2). No `.sav` seen yet.
 - Not tested: player input, reaching a checkpoint, two PCs, level changes, death or enemies with a second player.
 
-Offline, `tests/run.bat`: **PASS, 61 groups** (2026-12-24)
+Offline, `tests/run.bat`: **PASS, 90 groups** (2026-12-24)
 
-- Protocol 5, UDP loopback 4, session 5, relay 13 (real host and clients over loopback), interpolation 10, host and client with fake games 9 (with the password), world events, enemies and hits over a bad network 12, settings file 3.
+- Protocol 5, UDP loopback 4, session 5, relay 16 (real host and clients over loopback), interpolation 10, host and client with fake games 11 (with the password), world events, enemies and hits over a bad network 16, revive rules 18, and over the bad network 2, settings file 3.
 - Covers malformed and hostile packets, late join, rejoin, full session, dead host, slot reuse, host hitches, loss, reordering and clock wraparound.
 
 ## How to play
