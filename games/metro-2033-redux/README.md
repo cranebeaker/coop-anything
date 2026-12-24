@@ -4,9 +4,9 @@
 |---|---|
 | Engine | 4A Engine |
 | Versions tested | Steam (app 286690), Next-Gen update, `metro.exe` unpacked (SteamStub removed), SHA-256 `097df1a2be592e652e5f082bb7ecbcf4043d159034f65d2ec6ed34b7efb96f31`, Windows 11 x64 |
-| Projects | [metro2033redux-coop](https://github.com/realblastex/metro2033redux-coop) (MIT), directory entry "Metro 2033 Redux" |
+| Projects | [metro2033redux-coop](https://github.com/realblastex/metro2033redux-coop) (MIT), directory entry "Metro 2033 Redux"; fork with the December fixes: [player2-loot-rejoin](https://github.com/crashbandicoot78y-stack/metro2033redux-coop/tree/player2-loot-rejoin) |
 | QA level | automated (smoke test, see QA) |
-| Last updated | 2026-11-15 |
+| Last updated | 2026-12-14 |
 
 ## Where things stand
 
@@ -19,6 +19,12 @@ level change (console `change_map`, l03 to l04) takes the host to the next level
 it inside the same game process, and the host keeps the carried-over inventory. Doors and the handcar are not
 networked. Each game runs its own story scripts; the host forwards its player script actions to the joiner over a
 small message channel inside the engine's ENet link.
+
+December 2026 (fork branch `player2-loot-rejoin`, tested by hand with two copies on one PC, Steam build loaded
+through a `dinput8.dll` proxy): the joiner takes ammo, filters and medkits from lockers and uses switches and
+lamps with its own body; a rejoining joiner gets one body (the old one is removed, also when it just leaves);
+players no longer damage each other; a story level end (l00_intro to l01_hunter, played, not console) took the
+joiner along. The joiner still can't open a closed box or locker, and its game crashed once when monsters killed it.
 
 ## Existing work
 
@@ -58,6 +64,11 @@ small message channel inside the engine's ENet link.
 | saves written while hosting crash on load | the save stream depends on the engine's MP flag; the joiner's cloned body also broke the load | clear the MP flag while the save serializes (~15 ms); leave the body's entities out of the save loop; the joiner's game writes no saves | hosted saves load in a fresh game, a session restarts from one |
 | a story level change crashes the joiner | the joiner follows `change_map_cl` and applies the level's `.player` carry-over with no controlled entity; joining after the change crashed too (carried-over items get ids 0x0..0x23) | joiner skips the engine's level change; host hosts again in the new level | joiner in l04_riga with its own body after the host's l03 to l04 change |
 | the joiner had to restart its game to follow a level change | the engine's own client path loads the level locally with no network; the joiner's MP flag is already 0 there, and the host stops sending to it after re-hosting | joiner keeps its ENet link (engine packets dropped both ways); the host sends "level ready" over the mod's own message type on ENet channel 0; the joiner then runs `disconnect` and joins again in the same process (restart as fallback) | joiner in l04_riga with its own body, same process, 2 runs |
+| the joiner's E on items did nothing, later only worked before any rejoin | a rejoiner gets a new net slot and the old slot keeps its body; the mod took the first other slot as "the partner", so the joiner's presses and inventory events went to the stale body | newest slot first; the joiner's own inventory events (RVA 0x6AC510: actor id +2, target id +4, op +6, op 0 take / op 1 use) are then applied by the host to the right body | owner playtest: joiner took 12 ammo packs, a medkit and 2 filters from three lockers, items attached to its body on both sides |
+| a crowd of joiner bodies after rejoins | the old slot's body is never removed | host removes older client slots' bodies with the engine's replicated destroy (RVA 0x6BA440(_, &handle, _, 0)) before spawning, and when the joiner leaves (ENet disconnect, or 10 s without packets once it has a body) | owner playtest: one joiner body after 3 rejoins; body gone when the joiner closes its game |
+| players damage each other | the hit's attacker handle (hit+0) points at the attacker's entity +0xA0 and was compared without that offset | compare the dereferenced handle - 0xA0 with the player bodies, block partner hits | 40/40 partner hits blocked, owner saw no damage |
+| the client got snapped onto a wheel or gate the host used | forwarded `actions/player/*` script actions ran on the client's own player | client skips forwarded player actions | owner playtest: no more snap |
+| test copies: black or fullscreen window, then a menu crash ~10 s after start (exception 0x87A in DXGI) | the game asks for exclusive fullscreen while byte RVA 0xFBDF55 (windowed flag) is 0; with the flag forced, the menu's swap chain reset (RVA 0x82B860, CreateSwapChain at RVA 0x8283EB) raised inside DXGI | test mode keeps the flag at 1 and skips that reset | 8 starts without the crash, both windows movable |
 | a new joiner body holds two weapons (l19: AK + revolver) until its first switch | the cloned body has a second firearm in the drawn state (pointer at entity+0x5B8) besides the inventory's current weapon | 3 s and 6 s after the body arrives, holster and hide such strays with the game's own item calls (vtbl+0xE8, +0x240) | first idle inspect shows one weapon; smoke PASS 8 and 10 |
 
 ## QA
@@ -84,8 +95,13 @@ Not playable yet. Build from source per the project README; no release.
 
 ## Known issues
 
-- Both bodies spawn on the same spot; the join step moves the client 1.2 m in front of the host (otherwise the
-  client sees the host's gun inside its own view).
+- Both bodies spawn on the same spot; the join step moves the client 0.5 m in front of the host (1.2 m put it behind
+  walls in l00_intro). F6 moves your player next to the other one.
+- The joiner can't open a closed box or locker (it can take items from an open one). The host's own E at a box goes
+  through a per-frame player update, not through the key listeners the mod replays.
+- The joiner's game crashed once (int3, RVA 0x6A8BB4) right after monsters killed it.
+- When the host killed the joiner (PvP was still on), its dropped weapon hung in the air, and the host's own weapons
+  vanished after picking it up.
 - The other player's weapon is drawn wrong (the host sees the client holding a machete while it holds an AK).
 - A dead joiner gets a new body 5 s later, 1.2 m in front of the host (a wall there would block it). The corpse
   stays on the host but vanishes on the client.

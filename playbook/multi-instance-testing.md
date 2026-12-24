@@ -173,6 +173,11 @@ Copies the owner never looks at should cost little and never take the screen:
   background shell opened minimized and stopped in engine init right after the audio middleware line (CPU idle, log
   silent for minutes) until its window was minimized and restored once. Wait for that log line, restore the window once
   (`ShowWindow` minimize then restore), and keep waking it until the client connects.
+- Check that losing the focus does not pause the game. Shrek 2 (Unreal Engine 2) pauses itself on `WM_KILLFOCUS`
+  (`OnGameMinimize`) and unpauses when its window is active again. A quiet test window that never gets the focus back
+  stood still on the main menu: the menu's opening never went on, while the window still drew 140 fps. A test-only
+  shim in the copy (a proxy `dinput8.dll` that subclasses the game's top-level windows) drops `WM_KILLFOCUS`, inactive
+  `WM_ACTIVATE` and `WM_ACTIVATEAPP(false)`, and logs each one it drops (`tools/quiet` in shrek2-enhanced).
 
 - Keep the display awake for unattended runs. BattleTech (Unity 2018.4) hangs at "Input initialized", before
   any mod code runs, when it starts while the display is asleep; both copies sat there until the screen woke.

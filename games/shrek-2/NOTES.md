@@ -1228,3 +1228,250 @@ Mod commit `88ba1ed` in https://github.com/stxlvn/shrek2-enhanced (pushed 2026-1
 **Unknowns**
 - Whether a real player's alt-tab during his own opening can stall the host's wait (the 4-minute limit ends it).
 - The four-player sweep of all 20 maps has not been repeated with these changes.
+
+## Lobby in place, every book menu on one page, colours (2026-11-21; sandbox)
+
+Mod commit `84ba79d`.
+
+**Observations**
+- `ULevel::Listen` is an export of `Engine.dll`. Called for the running menu level (new native 3543 `EnhListen`), it makes
+  that level a listen server without a reload. Run `lob2`: the lobby opened in place at t=22 s, a guest joined at 30, the
+  lobby closed at 53 and the guest went to his own menu, it opened again at 63.6, no crash.
+- The stock settings tabs and the yes/no pages spread over both pages of the menu book, and long Russian captions ran
+  past their boxes.
+- `GUI.dll`'s `UGUIStyles::TextSize` measures a caption the way the game draws it. The stub package's `GUIFont.GetFont`
+  differs from the game's, so measuring in script gives wrong widths.
+- At 1280x720 every ink face of the game resolves to the same `SHTinyInkFont`.
+- The stock inactive colour (sand at half alpha) vanishes on the parchment.
+
+**Done**
+- `EnhancedMenuFit`, an `Interaction` on each player's viewport:
+  - measures each caption of the open page with native 3544 `EnhTextWidth`;
+  - steps a caption that is too wide to a smaller face of the same colours: headings to smaller Shrek title faces, the
+    rest at last to Tahoma (new `SAPFont` entries that the setup writes);
+  - lays out the settings page and the yes/no pages on the right-hand page, for the host and the guests.
+- The mod's labels use the book's brown ink, inactive controls a muted opaque ink.
+- Checked with the game's own screenshots at 1280x720:
+  - main menu, saves, settings (game, sound, video), co-op, network search, create game, room;
+  - the pause menu, its settings and its confirmations.
+
+**Unknowns**
+- Other resolutions and aspect ratios, the guests' pause menu pages, the wanted posters page (its Back stays on the left page).
+
+## A real two-player session over a VPN, and its fixes (2026-11-21, evening; sandbox re-runs)
+
+Mod commit `2ba1e95`. The owner played with a friend over a VPN: a host and one guest on two PCs. They reported:
+- a black screen and broken sound after Alt+Tab or minimising;
+- the anisotropy list does not open;
+- MSAA 8x is not applied, and the screen goes black when it is;
+- the guest runs at about 10 fps at the start;
+- the swamp's punching bag vanished for the host but stayed for the guest;
+- the guest got stuck climbing the stump, and inside it when the host climbed the vine.
+
+**Observations**
+- The guest's PC had no native log: the layer wrote it next to `Game.exe` under Program Files, which a normal user cannot write.
+- Alt+Tab with Windows 11's own Direct3D 8 in exclusive full screen (runs `at1`-`at3`) failed two ways:
+  - `TestCooperativeLevel` stayed at device lost with the window in front again;
+  - or the device was made again and `Present` was never called after.
+- With MSAA on, `ReduceMouseLag=True` makes D3DDrv's `Present` call `ReadPixels(NULL, NULL)` every frame, a lock of the
+  back buffer. The lock of a multisampled surface fails and the game ends with "LockRect failed" (`at5`-`at7`).
+- The stock video page disables the renderer combo, and the anisotropy list with it (`MenuStateChange(4)` in
+  `Tab_OptionsVideo.InitComponent`).
+- The punching bag is `SHGame.PunchingBag`, a `KActor` with `RemoteRole` none and `bNoDelete`. On a client the map's karma
+  objects have role 0 and remote role 4, so each machine simulates its own copy. The host's copy hid itself in
+  `stateSpawning`; the guest's stayed.
+- Twins of `bNoDelete` classes (`Env_Torch`, `Pollen_Ambient`, `Small_Fire`) can never be spawned (78 failures in the
+  guest's log). The client has them from the map anyway.
+- The stump (test option `?EnhClimbTest`): the server's copy of the guest's hero climbs it fine (`MountFinish` about 3.5 s,
+  ends on top). The guest's own machine sticks two ways:
+  - `lc13`: his game never started the climb, and the server's corrections left the hero idle in `PHYS_Projectile`;
+  - `lc14`: his game started the climb and stayed in `Mounting` on top.
+- The owner's log: the world paused with "the host's opening is over" at t=0.5, before the host's opening began.
+
+**Done**
+- Full screen is asked for as a borderless window over the monitor. `at4`: minimise and Alt+Tab, frames go on, no device
+  change. `Borderless=False` in `Game.ini` keeps exclusive full screen.
+- MSAA:
+  - the per-frame `ReadPixels(NULL, NULL)` is skipped when multisampled;
+  - a refused lock of a multisampled back buffer (screenshots, the menu book's page, the loading picture) is answered from
+    the front buffer, but only when the game's window is alone in front on its monitor;
+  - `at10`: the swamp at 8x MSAA, 100-340 fps, screenshot fine.
+
+  Before that guard, a test window on a second monitor got the main monitor's desktop in a game screenshot. The file was
+  deleted, and test profiles have MSAA off since.
+- The anisotropy and AA lists are enabled again, for the guests too (`af2`: the list opens).
+- The native log is `Documents\Shrek 2\enhnative.log`, new each start; the previous one is kept as `enhnative.old.log`.
+  Device events are logged.
+- The intro wait starts only after the host's own opening was seen: a cutscene started and ended, or none came within 8 s.
+- `EnhancedWorldSync` sends the names of hidden level karma objects, and their poses while they move (10 Hz, until 1.5 s
+  after the last move). The guest's copies have no physics of their own and never break by themselves. `lc16`: the guest's
+  four blows on `PunchingBag3` were worked out on the server (hits left 2, 1, 0, swing, break); the guest's copy followed
+  the swing and hid.
+- Climb watch on both machines: physics 6 outside a climb for 0.4 s gives falling; `Mounting` or `MountFinish` for 5 s
+  ends the climb on top. `lc14`: the guest's hero was put on top after 5 s and walked again.
+
+**Unknowns**
+- Why the guest's own climb never ends on his machine. The watch only repairs it.
+- Sound after Alt+Tab (not checked by ear).
+- The guest's 10 fps at the start: no data from that PC.
+- The bag's coins on the guest's screen (no screenshot).
+
+## A play-test bot plays both sides; guest fixes (2026-11-22; sandbox, two game copies on one PC)
+
+Mod commit `1ef07c5`. The owner's task for the night: the agent plays the whole game with its own clone the way players do,
+from the menu, level by level, and fixes what comes up.
+
+**The rig**
+- Host and guest start as `Game.exe` with no arguments. The bot is in the mod, off unless the `SHREK2_BOT` environment
+  variable is set (`EnhancedPlayBot`, `EnhancedNav`, `EnhancedPlayLearn`, `EnhancedPlayRoutes`). It clicks through the menus:
+  - host: co-op, name, host, create, wait for a guest, start;
+  - guest: co-op, name, address, connect, Ready.
+- The host's bot follows per-level steps, then the level's breadcrumbs (pickups, cutscene triggers, save points) to the
+  exit. The steps are goto, touch, fight, pick, use, switch, jump, wait and exit: 970 steps for 17 maps, written from map
+  dumps, decompiled cutscene scripts and a public 100% longplay (https://www.youtube.com/watch?v=9iFR6qPLDI4).
+- The guest's bot walks to the host's hero.
+- Walking uses a map of the level made from the engine's traces, searched with A* spread over frames. The map:
+  - is a flood fill from the hero in cells of 48 units;
+  - allows a walk up of 35, a jump of 55, a double jump of 130 and a drop of 500, and gap jumps checked along the arc;
+  - marks ledges, and water and quicksand cells;
+  - has special ways for lily pads, bounce pads, vines, and climbs the bot learned. The game's `Mount` takes a ledge only
+    from some places and directions.
+- A long stall is a HOP: the hero is put at the point, and the log says it is the bot's limit, never a game fact.
+- Per run: each side's `Game.log` and native log, and a summary per level (steps, hops, downs, all-down, hidden/back,
+  gate timeouts, exceptions, guest fps).
+
+**Observations**
+- A Shrek 2 hero walks along the camera's axes, not the controller's (`KWHeroController.GetRotationForPawnMove`,
+  `bUseCameraAxesForPawnMove`). The first bot turned the controller and walked into rocks (`n2`).
+- A quiet test window loses the focus right after the menu map loads. The stock game then pauses itself
+  (`OnGameMinimize`), and the book's opening never goes on (`n1`). A test-only shim drops the focus-loss messages.
+  Players are not affected: their window gets the focus back.
+- **The guest's hero stayed hidden, still and without collision after every host cutscene**, from the mod's first commit on:
+  - `EnhancedGame.GHidden` was `array<bool>`, and writes into it were lost, so `ShowSecond` never ran;
+  - every night run logged "hidden" 30-269 times and "is back" 0 times;
+  - this was the owner's "guest stuck inside the stump when the host climbed the vine": the vine's cutscene `SWAMPSHIMMY`
+    hid him there.
+- A guest crashed on joining a level with an opening, twice in about 20 direct joins (`t1` 6_Hamlet, `v1` 1_Shreks_Swamp).
+  - The stack: a NULL read in `ATerrainInfo::UpdateVertices` <- `Update` <- `CheckComputeDataOnLoad` <- `ATerrainInfo::Render`.
+  - Ghidra: the faulting read is `TerrainMap->Mips(0).DataArray.Data` (a G16 heightmap), right after its lazy loader's
+    `Load()`. The pointer is NULL because the old level's lazy loaders are already detached.
+  - The menu maps have no `TerrainInfo`. The terrain is the network level's, drawn for the first time by the loading screen
+    (`PaintProgress`) on the way out of it.
+  - The mod's `PaintProgress` skip failed for two reasons:
+    - the host sends `ClientIntroFirst` the moment the guest is in, before the guest's `PlayerTick` has set the
+      network-client flag that the skip reads (lost on 4 of 7 intro trips of `t1`);
+    - the layer kept the flag as `GetTickCount() | 1` and tested `GetTickCount() - flag < 10000` unsigned. A draw in the
+      same timer tick, with an even tick count, gave 0xFFFFFFFF, and the skip failed (`r2` crashed with the first fix alone).
+- Calling `Super.CM(S)` from an override crashed the host (`k1`, `UObject::CallFunction+0x2a`):
+  - the stub packages have `KWGame.KWPawnNative.CM`, the game's `KWGame.u` does not;
+  - at load, `Game.log` says "Warning: Missing Function KWGame.KWPawnNative.CM", and the reference is NULL;
+  - even an empty override imports the parent function as missing (`q1`).
+- Hanging on vines and ledges (`KWPawn` state `MountHanging`) is not simulated. For a guest's hero it runs on the server
+  and reads `ShimmyControlRight`/`ShimmyControlUp`, which only `ShPlayerInput` sets, on the player's own machine. The
+  guest's input class never set or sent them, so a guest could not move along a vine or climb up a ledge. Found by
+  reading the code.
+- `KWGame.CameraTrigger.Activate` sets the camera of `KWHeroController(Level.PlayerHeroActor.Controller)`. For a guest's hero
+  the layer answers with the guest, whose controller is not a `KWHeroController`: the host's log says "Main player's
+  controller isn't a kwHeroController". Camera triggers per map: 4_FGM_PIB 5, 6_Hamlet_Mine 2, 7_Prison_Donkey 1.
+- The guest's chase camera had one size for every hero. The stock camera takes each hero's `CameraSetStandard`:
+  - Mongo 600 back, look-at offset -200,20,250;
+  - Shrek 170 back, -15,15,75;
+  - Donkey 130, Puss 100.
+
+  In 10_Castle_Siege the guest's camera was inside Mongo.
+- A lily pad is a mount (`AmbientLily`, `MountAction` 3), and lily and bounce pads throw a hero with `PHYS_Projectile`, the
+  climb physics too.
+  - `KWPawn.Mounting.BeginState` switches `bPhysicsAnimUpdate` off, the only place in the game that does. Only
+    `MountFinish` and `CancelMount` switch it back on.
+  - The climb watch of 2026-11-21 cut lily mounts short (19 drops in `n3`). That left the movement animation off for good:
+    the T pose the owner saw.
+- Gates were set on cutscene triggers whose event ends in `_OFF`, where no scene plays. Both players were held up to 90 s
+  (Hunt part 1 `Cut_Hunt_ExplosiveMush_OFF`; the swamp has five such triggers).
+- The level restarted when the guest was down and the host's own cutscene began (`h5`). The host has no pawn during his
+  cutscene and was left out of the count, so "everybody is down" was the guest alone.
+- Lifts and platforms: the owner's rule is that objects that move the hero fire when both stand on them. Found in the map
+  dumps:
+  - 8_Prison_PIB `Barrel_Across`, `Round_Move`;
+  - 10_Castle_Siege `FlyingFountain`, bridge steps;
+  - 9_Prison_Shrek `Falling_Ledge`;
+  - 6_Hamlet_Mine, two stand movers.
+- Stock log noise, harmless:
+  - on guests, `Engine.Actor.CM:001A Accessed None`, about 3,000 lines per tour: the stock debug `CM()` reads
+    `Level.PlayerHeroActor`, None on a client;
+  - on the host, `ShHeroPawn.IsFighting` and `ShHeroPawn.TakeDamage` when the host's hero has no Shrek controller (his
+    cutscene, Donkey's level).
+
+**Done** (all in `1ef07c5`)
+- `GHidden` is `array<byte>`, and a safety net in `ManageOne` shows a hero left hidden. `v2` (from the menu, the owner's
+  case): `SWAMPSHIMMY` hid the guest at t=440, and he was back on top of the stump next to the host at t=442.
+- Join crash:
+  - the network-client flag is set before the trip (`ClientIntroFirst`, `PreClientTravel`);
+  - the layer keeps the flag and its time apart and tests `(DWORD)(now - time) < 10000`;
+  - the first loading-screen draws are logged.
+- `EnhancedInput` sends the sideways and forward keys on change (`ServerShimmy`). The server sets them on its copy of the
+  hero and tells the guest that his hero hangs (`bHangSrv`).
+- `GuestCamTick` (10 Hz) finds the camera trigger each guest's hero stands in and sends its values (`ClientCamTrigger`).
+  The chase camera uses the hero's own `CameraSetStandard`.
+- Lift gates: a touch trigger standing on the mover its event moves, or a mover that starts when stood on, fires when every
+  player stands on it at once, or 90 s after the first one did (`GateTimeout`).
+- Gates skip `_OFF` triggers. The all-down check counts every player and needs each one in the world and down.
+- The climb watch counts only a hero that stays put (under 4 units) for 1 s. `AnimWatch` on both machines switches the
+  movement animation back on after 1.5 s outside a climb.
+
+**Runs**
+- Tour `t1` (13 levels x 7 min, before the crash fix): every level loaded and was played in co-op, and hidden/back were
+  balanced on every level. One guest crash (6_Hamlet). Most downs are the bots' weak fighting:
+
+  | Level | Steps | Hops | Downs | All down | Hidden/back | Gate timeouts | Exceptions | Guest fps |
+  |---|---|---|---|---|---|---|---|---|
+  | 3_The_Hunt_Part2 | 18 | 0 | 14 | 0 | 1/1 | 0 | 0 | 64 |
+  | 3_The_Hunt_Part3 | 6 | 0 | 1 | 1 | 0/0 | 0 | 0 | 29 |
+  | 3_The_Hunt_Part4 | 30 | 3 | 0 | 0 | 2/2 | 1 | 0 | 64 |
+  | 4_FGM_PIB | 17 | 6 | 0 | 0 | 0/0 | 0 | 0 | 67 |
+  | 5_FGM_Donkey | 10 | 0 | 1 | 0 | 0/0 | 0 | 0 | 63 |
+  | 6_Hamlet | 10 | 0 | 1 | 1 | 0/0 | 0 | 2 (guest crash) | - |
+  | 6_Hamlet_End | 26 | 2 | 1 | 1 | 0/0 | 0 | 0 | 60 |
+  | 6_Hamlet_Mine | 26 | 3 | 1 | 0 | 1/1 | 0 | 0 | 62 |
+  | 7_Prison_Donkey | 20 | 1 | 1 | 1 | 0/0 | 0 | 0 | 46 |
+  | 8_Prison_PIB | 12 | 1 | 1 | 1 | 0/0 | 0 | 0 | 60 |
+  | 9_Prison_Shrek | 100 | 3 | 8 | 4 | 3/3 | 0 | 0 | 64 |
+  | 10_Castle_Siege | 5 | 1 | 0 | 0 | 0/0 | 1 | 0 | 62 |
+  | 11_FGM_Battle | 22 | 2 | 5 | 2 | 0/0 | 0 | 0 | 51 |
+
+- Join loop `s` (after the crash fix, 2026-11-22 09:08-09:37). The summary, with the note "(1000 = a Critical Error)"
+  cut from each line:
+
+  ```
+  joinloop 2026-11-22 09:08, 2 rounds over 1_Shreks_Swamp 6_Hamlet 4_FGM_PIB 7_Prison_Donkey 8_Prison_PIB 9_Prison_Shrek 10_Castle_Siege 11_FGM_Battle
+  s1-1_Shreks_Swamp : ok | intro trips 1, skips logged 1, drawn with lapsed flag 0, back-hops 5, exceptions 0, missing imports 0 | host alive=True  guest alive=True after 173 s
+  s2-6_Hamlet : ok | intro trips 1, skips logged 1, drawn with lapsed flag 0, back-hops 5, exceptions 0, missing imports 0 | host alive=True  guest alive=True after 173 s
+  s3-4_FGM_PIB : ok | intro trips 1, skips logged 1, drawn with lapsed flag 0, back-hops 5, exceptions 0, missing imports 0 | host alive=True  guest alive=True after 173 s
+  s4-7_Prison_Donkey : ok | intro trips 1, skips logged 1, drawn with lapsed flag 0, back-hops 5, exceptions 0, missing imports 0 | host alive=True  guest alive=True after 174 s
+  s5-8_Prison_PIB : ok | intro trips 1, skips logged 1, drawn with lapsed flag 0, back-hops 5, exceptions 0, missing imports 0 | host alive=True  guest alive=True after 173 s
+  s6-9_Prison_Shrek : ok | intro trips 2, skips logged 2, drawn with lapsed flag 0, back-hops 10, exceptions 0, missing imports 0 | host alive=True  guest alive=True after 174 s
+  s7-10_Castle_Siege : ok | intro trips 1, skips logged 1, drawn with lapsed flag 0, back-hops 5, exceptions 0, missing imports 0 | host alive=True  guest alive=True after 173 s
+  s8-11_FGM_Battle : ok | intro trips 3, skips logged 3, drawn with lapsed flag 0, back-hops 15, exceptions 0, missing imports 0 | host alive=True  guest alive=True after 173 s
+  ```
+
+  The run before it (`r`) failed on 6_Hamlet: the flag had lapsed, Critical Error on the guest.
+- Single checks on the final build, before the push:
+  - camera triggers (7_Prison_Donkey, 4_FGM_PIB screenshots) and Mongo's camera (10_Castle_Siege screenshot);
+  - lift gates in 8_Prison_PIB (two) and 6_Hamlet_Mine (`KWMover3`);
+  - 61 lily hops with no T pose and no repair by the animation watch;
+  - the guest's bot followed the host through the swamp for 15 minutes with 0 hops.
+
+**Derived**
+- In this engine build, writes into an `array<bool>` are lost and `array<byte>` keeps them. This is from one array
+  (`GHidden`), not a test of the VM.
+- After any build, a "Warning: Missing" line in any `Game.log` is a NULL reference waiting to crash. The rig counts those
+  lines and "Critical:" lines per run. Never override a function whose nearest definition is in a stub-only class.
+- Every stock state that runs on the server for a guest's hero and reads input fields needs those fields sent from the
+  guest's machine.
+
+**Unknowns** (not run before the push)
+- The hanging keys on a real vine: no guest has hung on one in a run yet. The guest's machine still shows no hanging pose
+  of his own hero, because the state runs only on the server.
+- The bot on Hunt part 1's bounce pad (`BounceFungus3`).
+- Why 10_Castle_Siege and 9_Prison_Shrek found 0 lift gates. The log of rejected candidates is in the build but was not run.
+- The full tour has not been repeated on the final commit.
+- No game run of the exact files in the setup rebuilt on 2026-11-22.
