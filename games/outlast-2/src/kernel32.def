@@ -18,4 +18,5 @@ EXPORTS
     VirtualAlloc
     VirtualFree
     VirtualProtect
+    VirtualQuery
     WriteFile

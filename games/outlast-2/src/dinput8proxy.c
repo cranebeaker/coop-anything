@@ -193,14 +193,67 @@ typedef struct { void** Data; int Num; int Max; } CoopTArray;
 static BYTE* g_moduleBase = NULL;
 
 // Copies an FNameEntry's ANSI chars into out. Returns 0 if the entry looks unusable.
+static int NameFromEntry(void* entry, char* out, int cap);
+
+typedef struct _COOP_MBI {
+    void*     BaseAddress;
+    void*     AllocationBase;
+    DWORD     AllocationProtect;
+    DWORD     __alignment1;
+    uintptr_t RegionSize;
+    DWORD     State;
+    DWORD     Protect;
+    DWORD     Type;
+    DWORD     __alignment2;
+} COOP_MBI;
+__declspec(dllimport) uintptr_t __stdcall VirtualQuery(const void*, COOP_MBI*, uintptr_t);
+
+#define COOP_MEM_COMMIT 0x1000
+#define COOP_READABLE (0x02 /*READONLY*/ | 0x04 /*READWRITE*/ | 0x20 /*EXECUTE_READ*/ | 0x40 /*EXECUTE_READWRITE*/ | 0x08 /*WRITECOPY*/ | 0x80 /*EXECUTE_WRITECOPY*/)
+
+// Bytes readable from p within its own committed region, 0 if p is not readable at all.
+// A cheap alignment test is not enough: the field-offset walk dereferenced an aligned
+// non-null garbage pointer and took the game down with it (exit code 3). But requiring a
+// fixed large span is also wrong - a short FName entry can sit at the end of a region,
+// and demanding 64 bytes rejected almost every name. So callers ask how much is there.
+static uintptr_t ReadableBytes(const void* p)
+{
+    COOP_MBI mbi;
+    uintptr_t v = (uintptr_t)p;
+    if (v < 0x10000) return 0;
+    if (VirtualQuery(p, &mbi, sizeof(mbi)) != sizeof(mbi)) return 0;
+    if (mbi.State != COOP_MEM_COMMIT) return 0;
+    if (!(mbi.Protect & COOP_READABLE)) return 0;
+    if (mbi.Protect & 0x100 /*PAGE_GUARD*/) return 0;
+    return ((uintptr_t)mbi.BaseAddress + mbi.RegionSize) - v;
+}
+
+static int Readable(const void* p, uintptr_t size)
+{
+    if (((uintptr_t)p & 7) != 0) return 0;
+    return ReadableBytes(p) >= size;
+}
+
+static int PlausiblePointer(void* p)
+{
+    /* a UObject read reaches Name at +0x50 and Class at +0x58 */
+    return Readable(p, 0x60);
+}
+
+// Copies an FNameEntry's ANSI chars into out. Returns 0 if the entry looks unusable.
 static int NameFromEntry(void* entry, char* out, int cap)
 {
-    if (!entry) return 0;
+    /* No alignment requirement here: FNameEntry blocks are sized by string length and
+       are not all 8-aligned, and demanding 8-alignment rejected ~90% of the name table. */
+    uintptr_t avail = ReadableBytes(entry);
+    if (avail < FNAME_STR_OFF + 2) return 0;              /* index + at least one char */
     int index = *(int*)((BYTE*)entry + 8);
-    if (index & 1) return 0;                      /* wide name: not needed for this check */
+    if (index & 1) return 0;                              /* wide name: not needed here */
     const char* src = (const char*)entry + FNAME_STR_OFF;
+    int room = (int)(avail - FNAME_STR_OFF);
+    if (room > cap - 1) room = cap - 1;
     int i = 0;
-    while (i < cap - 1 && src[i] >= 0x20 && src[i] < 0x7F) { out[i] = src[i]; i++; }
+    while (i < room && src[i] >= 0x20 && src[i] < 0x7F) { out[i] = src[i]; i++; }
     out[i] = '\0';
     return i > 0;
 }
@@ -236,12 +289,470 @@ static void ProbeNameOffsets(const char* label, void* obj, CoopTArray* names)
     }
 }
 
+
+// Writes an unsigned decimal into out (no NUL) and returns the number of chars written.
+static int u32_to_dec(unsigned int v, char* out)
+{
+    char tmp[12];
+    int n = 0;
+    if (v == 0) { out[0] = '0'; return 1; }
+    while (v && n < 12) { tmp[n++] = (char)('0' + (v % 10u)); v /= 10u; }
+    for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+    return n;
+}
+
+
+// Scores every 4-byte slot in a UObject header as a candidate FName index field, across
+// many live objects from GObjects. The right offset resolves to a printable name for
+// almost every object AND yields thousands of distinct names; a wrong offset (a float,
+// a counter, a pointer half) either fails to resolve or collapses to a few values.
+// With GNames.Num < 65536 a 64 Kbit bitmap counts distinct indices exactly.
+#define PROBE_OBJECTS 8192
+static unsigned char g_idxSeen[8192]; /* 65536 bits */
+
+
+static void FindNameOffset(CoopTArray* names, CoopTArray* objs)
+{
+    char buf[128];
+    char line[256];
+    int bestOff = -1, bestDistinct = 0, bestValid = 0;
+
+    if (!names->Data || !objs->Data || objs->Num <= 0) {
+        log_write("[NAMEOFF] globals not readable; skipping.");
+        return;
+    }
+    int total = objs->Num < PROBE_OBJECTS ? objs->Num : PROBE_OBJECTS;
+
+    log_write("[NAMEOFF] scoring candidate FName offsets over live objects:");
+    for (int off = 0x08; off <= 0x80; off += 4) {
+        for (int z = 0; z < (int)sizeof(g_idxSeen); z++) g_idxSeen[z] = 0;
+        int valid = 0, distinct = 0, seen = 0;
+        for (int i = 0; i < total; i++) {
+            void* obj = objs->Data[i];
+            if (!PlausiblePointer(obj)) continue;
+            seen++;
+            int idx = *(int*)((BYTE*)obj + off);
+            if (idx < 0 || idx >= names->Num) continue;
+            if (!NameByIndex(names, idx, buf, sizeof(buf))) continue;
+            valid++;
+            unsigned u = (unsigned)idx;
+            if (!(g_idxSeen[u >> 3] & (1u << (u & 7)))) {
+                g_idxSeen[u >> 3] |= (unsigned char)(1u << (u & 7));
+                distinct++;
+            }
+        }
+        if (seen == 0) break;
+        /* report as: offset, valid-of-seen, distinct */
+        int i = 0;
+        const char* pre = "[NAMEOFF]  +0x";
+        while (pre[i]) { line[i] = pre[i]; i++; }
+        line[i++] = "0123456789ABCDEF"[(off >> 4) & 0xF];
+        line[i++] = "0123456789ABCDEF"[off & 0xF];
+        const char* mid = "  valid=";
+        for (int k = 0; mid[k]; k++) line[i++] = mid[k];
+        i += u32_to_dec(valid, line + i);
+        const char* mid2 = "/";
+        for (int k = 0; mid2[k]; k++) line[i++] = mid2[k];
+        i += u32_to_dec(seen, line + i);
+        const char* mid3 = "  distinct=";
+        for (int k = 0; mid3[k]; k++) line[i++] = mid3[k];
+        i += u32_to_dec(distinct, line + i);
+        line[i] = '\0';
+        log_write(line);
+
+        /* winner must resolve for nearly every object, not just many of them */
+        if (valid * 20 >= seen * 19 && distinct > bestDistinct) {
+            bestDistinct = distinct; bestOff = off; bestValid = valid;
+        }
+    }
+
+    if (bestOff < 0) {
+        log_write("[NAMEOFF] INCONCLUSIVE: no offset resolved for >=95% of objects.");
+        return;
+    }
+    {
+        int i = 0;
+        const char* pre = "[NAMEOFF] BEST = +0x";
+        while (pre[i]) { line[i] = pre[i]; i++; }
+        line[i++] = "0123456789ABCDEF"[(bestOff >> 4) & 0xF];
+        line[i++] = "0123456789ABCDEF"[bestOff & 0xF];
+        const char* mid = " with distinct=";
+        for (int k = 0; mid[k]; k++) line[i++] = mid[k];
+        i += u32_to_dec(bestDistinct, line + i);
+        line[i] = '\0';
+        log_write(line);
+    }
+    /* Name the first objects at the winning offset. UE3 creates its core classes first,
+       so these should read like engine class/package names, not like noise. */
+    log_write("[NAMEOFF] first live objects at that offset:");
+    {
+        int shown = 0;
+        for (int i = 0; i < total && shown < 12; i++) {
+            void* obj = objs->Data[i];
+            if (!PlausiblePointer(obj)) continue;
+            int idx = *(int*)((BYTE*)obj + bestOff);
+            if (!NameByIndex(names, idx, buf, sizeof(buf))) continue;
+            int j = 0;
+            const char* pre = "[NAMEOFF]   [";
+            while (pre[j]) { line[j] = pre[j]; j++; }
+            j += u32_to_dec(i, line + j);
+            line[j++] = ']'; line[j++] = ' ';
+            for (int k = 0; buf[k] && j < 240; k++) line[j++] = buf[k];
+            line[j] = '\0';
+            log_write(line);
+            shown++;
+        }
+    }
+}
+
+
+// ================= Object naming (offsets confirmed in-game, see NOTES section 13) ====
+#define UOBJECT_NAME_OFF  0x50   /* FName index; 8192/8192 objects resolve, 5765 distinct */
+#define USTRUCT_SUPER_OFF 0x80   /* UStruct::SuperField, per the GObjects IsA() walk      */
+
+static CoopTArray* g_names = NULL;
+static CoopTArray* g_objects = NULL;
+
+static const char* ObjName(void* obj, char* out, int cap)
+{
+    if (!PlausiblePointer(obj) || !g_names) return NULL;
+    int idx = *(int*)((BYTE*)obj + UOBJECT_NAME_OFF);
+    return NameByIndex(g_names, idx, out, cap);
+}
+
+static int StrEq(const char* a, const char* b)
+{
+    while (*a && *b) { if (*a != *b) return 0; a++; b++; }
+    return *a == *b;
+}
+
+static void AppendStr(char* line, int* i, const char* s, int cap)
+{
+    for (int k = 0; s[k] && *i < cap - 1; k++) line[(*i)++] = s[k];
+}
+
+// Finds the UClass object with this name by scanning GObjects. Returns NULL if absent.
+static void* FindClassObject(const char* className)
+{
+    char nbuf[128], cbuf[128];
+    if (!g_objects || !g_objects->Data) return NULL;
+    for (int i = 0; i < g_objects->Num; i++) {
+        void* obj = g_objects->Data[i];
+        if (!PlausiblePointer(obj)) continue;
+        const char* n = ObjName(obj, nbuf, sizeof(nbuf));
+        if (!n || !StrEq(n, className)) continue;
+        void* cls = *(void**)((BYTE*)obj + UOBJECT_CLASS_OFF);
+        const char* cn = ObjName(cls, cbuf, sizeof(cbuf));
+        if (cn && StrEq(cn, "Class")) return obj;   /* the class itself, not an instance */
+    }
+    return NULL;
+}
+
+// Calibrates UStruct::Children and UField::Next by walking a known class and keeping the
+// offset pair that produces the longest chain of nameable objects. Same principle as the
+// FName offset scorer: assume no layout, report what the layout turns out to be.
+static void FindFieldOffsets(const char* probeClass)
+{
+    char buf[128], line[256];
+    void* cls = FindClassObject(probeClass);
+    int bestChild = -1, bestNext = -1, bestLen = 0;
+
+    if (!cls) {
+        int i = 0; line[0] = '\0';
+        AppendStr(line, &i, "[FIELDS] class not found in GObjects: ", sizeof(line));
+        AppendStr(line, &i, probeClass, sizeof(line));
+        line[i] = '\0'; log_write(line);
+        return;
+    }
+    log_hex("[FIELDS] probe class object: ", (uintptr_t)cls);
+
+    for (int childOff = 0x58; childOff <= 0xD0; childOff += 8) {
+        void* first = *(void**)((BYTE*)cls + childOff);
+        if (!PlausiblePointer(first)) continue;
+        if (!ObjName(first, buf, sizeof(buf))) continue;
+        for (int nextOff = 0x38; nextOff <= 0x90; nextOff += 8) {
+            int len = 0;
+            void* node = first;
+            while (PlausiblePointer(node) && len < 4096) {
+                if (!ObjName(node, buf, sizeof(buf))) break;
+                len++;
+                void* nxt = *(void**)((BYTE*)node + nextOff);
+                if (nxt == node) break;             /* self-loop: wrong offset */
+                node = nxt;
+            }
+            if (len > bestLen) { bestLen = len; bestChild = childOff; bestNext = nextOff; }
+        }
+    }
+
+    if (bestLen < 2) { log_write("[FIELDS] INCONCLUSIVE: no offset pair walked a field chain."); return; }
+    {
+        int i = 0; line[0] = '\0';
+        AppendStr(line, &i, "[FIELDS] BEST Children=+0x", sizeof(line));
+        line[i++] = "0123456789ABCDEF"[(bestChild >> 4) & 0xF];
+        line[i++] = "0123456789ABCDEF"[bestChild & 0xF];
+        AppendStr(line, &i, " Next=+0x", sizeof(line));
+        line[i++] = "0123456789ABCDEF"[(bestNext >> 4) & 0xF];
+        line[i++] = "0123456789ABCDEF"[bestNext & 0xF];
+        AppendStr(line, &i, " chain=", sizeof(line));
+        i += u32_to_dec((unsigned)bestLen, line + i);
+        line[i] = '\0'; log_write(line);
+    }
+    /* Name the first members so a human can see whether this really is the class body. */
+    {
+        void* node = *(void**)((BYTE*)cls + bestChild);
+        for (int k = 0; k < 14 && PlausiblePointer(node); k++) {
+            char cbuf[128];
+            if (!ObjName(node, buf, sizeof(buf))) break;
+            void* ncls = *(void**)((BYTE*)node + UOBJECT_CLASS_OFF);
+            const char* cn = ObjName(ncls, cbuf, sizeof(cbuf));
+            int i = 0; line[0] = '\0';
+            AppendStr(line, &i, "[FIELDS]   ", sizeof(line));
+            AppendStr(line, &i, buf, sizeof(line));
+            AppendStr(line, &i, " : ", sizeof(line));
+            AppendStr(line, &i, cn ? cn : "?", sizeof(line));
+            line[i] = '\0'; log_write(line);
+            node = *(void**)((BYTE*)node + bestNext);
+        }
+    }
+}
+
+
+// ================= UProperty::Offset calibration + the offsets the sync layer needs ====
+#define USTRUCT_CHILDREN_OFF 0x88   /* confirmed: walking Object gives its 401 members   */
+#define UFIELD_NEXT_OFF      0x68   /* confirmed: OLHero chain walks 1805 members        */
+#define USTRUCT_PROPSIZE_OFF 0x90   /* PropertiesSize = Offset + ElementSize*ArrayDim (0x50D37) */
+/* UProperty, from code: 0x50D37 computes PropertiesSize from these three in one run, and
+   ProcessEvent's parm walk reads flags at +0x78 then `movsxd r8,[rbx+0x94]`.
+   These structs are packed to 4, so +0x94 is NOT 8-aligned: read it unaligned and never
+   let a C struct re-pad it. PropertyFlags is 64-bit; the low dword alone loses flags. */
+#define UPROP_ARRAYDIM_OFF   0x70   /* int32  */
+#define UPROP_ELEMSIZE_OFF   0x74   /* int32  */
+#define UPROP_FLAGS_OFF      0x78   /* uint64 */
+#define UPROP_OFFSET_OFF     0x94   /* int32, signed, read with movsxd */
+
+static int EndsWithProperty(const char* n)
+{
+    int len = 0;
+    while (n[len]) len++;
+    if (len < 8) return 0;
+    const char* suf = "Property";
+    for (int i = 0; i < 8; i++) if (n[len - 8 + i] != suf[i]) return 0;
+    return 1;
+}
+
+static int IsPropertyNode(void* node, char* cbuf, int cap)
+{
+    void* cls = *(void**)((BYTE*)node + UOBJECT_CLASS_OFF);
+    const char* cn = ObjName(cls, cbuf, cap);
+    return cn && EndsWithProperty(cn);
+}
+
+// Verifies UProperty::Offset = +0x94 against the class it is given, instead of searching.
+// A blind search is not safe here: scoring by "distinct and in range" alone picked +0x40,
+// which is a per-export identifier, and produced Location and Rotation 11 bytes apart -
+// impossible for a 12-byte FVector. The real test is structural: field extents, computed
+// as Offset + ElementSize*ArrayDim, must not overlap and must fit inside PropertiesSize.
+static int VerifyOffsetField(void* cls)
+{
+    char nbuf[128], cbuf[128], line[256];
+    int propsSize = *(int*)((BYTE*)cls + USTRUCT_PROPSIZE_OFF);
+    int props = 0, inRange = 0, maxEnd = 0;
+
+    log_hex("[PROPOFF] PropertiesSize: ", (uintptr_t)(unsigned)propsSize);
+    void* node = *(void**)((BYTE*)cls + USTRUCT_CHILDREN_OFF);
+    for (int k = 0; k < 4096 && PlausiblePointer(node); k++) {
+        if (!ObjName(node, nbuf, sizeof(nbuf))) break;
+        if (IsPropertyNode(node, cbuf, sizeof(cbuf))) {
+            props++;
+            int off  = *(int*)((BYTE*)node + UPROP_OFFSET_OFF);
+            int dim  = *(int*)((BYTE*)node + UPROP_ARRAYDIM_OFF);
+            int esz  = *(int*)((BYTE*)node + UPROP_ELEMSIZE_OFF);
+            int end  = off + (dim > 0 ? dim : 1) * (esz > 0 ? esz : 1);
+            if (off >= 0 && propsSize > 0 && end <= propsSize) inRange++;
+            if (end > maxEnd) maxEnd = end;
+        }
+        node = *(void**)((BYTE*)node + UFIELD_NEXT_OFF);
+    }
+    int i = 0; line[0] = '\0';
+    AppendStr(line, &i, "[PROPOFF] properties=", sizeof(line));
+    i += u32_to_dec((unsigned)props, line + i);
+    AppendStr(line, &i, " fitting PropertiesSize=", sizeof(line));
+    i += u32_to_dec((unsigned)inRange, line + i);
+    AppendStr(line, &i, " maxFieldEnd=", sizeof(line));
+    i += u32_to_dec((unsigned)maxEnd, line + i);
+    line[i] = '\0'; log_write(line);
+    log_write(props > 0 && inRange == props
+              ? "[PROPOFF] CONFIRMED: every field fits inside PropertiesSize."
+              : "[PROPOFF] WARNING: some fields fall outside PropertiesSize.");
+    return UPROP_OFFSET_OFF;
+}
+
+// Reports the instance offset of the properties the sync layer actually needs, walking
+// the class and all its parents. Read-only: it reports, it does not touch game state.
+static void ReportSyncProperties(const char* className, int propOff)
+{
+    static const char* kWanted[] = {
+        "Location", "Rotation", "Velocity", "Physics", "Role", "RemoteRole", "Base",
+        "Health", "HealthMax", "PreciseHealth", "Stamina", "CamcorderState",
+        "bMicrophoneActive", "bIsCrouched", "Controller", "Pawn", 0
+    };
+    char nbuf[128], cbuf[128], snbuf[128], line[256];
+    void* cls = FindClassObject(className);
+    if (!cls || propOff < 0) { log_write("[SYNC] cannot report (class or offset unknown)."); return; }
+
+    int i0 = 0; line[0] = '\0';
+    AppendStr(line, &i0, "[SYNC] property offsets for ", sizeof(line));
+    AppendStr(line, &i0, className, sizeof(line));
+    AppendStr(line, &i0, " and parents:", sizeof(line));
+    line[i0] = '\0'; log_write(line);
+
+    void* cur = cls;
+    for (int depth = 0; depth < 12 && PlausiblePointer(cur); depth++) {
+        const char* sn = ObjName(cur, snbuf, sizeof(snbuf));
+        if (!sn) break;
+        void* node = *(void**)((BYTE*)cur + USTRUCT_CHILDREN_OFF);
+        for (int k = 0; k < 4096 && PlausiblePointer(node); k++) {
+            const char* n = ObjName(node, nbuf, sizeof(nbuf));
+            if (!n) break;
+            if (IsPropertyNode(node, cbuf, sizeof(cbuf))) {
+                for (int w = 0; kWanted[w]; w++) {
+                    if (StrEq(n, kWanted[w])) {
+                        int v = *(int*)((BYTE*)node + propOff);
+                        int i = 0; line[0] = '\0';
+                        AppendStr(line, &i, "[SYNC]   ", sizeof(line));
+                        AppendStr(line, &i, snbuf, sizeof(line));
+                        AppendStr(line, &i, "::", sizeof(line));
+                        AppendStr(line, &i, nbuf, sizeof(line));
+                        AppendStr(line, &i, " : ", sizeof(line));
+                        AppendStr(line, &i, cbuf, sizeof(line));
+                        AppendStr(line, &i, " @ +0x", sizeof(line));
+                        line[i++] = "0123456789ABCDEF"[(v >> 12) & 0xF];
+                        line[i++] = "0123456789ABCDEF"[(v >> 8) & 0xF];
+                        line[i++] = "0123456789ABCDEF"[(v >> 4) & 0xF];
+                        line[i++] = "0123456789ABCDEF"[v & 0xF];
+                        line[i] = '\0'; log_write(line);
+                        break;
+                    }
+                }
+            }
+            node = *(void**)((BYTE*)node + UFIELD_NEXT_OFF);
+        }
+        cur = *(void**)((BYTE*)cur + USTRUCT_SUPER_OFF);
+    }
+}
+
+
+// ================= GWorld -> Levels -> Actors (offsets confirmed statically) ===========
+// Evidence: GWorld has 3588 refs and only 7 writes; the stored value receives
+// UObject::ObjectFlags at +0x18. The nested loop at RVA 0x0017A490-0x0017A50D walks
+// Levels then each level's Actors. See NOTES.md section 14.
+#define GWORLD_RVA            0x0219C390
+#define UWORLD_LEVELS_DATA    0x78   /* TArray<ULevel*> */
+#define UWORLD_LEVELS_NUM     0x80
+#define UWORLD_PERSISTENT_LVL 0x88
+#define ULEVEL_ACTORS_DATA    0x68   /* TTransArray<AActor*> */
+#define ULEVEL_ACTORS_NUM     0x70
+
+// Finds the local player's pawn by class name, walking every loaded level. Read-only.
+// Actors arrays are sparse, so every element is null-checked (the engine's own fast loop
+// at 0x0017A4D0 does not, but its callers guarantee what we cannot).
+static void* FindActorByClass(const char* wantClass, int* outCount)
+{
+    char cbuf[128], nbuf[128];
+    void* found = NULL;
+    int total = 0;
+    if (!g_moduleBase) return NULL;
+    void* world = *(void**)(g_moduleBase + GWORLD_RVA);
+    if (!Readable(world, UWORLD_PERSISTENT_LVL + 8)) { log_write("[WORLD] GWorld is null or unreadable (no map loaded yet)."); return NULL; }
+    log_hex("[WORLD] GWorld: ", (uintptr_t)world);
+
+    void** levels = *(void***)((BYTE*)world + UWORLD_LEVELS_DATA);
+    int levelCount = *(int*)((BYTE*)world + UWORLD_LEVELS_NUM);
+    log_hex("[WORLD] Levels.Num: ", (uintptr_t)(unsigned)levelCount);
+    if (levelCount < 0 || levelCount > 4096) return NULL;
+    if (!Readable(levels, (uintptr_t)levelCount * 8)) { log_write("[WORLD] Levels.Data unreadable."); return NULL; }
+
+    for (int li = 0; li < levelCount; li++) {
+        void* level = levels[li];
+        if (!Readable(level, ULEVEL_ACTORS_NUM + 8)) continue;
+        void** actors = *(void***)((BYTE*)level + ULEVEL_ACTORS_DATA);
+        int actorCount = *(int*)((BYTE*)level + ULEVEL_ACTORS_NUM);
+        if (actorCount < 0 || actorCount > 100000) continue;
+        if (!Readable(actors, (uintptr_t)actorCount * 8)) continue;
+        total += actorCount;
+        for (int ai = 0; ai < actorCount; ai++) {
+            void* actor = actors[ai];
+            if (!PlausiblePointer(actor)) continue;       /* sparse array: nulls expected */
+            void* cls = *(void**)((BYTE*)actor + UOBJECT_CLASS_OFF);
+            const char* cn = ObjName(cls, cbuf, sizeof(cbuf));
+            if (cn && StrEq(cn, wantClass) && !found) {
+                found = actor;
+                const char* an = ObjName(actor, nbuf, sizeof(nbuf));
+                char line[256]; int i = 0; line[0] = '\0';
+                AppendStr(line, &i, "[WORLD] found ", sizeof(line));
+                AppendStr(line, &i, wantClass, sizeof(line));
+                AppendStr(line, &i, " named ", sizeof(line));
+                AppendStr(line, &i, an ? nbuf : "?", sizeof(line));
+                line[i] = '\0'; log_write(line);
+                log_hex("[WORLD]   actor pointer: ", (uintptr_t)actor);
+            }
+        }
+    }
+    if (outCount) *outCount = total;
+    log_hex("[WORLD] actors scanned: ", (uintptr_t)(unsigned)total);
+    if (!found) {
+        char line[160]; int i = 0; line[0] = '\0';
+        AppendStr(line, &i, "[WORLD] no actor of class ", sizeof(line));
+        AppendStr(line, &i, wantClass, sizeof(line));
+        AppendStr(line, &i, " in any loaded level (expected in menu).", sizeof(line));
+        line[i] = '\0'; log_write(line);
+    }
+    return found;
+}
+
+// Logs what classes the loaded levels actually contain, so a human can see where the
+// session is (menu vs gameplay) without guessing from the absence of OLHero.
+static void SummariseWorld(void)
+{
+    char cbuf[128];
+    if (!g_moduleBase) return;
+    void* world = *(void**)(g_moduleBase + GWORLD_RVA);
+    if (!Readable(world, UWORLD_PERSISTENT_LVL + 8)) return;
+    void** levels = *(void***)((BYTE*)world + UWORLD_LEVELS_DATA);
+    int levelCount = *(int*)((BYTE*)world + UWORLD_LEVELS_NUM);
+    if (levelCount < 0 || levelCount > 4096 || !Readable(levels, (uintptr_t)levelCount * 8)) return;
+    log_write("[WORLD] first actor classes per level:");
+    for (int li = 0; li < levelCount && li < 4; li++) {
+        void* level = levels[li];
+        if (!Readable(level, ULEVEL_ACTORS_NUM + 8)) continue;
+        void** actors = *(void***)((BYTE*)level + ULEVEL_ACTORS_DATA);
+        int actorCount = *(int*)((BYTE*)level + ULEVEL_ACTORS_NUM);
+        if (actorCount < 0 || actorCount > 100000 || !Readable(actors, (uintptr_t)actorCount * 8)) continue;
+        int shown = 0;
+        for (int ai = 0; ai < actorCount && shown < 8; ai++) {
+            void* actor = actors[ai];
+            if (!PlausiblePointer(actor)) continue;
+            void* cls = *(void**)((BYTE*)actor + UOBJECT_CLASS_OFF);
+            const char* cn = ObjName(cls, cbuf, sizeof(cbuf));
+            if (!cn) continue;
+            char line[200]; int i = 0; line[0] = '\0';
+            AppendStr(line, &i, "[WORLD]   L", sizeof(line));
+            i += u32_to_dec((unsigned)li, line + i);
+            AppendStr(line, &i, " ", sizeof(line));
+            AppendStr(line, &i, cbuf, sizeof(line));
+            line[i] = '\0'; log_write(line);
+            shown++;
+        }
+    }
+}
+
 static void ReportEngineGlobals(void* pObject, void* pFunction)
 {
     char buf[128];
     if (!g_moduleBase) return;
     CoopTArray* names = (CoopTArray*)(g_moduleBase + GNAMES_RVA);
     CoopTArray* objs  = (CoopTArray*)(g_moduleBase + GOBJECTS_RVA);
+    g_names = names; g_objects = objs;
 
     log_write("[GLOBALS] --- verifying candidate GNames/GObjects addresses ---");
     log_hex("[GLOBALS] GNames.Data  : ", (uintptr_t)names->Data);
@@ -272,6 +783,20 @@ static void ReportEngineGlobals(void* pObject, void* pFunction)
     void* cls = *(void**)((BYTE*)pObject + UOBJECT_CLASS_OFF);
     log_hex("[GLOBALS] object->Class: ", (uintptr_t)cls);
     ProbeNameOffsets("[GLOBALS] class", cls, names);
+    FindNameOffset(names, objs);
+    FindFieldOffsets("Object");
+    FindFieldOffsets("OLHero");
+    {
+        void* actorCls = FindClassObject("Actor");
+        int propOff = actorCls ? VerifyOffsetField(actorCls) : -1;
+        ReportSyncProperties("OLHero", propOff);
+        ReportSyncProperties("OLPlayerController", propOff);
+    }
+    {
+        int n = 0;
+        SummariseWorld();
+        FindActorByClass("OLHero", &n);
+    }
     log_write("[GLOBALS] --- end ---");
 }
 

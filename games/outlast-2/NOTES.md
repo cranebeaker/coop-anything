@@ -589,3 +589,171 @@ builds and deploys.
 3. Resolve `OLHero` property offsets at runtime by walking `UClass.Children` from
    `GObjects`, using the names in §11 - do not hardcode offsets from the package tables.
 4. Only then wire the §7 sync stack to real pawn state.
+
+---
+
+## 13. Reflection layout resolved; player property offsets readable (2026-12-24)
+
+§10.1 is closed. The engine's own reflection data is now walkable at runtime, which is the
+only route to property offsets (§11.1 proved the packages do not carry them, and §13.4
+shows why package order could never substitute).
+
+### 13.1 Offsets (OBSERVED, this build only)
+
+| Class | Field | Offset | Width | How established |
+|---|---|---|---|---|
+| UObject | ObjectFlags | +0x18 | u64 | §10 |
+| UObject | Outer | +0x48 | ptr | static, medium confidence |
+| UObject | **Name** (FName index) | **+0x50** | i32 | live: 8192/8192 objects resolve, 5765 distinct |
+| UObject | Class | +0x58 | ptr | §10 |
+| UField | **Next** | **+0x68** | ptr | live walk + static (96 self-chase sites) |
+| UStruct | SuperField | +0x80 | ptr | static: `[+0x58]→+0x80` inlined IsA, 2346 sites |
+| UStruct | **Children** | **+0x88** | ptr | live walk + static, independently |
+| UStruct | PropertiesSize | +0x90 | i32 | static; live `maxFieldEnd == PropertiesSize` |
+| UProperty | ArrayDim | +0x70 | i32 | static |
+| UProperty | ElementSize | +0x74 | i32 | static: four sibling `Link` overrides differing only in `mov [rcx+0x74], 4/8/16/16` |
+| UProperty | PropertyFlags | +0x78 | **u64** | static; ProcessEvent tests CPF_Parm here |
+| UProperty | **Offset** | **+0x94** | i32 **signed** | static; verified live, see 13.3 |
+| UFunction | FunctionFlags | +0xD8 | u32 | §9 |
+| UFunction | Func (native ptr) | +0xF8 | ptr | static: `call qword ptr [rdi+0xf8]` at 0x7729F |
+
+The single strongest static site is **0x50D37**:
+`8b 43 74 / 0f af 43 70 / 03 83 94 00 00 00 / 41 89 85 90 00 00 00`
+= `PropertiesSize = Offset + ElementSize*ArrayDim`, pinning +0x70, +0x74, +0x90 and +0x94
+in one instruction run.
+
+### 13.2 Live confirmation of the walk
+
+Walking `Children`/`Next` from the class object:
+
+- class `Object` -> 401 members, named `ProfNodeEvent`, `GetStringFromGuid`, `CreateGuid`,
+  `GetEngineVersion` ... i.e. the real Core.Object body.
+- class `OLHero` -> 1805 members, named `NativeTouch`, `IsInMainMenu`,
+  `UpdateDifficultyBasedValues`, `MakeFootstepNoise`, `FellOutOfWorld` ...
+- `Actor` yields exactly **157** properties, matching the count read independently from
+  the cooked packages (§11).
+
+### 13.3 Player property offsets (OBSERVED, live)
+
+| Class::Property | Type | Offset |
+|---|---|---|
+| Actor::Location | StructProperty | **+0x0088** |
+| Actor::Rotation | StructProperty | **+0x0094** |
+| Actor::Physics | ByteProperty | +0x00C8 |
+| Actor::RemoteRole | ByteProperty | +0x00C9 |
+| Actor::Role | ByteProperty | +0x00CA |
+| Actor::Base | ObjectProperty | +0x00D8 |
+| Actor::Velocity | StructProperty | **+0x0194** |
+| Controller::Pawn | ObjectProperty | +0x0250 |
+| Pawn::Controller | ObjectProperty | +0x026C |
+| Pawn::bIsCrouched | BoolProperty | +0x0290 |
+| Pawn::Health | IntProperty | +0x0384 |
+| Pawn::HealthMax | IntProperty | +0x0388 |
+| OLHero::CamcorderState | ByteProperty | +0x68BD |
+| OLHero::bMicrophoneActive | BoolProperty | +0x68D0 |
+| OLHero::PreciseHealth | FloatProperty | +0x7F58 |
+
+Structural checks that make these trustworthy rather than merely plausible:
+
+- `Location` +0x88 -> `Rotation` +0x94 is exactly **12 bytes**, the size of an `FVector`.
+- `Physics`/`RemoteRole`/`Role` land on **consecutive bytes**, as byte properties should.
+- `Health` -> `HealthMax` is exactly **4 bytes**.
+- All **157/157** `Actor` fields fit inside `PropertiesSize`, and the largest field extent
+  (`Offset + ElementSize*ArrayDim`) is **584 = PropertiesSize exactly**.
+
+A note on §10.1's open question and the earlier doubt about `PropertiesSize`: `0x248` (584)
+*is* correct for `Actor`; the suspicion that it was too small for 157 properties was wrong,
+since bools pack into bitfields and bytes take one byte each.
+
+### 13.4 Two false positives worth recording
+
+Both were caught by a structural test, not by intuition, and both would have corrupted
+player state silently:
+
+1. **A blind "distinct and in range" search is not sufficient.** Scoring candidate offset
+   fields by "resolves for every property, values distinct" selected **+0x40**, which is a
+   per-export identifier (NetIndex-like), not an offset. It reported `Location` and
+   `Rotation` **11 bytes** apart - impossible for a 12-byte vector. The scorer now verifies
+   field extents against `PropertiesSize` instead of searching.
+2. **An even weaker version picked +0x4C**, a constant field: every property of every
+   class reported `+0x021D`. Distinctness was added only after that.
+
+### 13.5 Handling rules (from the code, ignore at your peril)
+
+- **These structs are packed to 4.** `UProperty::Offset` at +0x94 is *not* 8-aligned. Use
+  unaligned reads; do not model them as a padded C struct.
+- **`PropertyFlags` is 64-bit.** Reading only the low dword drops every flag above bit 31.
+- `Offset` is read by the engine with `movsxd`: it is a **signed** int.
+- A field's size is `ArrayDim * ElementSize`. `ElementSize` alone under-copies static arrays.
+- `BoolProperty` offsets point at the containing dword, not a bit - the bit position lives
+  in the property and has **not** been resolved yet. Do not write bools using these offsets.
+
+---
+
+## 14. GWorld and actor enumeration (2026-12-24)
+
+Confirmed statically; the walk is implemented in `dinput8proxy.c` and runs read-only.
+
+```
+GWorld                  = *(UWorld**)(base + 0x0219C390)
+UWorld::Levels          = TArray<ULevel*>      Data +0x78, Num +0x80, (Max +0x84)
+UWorld::PersistentLevel = ULevel*                   +0x88
+ULevel::Actors          = TTransArray<AActor*> Data +0x68, Num +0x70, (Max +0x74)
+```
+
+Evidence: `GWorld` has 3588 references and only 7 writes across 4 functions; at `0x00503FBB`
+the stored value immediately receives `or qword [rax+0x18],0x4000`, i.e. `UObject::ObjectFlags`
+at the +0x18 already confirmed live. The complete nested walk is at **0x0017A490-0x0017A50D**:
+outer loop over `Levels`, inner `mov rax,[r14+0x68]` / `cmp esi,[r14+0x70]`. Every source
+address was validated against `.pdata`; 77 of the 3588 references fell outside any function
+body and were discarded as displacement-byte decodes.
+
+Live result so far: `GWorld` is **null in the main menu** ("no map loaded yet"), which is
+expected and is why no `OLHero` has been located yet.
+
+### 14.1 Rules for walking it
+
+- **Null-check every `Actors` element**: the array is sparse. The engine's own fast loop at
+  0x0017A4D0 does not check, because its callers guarantee what a mod cannot.
+- **Walk `Levels`, not just `PersistentLevel`**: streamed sublevels (`School_Persistent`,
+  `Crash_Persistent`) appear only in `Levels`.
+- Snapshot `Data` and `Num` together; do not spawn or destroy actors while walking.
+- The two `Max` offsets are **DERIVED from TArray shape, never observed**. Treat as
+  read-only at most.
+- `ULevel+0x78` is probably the `TTransArray` owner tail, **not** a second array - do not
+  iterate it. `ULevel+0x478` is a dword the engine tests before iterating a level; meaning
+  unknown, verify live before using it as a skip filter.
+- `+0x88` being `PersistentLevel` specifically (rather than `CurrentLevel`) is a derived
+  name; the offset is solid either way, and walking `Levels` sidesteps the question.
+
+### 14.2 Still unknown
+
+`AActor::Owner`, `APawn::Controller` and `APlayerController::Pawn` as *C++* offsets were not
+statically evidenceable: no RTTI, zero `VERIFY_CLASS_OFFSET`/"Member offset" strings, and a
+displacement histogram cannot separate `Owner` from `Base` from `Outer`. They are not needed:
+§13.3 gives the script-property offsets for `Controller`/`Pawn`, which is the same information.
+
+---
+
+## 15. Test runs that do not disturb the owner (2026-12-24)
+
+`local/run_test_client.ps1` launches the isolated install `-windowed -ResX=640 -ResY=480
+-nosound -nosplash`, parks the window on a chosen monitor with `SW_SHOWNOACTIVATE` and
+`HWND_BOTTOM`/`SWP_NOACTIVATE`, waits, stops the process and prints the hook log. It never
+takes focus and never enters exclusive fullscreen, so the owner can keep playing another
+game on the primary screen while probe runs happen. Verified: window parked on the
+secondary display, process alive with no focus steal.
+
+Throughput note: runs are **serialised**. A running game file-locks `dinput8.dll`, so
+build and test cannot overlap, and that - not analysis - is the limiting factor on
+iteration speed.
+
+### 15.1 Next steps
+
+1. Reach gameplay. Every remaining question (hero pointer, live pawn state, BoolProperty
+   bit positions) needs a loaded map, and `GWorld` is null in the menu. This needs menu
+   input automation - see `playbook/bots-and-playbooks.md`.
+2. With a hero actor: read `Location`/`Rotation`/`Velocity` at §13.3's offsets and confirm
+   they track real movement before anything writes to them.
+3. Resolve `BoolProperty` bit positions (§13.5) before syncing any boolean mechanic.
+4. Only then wire the §7 sync stack to real pawn state.
