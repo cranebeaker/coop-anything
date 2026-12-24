@@ -499,3 +499,135 @@ nothing downloaded (MinGW not needed).
 3. Run, check `ffprobe.log` first: hash ok, redirect installed, then `SHGetKnownFolderPath
    … -> …\userdata` must appear before any menu; stop the game if not.
 4. Reach C01A with screenshot-checked input, read the probe log, stop the game.
+
+## 2026-12-18 — First controlled runs with ffprobe (owner approved deploy + run)
+
+Deployed in the test copy only (`eax.dll` → `eax_orig.dll`, probe as `eax.dll`).
+
+### Observations
+
+- **Run 1: stopped by the fail-safe** (`in-memory build check failed`, exit 0xFF) before the
+  game's entry point. Cause: `Freedom.Exe` is `DYNAMIC_BASE` (DllCharacteristics 0x8140, has
+  `.reloc`), and the probe used fixed addresses. **Every address in these notes is for image
+  base 0x00400000; at runtime add `GetModuleHandle(NULL) - 0x400000`.**
+- Fixed (`g_delta`), rebuilt: probe SHA-256 `02d7a668…7b1a64`. **Run 2: base 0x00a40000, all checks
+  passed**, redirect active, first `SHGetKnownFolderPath` call ~5 s after start (5 calls in total).
+- The game wrote its new profile to `<test copy>\userdata\…\Profiles\FREEDOM FIGHTER.dat`.
+  Hashes of the real `%APPDATA%` folder equal the backup before, during and after.
+- With an empty profile folder the intro did not skip with Esc or Enter (about 90 s). Enter on
+  SINGLE PLAYER then went straight into the first level, with no profile or difficulty screen seen.
+- In the level (hero on screen, wrench, HUD): MP flag 0; hero table has only slot **[1]**,
+  a `ZFFHERO`, **index +0x684 = 1**, camera id +0x676 = 0x40068740. Slots 0, 2, 3, 4 empty.
+- **ZGeomBuffer instance = `*(*(engine+0x9b)+8)`**, engine = `*(0x0070039c)`. From 0x0048df00
+  (`enginedatabase.cpp`, stores the new object at `this+8`); checked live with a read-only
+  external reader (`local/ff/tools/ffread.ps1`): its vtable is 0x0068e2e4. The probe's
+  `.data` scan logs "not found" because no pointer to it was found in `.data`.
+
+### Derived
+
+- The level is C01A (first campaign level; scene name not read from memory).
+- Slot/index 2 is free in the campaign, as the second-hero plan needs.
+
+### Not checked
+
+- Live values of the globals `MainCamera`, `MainCamera2`, `HitmanGround`.
+- `CreateGeom` args 3–4; whether a hero made at runtime gets model and animations.
+
+### Next step (writes game memory: needs the owner's OK)
+
+Decompile `CreateGeom` callers/args, then try creating a `ZFFHERO` with index 2 in the test copy,
+from the game's main thread.
+
+## 2026-12-18 — Second hero: how to duplicate one (decompiled), DLL built, NOT tried yet
+
+Owner approved creating a second hero in the test copy (writes game memory).
+
+### Observations (decompiled code)
+
+- **The engine can duplicate geoms.** `ZGEOM` vtable `+0x1b8` (0x0045dcd0) =
+  `Duplicate(parent, propertyBlock, name, className, withChildren)`; 0 for name/class = same as the
+  source. `ZFFHERO` inherits it. It creates the child on the parent (`+0x294`) and copies base data
+  (`+0x1b4` → 0x004da440) and attributes (`+0x1d0`). Cutscenes use it (0x004b4990), then call
+  `+0x1c8`, which runs init `+0x154`, events 1 and 2, then init2 `+0x158`.
+- With `propertyBlock = 0` the property loader (`+0x1cc`, hero: 0x00590620) does not run. That loader
+  **reads the player index `+0x684` from scene data, then forces it to 1 when `Multiplayer` is
+  false**, and allocates a 0x18-byte team object into `+0x54` (ctor 0x0059d330). This answers the
+  earlier "which property sets +0x684" question. A mod must do both by hand.
+- `+0x74` sets the LOCAL matrix/position; `+0x80` reads the world one. Base geom: matrix at +0,
+  position at +0x24, parent at +0x50, object at +0x54.
+- Init2 (0x0058df40) sends `CamFollowGeom` to the hero's camera, so giving player 2 the
+  `MainCamera` of player 1 before init would probably steal that camera (derived).
+
+### Built
+
+- `local/ff/mod/coop1/` (`coop_part.c` + `gen.js`, derived from ffprobe): same protections,
+  `PeekMessageA` IAT hook to run on the main thread, commands `dup` and `dump` via `ffcmd.txt`,
+  and an access-violation logger. It loads and the hook installs; **`dup` has not been run**.
+- `local/ff/tools/ffrun.ps1` (guarded launch), `fffocus.ps1` (do not send input while the game
+  has focus).
+
+### Test problem / correction
+
+- Someone used the mouse/keyboard in the game window during this run (physical input seen, game
+  quit to the menu without input from the agent), so the run was stopped before `dup`.
+- The same may have happened in the earlier run: "Enter on SINGLE PLAYER went straight into the
+  level" is therefore **not reliable**. The memory readings there are unaffected.
+
+### Next step
+
+With nobody touching the game: load C01A, write `dup` to `ffcmd.txt`, read `ffprobe.log`.
+
+## 2026-12-18 — MILESTONE: second hero alive in the campaign (test copy)
+
+Tested in one place only: the sewer base ("Soviet Domination, Summer 2003",
+`AllLevels/FFHeroSetupStage02.zip`), several runs, the last one ~30 s with two heroes.
+
+### Observations (last run)
+
+- Two Chris models on screen, 100 units apart, hero table slots 1 and 2, 200/200 health each, own
+  camera and HUD object each, no exception logged.
+- Holding W for 1.5 s moved hero 1 by ~454 units (with walk animation); hero 2 did not move.
+- After the duplication the screen follows **hero 2**, not hero 1.
+- Real `%APPDATA%` saves unchanged, checked after the runs.
+
+### Recipe (command `dup2`, main thread, between frames)
+
+1. Ref lock: `engine+0x9b7` = 1 makes 0x004ce870 assert. If set, unlock with engine vtable `+0x14`
+   and relock with `+0x10` afterwards (the engine does the same at 0x004abdf6).
+2. Camera: duplicate `Camera01` (`ZFFCameraClass`) under its parent, init (`+0x1c8`), set global
+   `MainCamera2` (globals object = db vtable `+0x138`; set = `+0x60(name, id, 0x10)`; get =
+   `+0x88(name, &out)`; object to id = db `+0x4c(obj)`; id to object = db `+0x58(id)`). Without a camera
+   the hero crashes at 0x005cdbc0 (`ZCamHelper`).
+3. Hero: duplicate the **group** `Hero` (ZGROUP: `AmmoPistol` + `Ground`=ZFFHERO) with children.
+   Duplicating only `Ground` puts both heroes in one group, at the same position.
+4. HUD: hero `+0x852` is the per-player `ZGameOSD` (event on group `GameOSD`), from the table
+   `ffgame+0x2c2d+4*(index-1)`; null for player 2 and needed in many places. `ZGameOSD` has no copy
+   method (vtable +0x10 = debug break 0x006368b0); the mod supplies one (copy +0x85, set index
+   +0x22db = 1, register in the table).
+5. Hero fields: index `+0x684` = 2, team object `+0x54`, refs `+0x84e`/`+0x60e`; move the group; init
+   the group with `+0x1c8`; then call the hero's init2 (`+0x158`) by hand, the group init skipped it.
+6. `ZGameOSD` per-frame method (+0x3c, 0x00599040) is skipped for player 2 (no HUD windows yet).
+
+Events on the hero, all copied: `CInventory`, `ZCamHelper`, `ZActionControlMap`, one `ZEventBase`.
+Earlier note "`ffgame+0x2c2d` = per-player input" (probe field `input=`) was wrong: it is the HUD.
+
+### Driving the game without focus
+
+- Posted window messages do NOT reach the game; it reads the keyboard with buffered DirectInput
+  (foreground only). **Earlier notes that PostMessage works are wrong**, those inputs were
+  probably physical.
+- The DLL injects keys in-process: hooks `DirectInput8Create` → `GetDeviceData`, and while a key is
+  pending sets `engine+0x1b44` ("window active") and keyboard object `+0xc`/`+0x1b1`.
+- Losing "active" pauses the level; holding a harmless key (ScrollLock) keeps it running.
+- `local/ff/tools/ffauto.ps1` launches the test copy and reaches the level alone;
+  `ffcmd.ps1` sends `key`, `tree`, `events`, `dump`, `dup2`.
+
+### Not tested
+
+Player 2 control, split view, P2 HUD, combat, AI reaction, death, recruits, level change, saving with
+two heroes, other levels, long sessions.
+
+### Next steps
+
+1. Screen: give the view back to camera 1, then two viewports (MP setup 0x005a4750, layout 0x006ed0d0).
+2. Input: route a second pad to hero 2's `ZActionControlMap`.
