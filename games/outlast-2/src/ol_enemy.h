@@ -450,13 +450,15 @@ static void EnemyTake(Enemy* e, BYTE* bot)
     /* one taken over before it chose a target never would, and the game reads it unchecked in paired walks (0xE2B8A2) */
     if (!*(BYTE**)(bot + BOT_TARGET_OFF)) *(BYTE**)(bot + BOT_TARGET_OFF) = Hero();
     if (e->taken && IsCopy(bot)) return;                     /* else new, or the game itself woke it */
+    if (!e->taken || e->was.brain_dead) {                    /* else hidden and without collision may be our own doing */
+        e->was.at = *(const FVec*)(pawn + ACTOR_LOCATION_OFF);
+        e->was.hidden = flags & ACTOR_HIDDEN;
+        e->was.ignore = (flags & ACTOR_IGNORES_ENCROACHERS) != 0;
+        e->was.collide = (*(DWORD*)(pawn + ACTOR_FLAGS2_OFF) & ACTOR_COLLIDES) != 0;
+        e->was.block = (*(DWORD*)(pawn + ACTOR_FLAGS3_OFF) & ACTOR_BLOCKS) != 0;
+        e->was.physics = pawn[ACTOR_PHYSICS_OFF];
+    }
     e->taken = 1;
-    e->was.at = *(const FVec*)(pawn + ACTOR_LOCATION_OFF);
-    e->was.hidden = flags & ACTOR_HIDDEN;
-    e->was.ignore = (flags & ACTOR_IGNORES_ENCROACHERS) != 0;
-    e->was.collide = (*(DWORD*)(pawn + ACTOR_FLAGS2_OFF) & ACTOR_COLLIDES) != 0;
-    e->was.block = (*(DWORD*)(pawn + ACTOR_FLAGS3_OFF) & ACTOR_BLOCKS) != 0;
-    e->was.physics = pawn[ACTOR_PHYSICS_OFF];
     e->was.brain_dead = *(DWORD*)(bot + BOT_FLAGS_OFF) & BOT_BRAIN_DEAD;
     if (e->was.brain_dead) return;
     ((fn_BotCall)(g_moduleBase + BOT_STOP_RVA))(bot);
