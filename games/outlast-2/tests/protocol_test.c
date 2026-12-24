@@ -26,7 +26,10 @@ static void test_wire_layout(void)
     CHECK(sizeof(CoopEventAck) == 16);
     CHECK(sizeof(CoopLeave) == 12);
     CHECK(sizeof(CoopJoin) == 44);
-    CHECK(sizeof(CoopEnemyState) == 12);
+    CHECK(sizeof(CoopEnemy) == 36);
+    CHECK(sizeof(CoopMessage) == sizeof(CoopWorldEvent)); // they share CoopEventEntry
+    CHECK(sizeof(CoopEnemyPacket) == 16 + 16 * 36);
+    CHECK(COOP_PACKET_MAX >= (int)sizeof(CoopEventPacket) && COOP_PACKET_MAX <= 1200); // fits every VPN
     CHECK(sizeof(CoopJoinAck) == 36);
 
     CHECK(OFFSET_OF(CoopPacketHeader, magic) == 0);
@@ -48,7 +51,7 @@ static void test_wire_layout(void)
     CHECK(OFFSET_OF(CoopEventPacket, entry) == COOP_EVENT_PACKET_HEAD);
     CHECK(OFFSET_OF(CoopEventEntry, catch_up) == 20);
     CHECK(sizeof(CoopJoinAck) <= sizeof(CoopJoin)); // the host cannot be used to flood someone
-    CHECK(OFFSET_OF(CoopEnemyState, hdr) == 0);
+    CHECK(OFFSET_OF(CoopEnemyPacket, enemy) == COOP_ENEMY_PACKET_HEAD);
 }
 
 static float float_bits(unsigned int bits)
@@ -106,7 +109,10 @@ static void test_validate(void)
         { { 5, 1.0f, COOP_EVENT_DOOR, 8, 0 }, 0 },      { { 255, 0.0f, COOP_EVENT_STORY, 1, 0 }, 1 },
         { { 256, 0.0f, COOP_EVENT_STORY, 1, 0 }, 0 },   { { 1, 0.0f, COOP_EVENT_STORY, 2, 0 }, 0 },
         { { 180, 0.0f, COOP_EVENT_CHECKPOINT, 0, 0 }, 1 }, { { 256, 0.0f, COOP_EVENT_CHECKPOINT, 0, 0 }, 0 },
-        { { 1, 0.0f, 0, 0, 0 }, 0 },                    { { 1, 0.0f, 4, 0, 0 }, 0 },
+        { { 255, 0.0f, COOP_EVENT_ITEM, 0, 0 }, 1 },    { { 256, 0.0f, COOP_EVENT_ITEM, 0, 0 }, 0 },
+        { { 1, 0.0f, 0, 0, 0 }, 0 },                    { { 1, 0.0f, 6, 0, 0 }, 0 },
+        { { 7, 0.0f, COOP_EVENT_REVIVE, 0xF2, 9 }, 1 }, { { 8, 0.0f, COOP_EVENT_REVIVE, 0, 0 }, 0 },
+        { { 1, 0.0f, COOP_EVENT_REVIVE, 3, 0 }, 0 },    { { 1, 0.0f, COOP_EVENT_REVIVE, 0x81, 0 }, 0 },
     };
     for (int i = 0; i < (int)(sizeof(events) / sizeof(events[0])); i++) {
         pkt.entry[0].ev = events[0].ev;
@@ -128,6 +134,56 @@ static void test_validate(void)
     CHECK(!coop_packet_validate(&pkt, coop_event_packet_size(0)));
     pkt.count = 0x10000002u; // a size that wraps
     CHECK(!coop_packet_validate(&pkt, size));
+}
+
+static void test_validate_messages_and_enemies(void)
+{
+    CoopEventPacket pkt;
+    memset(&pkt, 0, sizeof(pkt));
+    pkt.hdr.magic = COOP_MAGIC;
+    pkt.hdr.version = COOP_PROTO_VERSION;
+    pkt.hdr.type = COOP_PKT_MESSAGE;
+    pkt.count = 1;
+    pkt.entry[0].order = 1;
+    static const struct { CoopMessage m; int ok; } messages[] = {
+        { { 0, 32767, 255, 1, COOP_MSG_DAMAGE, 7, 0 }, 1 }, { { 5, 0, 0, 0, COOP_MSG_DAMAGE, COOP_SLOT_ALL, 0 }, 1 },
+        { { 5, -1, 0, 0, COOP_MSG_DAMAGE, 1, 0 }, 0 },      { { 5, 1, 0, 2, COOP_MSG_DAMAGE, 1, 0 }, 0 },
+        { { 5, 1, 0, 0, COOP_MSG_DAMAGE, 0, 0 }, 0 },       { { 5, 1, 0, 0, COOP_MSG_DAMAGE, 8, 0 }, 0 },
+        { { 5, 1, 0, 0, 0, 1, 0 }, 0 },                     { { 5, 1, 0, 0, 2, 1, 0 }, 0 },
+    };
+    for (int i = 0; i < (int)(sizeof(messages) / sizeof(messages[0])); i++) {
+        pkt.entry[0].msg = messages[i].m;
+        CHECK(coop_packet_validate(&pkt, coop_event_packet_size(1)) == messages[i].ok);
+    }
+
+    CoopEnemyPacket en;
+    const CoopEnemy good = { 1, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f }, 0, 0, 65535, 14, 1, 1, 7 };
+    const int size = coop_enemy_packet_size(2);
+    memset(&en, 0, sizeof(en));
+    en.hdr = pkt.hdr;
+    en.hdr.type = COOP_PKT_ENEMY_STATE;
+    en.part = 1;
+    en.parts = 2;
+    en.count = 2;
+    en.enemy[0] = en.enemy[1] = good;
+    CHECK(coop_packet_validate(&en, size));
+    CHECK(!coop_packet_validate(&en, size - 1) && !coop_packet_validate(&en, 12));
+    CoopEnemy* e = &en.enemy[1]; // every enemy is checked, not just the first
+#define BAD(change) do { change; CHECK(!coop_packet_validate(&en, size)); *e = good; } while (0)
+    BAD(e->id = 0);
+    BAD(e->pos[2] = float_bits(0x7FC00000u));
+    BAD(e->pos[0] = 262145.0f);
+    BAD(e->vel[1] = -5001.0f);
+    BAD(e->vel[0] = float_bits(0x7F800000u));
+    BAD(e->loco = 15);
+    BAD(e->style = 2);
+    BAD(e->anim_loops = 2);
+    BAD(e->target = 8);
+    e->target = COOP_SLOT_NONE;
+    CHECK(coop_packet_validate(&en, size));
+    en.part = 2; CHECK(!coop_packet_validate(&en, size)); en.part = 1;
+    en.parts = 3; CHECK(!coop_packet_validate(&en, size)); en.parts = 2;
+    en.count = 17; CHECK(!coop_packet_validate(&en, coop_enemy_packet_size(17)));
 }
 
 static void test_flag_bits(void)
@@ -165,7 +221,7 @@ static void test_flag_bits(void)
 
 static void test_packet_types_distinct(void)
 {
-    unsigned char types[7];
+    unsigned char types[9];
     types[0] = COOP_PKT_PLAYER_STATE;
     types[1] = COOP_PKT_WORLD_EVENT;
     types[2] = COOP_PKT_EVENT_ACK;
@@ -173,9 +229,11 @@ static void test_packet_types_distinct(void)
     types[4] = COOP_PKT_JOIN;
     types[5] = COOP_PKT_JOIN_ACK;
     types[6] = COOP_PKT_LEAVE;
+    types[7] = COOP_PKT_MESSAGE;
+    types[8] = COOP_PKT_MESSAGE_ACK;
 
-    for (unsigned i = 0; i < 7; i++) {
-        for (unsigned j = i + 1; j < 7; j++) {
+    for (unsigned i = 0; i < 9; i++) {
+        for (unsigned j = i + 1; j < 9; j++) {
             CHECK(types[i] != types[j]);
         }
     }
@@ -185,6 +243,7 @@ void test_entry(void)
 {
     RUN(test_wire_layout);
     RUN(test_validate);
+    RUN(test_validate_messages_and_enemies);
     RUN(test_flag_bits);
     RUN(test_packet_types_distinct);
     finish("outlast-2 coop protocol tests");

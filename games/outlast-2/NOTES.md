@@ -191,7 +191,7 @@ OpenOL (Outlast 1) host-authoritative puppet model. Packet definitions live in
 - **Client autonomous:** local pawn physics, camera, stamina; broadcasts own state at
   20–30 Hz (`COOP_TICK_RATE = 25 Hz`) over unreliable UDP; receives relayed state for
   remote puppets and host-authored world state.
-- **Reliable:** world events (doors, story flags, checkpoints), see §7.12. Enemy state is not built.
+- **Reliable:** world events (doors, story flags, checkpoints), see §7.12. Enemies and hits: §7.14.
 
 ### 7.2 Puppet state schema (`CoopPlayerState`)
 
@@ -213,7 +213,8 @@ Interpolation: hold 100–150 ms of buffered state, interpolate pos/vel, snap ro
 - Header: `magic ('OL' 0x4F4C)` + `version` + `type` + `seq` (all little-endian, packed).
 - Types: `0x01 PLAYER_STATE` (unreliable, 25 Hz), `0x02 WORLD_EVENT` (reliable, §7.12),
   `0x03 EVENT_ACK`, `0x04 ENEMY_STATE` (not used yet), `0x05 JOIN` (repeated at 1 Hz, doubles
-  as keep-alive), `0x06 JOIN_ACK` (slot or "full"), `0x07 LEAVE`. Protocol version 3 since §7.12.
+  as keep-alive), `0x06 JOIN_ACK` (slot or "full"), `0x07 LEAVE`,
+  `0x04 ENEMY_STATE`, `0x08 MESSAGE` and `0x09 MESSAGE_ACK` (§7.14). Protocol version 5.
 - Transport: single UDP socket to relay (OpenOL-Relay pattern) or direct Steam
   P2P/Spacewar relay (per `playbook/networking-steam-spacewar.md`).
 
@@ -417,6 +418,23 @@ Fixed after a review, each with a test that fails without the fix:
 - Joining players no longer get states older than 2 s, and a client never shows its own puppet.
 
 `tests/run.bat`: **PASS, 55 groups**. The password was NOT TESTED in the game or between two PCs.
+
+### 7.14 Enemies and hits on the network (2026-12-24)
+
+- **Enemies**, host to clients, 15 times a second, not resent. The host's game lists up to 32
+  (`read_enemies`), sent 16 per packet (592 bytes at most). Clients get them through `enemies` with
+  the same 100 ms delay, teleport and silence rules as players.
+- An enemy disappears when a complete list comes without it. Half a list removes nothing, because
+  the other half may be lost. An empty list is sent too. Clients in another level get no calls.
+- **Hits** (`coop_game_send_message`, `message`), host to one client or all: resent until
+  acknowledged, once, in order. They have their own queue, so a client that joins later, or was
+  dropped, never gets old ones, and world events that wait do not hold them up.
+- Fixed on the way: a late packet from a host that had said goodbye froze everything from the next
+  host for 2 s. A client without a connection now ignores player and enemy states.
+- **Reviving** uses world event kind 4. The host refuses one about someone other than its sender.
+
+`tests/run.bat`: **PASS, 61 groups**; enemies and hits over 20 to 25% loss with reordering.
+NOT TESTED in the game. A client more than 256 hits behind loses the waiting ones.
 
 ---
 
@@ -1034,3 +1052,43 @@ DERIVED, not proven:
 
 Still shown as something else: ledge hang, barrel, raft and inventory (one fixed loop); door peeking, cutscenes and
 paired walking (standing or walking); arm-only moves and the night-vision light (not at all).
+
+### 16.9 Death, checkpoints, map changes and quitting (src/ol_life.h, 2026-12-24)
+
+Test: `run_test_client.ps1 -Pair -Test life -Map 'Crash_Persistent#CP_Crash_CrashSiteToChopper' -Seconds 55`
+
+The client destroys its puppet, forces garbage collection, reaches a checkpoint, dies, loads a checkpoint in the same
+chapter, one in another chapter, then does a full map load back. The host only watches its puppet.
+- DestroyActor (`0x56A1E0`) works; the puppet leaves the actor list at once, and a new one survives a forced collection
+  (`World+0x258` = 1). OBSERVED
+- Death: the hero dies through its damage call (vtable `+0xCB8`), and 7 s later a new OLHero appears. While the local hero is dead
+  its copy shows no puppets, so none stands on the respawn point. OBSERVED
+- Dead remote player: its puppet stops and is hidden (`bHidden`, then `0x3C3550`) until the respawn. OBSERVED (flag, no screenshot)
+- **Level id**: a chapter change (`StartNewGameAtCheckpoint`, vtable `+0xAD0`) does not load a new world. The world stays
+  `Crash_Persistent` and the next chapter is streamed into it. The id is therefore a hash of `OLCheckpoint.PersistentLevelName` (`+0x378`)
+  of the checkpoint named at `OLGame+0x4F0`. The game's own list of checkpoints (`0x219F9E8`) becomes null after a second full
+  map load, so the actors are searched. States carry the id (protocol 4); 0 is never drawn. OBSERVED
+- Touch: OLHero's start-up turns collision on whatever the class defaults say. The puppet is made 50000 units up, gets
+  SetCollision(0,0,1) (vtable `+0x3D8`), then moves into place. On a trigger it then touches 0 actors, and 2 with collision on. OBSERVED
+- Saves: reaching a checkpoint with a puppet present writes `OLGame\SaveData\OL2_<time>.sav` in the test copy. OBSERVED
+  `StartNewGameAtCheckpoint` with its last argument 0 logs "SAVING CHECKPOINT" but writes no file. OBSERVED
+- `open <map>` for a chapter package other than Crash_Persistent stops the game with "Could not find a starting spot". OBSERVED
+
+Later changes, which replace anything above that disagrees:
+- Level id: hash of the chapter's name (OLCheckpoint.PersistentLevelName, lower case). The world package's name is no use: OBSERVED it stays Crash_Persistent after StartNewGameAtCheckpoint into BurntForest.
+- Death: hero+0x7F68 (time of death) > 0, not health 0; a player who is down may have 0 health. The dead player's copy has no puppets (`alive`), but keeps its level so enemies go on.
+- Quit: hook on the engine's exit, 0xD02350, called once after the main loop (caller 0xCFB8AD) with the world still loaded. coop_game_stop there: the friend's puppet is gone within the same second (run9).
+- OBSERVED (run7, run8 + dumps): quitting in the middle of a loading movie crashes the render thread at 0x1CB78C in the movie player, and the process then hangs (main thread waits in 0x2CB060). No co-op object is in that stack; not tried without the mod. The leave message had already gone out.
+- OBSERVED (run8): Readable() without main's two-region fix made a dead hero look alive.
+
+### 16.10 Two copies on a bad connection (tools/chaos between them, 2026-12-24)
+
+All OBSERVED on one PC, client started with `-ClientPort` pointing at the relay, seed 7:
+- `bad_wifi` (35 ms, 28 of 948 packets lost): connected, walking and crouching shown.
+- `hell` (200 ms, 214 of 943 lost): connected; the client removed and respawned the host's puppet once, 2 s after joining.
+- 8 s cut: both puppets removed, the client logged "lost the host, retrying", and both were back 7 s after they went.
+  The launcher reports this run as FAILED because any lost connection is a failure to it.
+- `bad_wifi` with the life test: every client check passed. The host failed one check, that a quitting player is gone at
+  once: it took 2 s. DERIVED: the single LEAVE packet was lost and the silence timeout did the job, as designed.
+- 12 two-copy starts in a row without the relay: both puppets every time. The start without a hero was not seen again.
+Not tested this way yet: doors, story, enemies, reviving.

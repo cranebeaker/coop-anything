@@ -26,10 +26,14 @@ static void on_packet(void* user, const void* packet, int len, const CoopNetAddr
         // Our own, from before our address changed and the host gave us a new slot.
         if (!g->relay.is_host && ((const CoopPlayerState*)packet)->slot == g->relay.slot) return;
         coop_interp_push(&g->interp, (const CoopPlayerState*)packet, g->relay.now_ms);
+    } else if (((const CoopPacketHeader*)packet)->type == COOP_PKT_ENEMY_STATE) {
+        coop_enemies_push(&g->enemies, (const CoopEnemyPacket*)packet, g->relay.now_ms);
     } else if (((const CoopPacketHeader*)packet)->type == COOP_PKT_LEAVE) {
         int left = ((const CoopLeave*)packet)->slot;
-        if (left == COOP_HOST_SLOT) coop_interp_reset(&g->interp); // the session is over
-        else coop_interp_remove(&g->interp, left);
+        if (left == COOP_HOST_SLOT) { // the session is over
+            coop_interp_reset(&g->interp);
+            coop_enemies_reset(&g->enemies);
+        } else coop_interp_remove(&g->interp, left);
     }
 }
 
@@ -41,6 +45,17 @@ static int on_event(void* user, const CoopWorldEvent* ev, int catch_up)
     int done = g->calls.apply(g->calls.user, ev, catch_up);
     g->applying = 0;
     return done;
+}
+
+static void on_message(void* user, const CoopMessage* msg)
+{
+    CoopGame* g = (CoopGame*)user;
+    if (g->calls.message) g->calls.message(g->calls.user, msg);
+}
+
+int coop_game_send_message(CoopGame* g, const CoopMessage* msg)
+{
+    return coop_relay_send_message(&g->relay, msg) == 0;
 }
 
 int coop_game_send_event(CoopGame* g, const CoopWorldEvent* ev)
@@ -56,15 +71,18 @@ int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
         g->puppets[i] = NULL;
         g->spawn_failed[i] = 0;
     }
-    g->last_send_ms = calls->now_ms(calls->user);
+    g->last_send_ms = g->last_enemy_ms = calls->now_ms(calls->user);
     g->level = 0;
+    g->alive = 0;
     g->applying = 0;
     g->logged_slot = -1;
     g->logged_answer = COOP_JOIN_OK;
     coop_interp_init(&g->interp, COOP_INTERP_DELAY_MS);
+    coop_enemies_reset(&g->enemies);
     coop_relay_init(&g->relay, is_host);
     coop_relay_set_sink(&g->relay, on_packet, g);
     coop_relay_set_apply(&g->relay, on_event);
+    coop_relay_set_message(&g->relay, on_message);
 
     if (coop_relay_set_password(&g->relay, password) != 0) {
         log_text(g, "[COOP ERROR] Windows cryptography did not start");
@@ -159,7 +177,7 @@ static void remove_puppet(CoopGame* g, int slot)
     if (!g->puppets[slot]) return;
     g->calls.remove(g->calls.user, g->puppets[slot]);
     g->puppets[slot] = NULL;
-    log_slot(g, "[COOP] player # gone, puppet removed", slot);
+    log_slot(g, "[COOP] player # puppet removed", slot);
 }
 
 void coop_game_stop(CoopGame* g)
@@ -172,30 +190,60 @@ void coop_game_stop(CoopGame* g)
 
 // ================= every frame =================
 
+static int is_due(unsigned int* last_ms, unsigned int now, unsigned int rate)
+{
+    const unsigned int interval = 1000 / rate;
+    if (now - *last_ms < interval) return 0;
+    // Step by the interval, not to `now`, so the frame time does not lower the rate.
+    *last_ms += interval;
+    if (now - *last_ms >= interval) *last_ms = now;
+    return 1;
+}
+
+static float clamp_speed(float v) // receivers refuse anything faster (a scripted fall or teleport)
+{
+    return v > COOP_SPEED_LIMIT ? COOP_SPEED_LIMIT : v < -COOP_SPEED_LIMIT ? -COOP_SPEED_LIMIT : v;
+}
+
 static void send_hero(CoopGame* g, unsigned int now)
 {
-    const unsigned int interval = 1000 / COOP_TICK_RATE;
     CoopPlayerState state;
-    if (now - g->last_send_ms < interval) return;
-    // Step by the interval, not to `now`, so the frame time does not lower the rate.
-    g->last_send_ms += interval;
-    if (now - g->last_send_ms >= interval) g->last_send_ms = now;
+    if (!is_due(&g->last_send_ms, now, COOP_TICK_RATE)) return;
 
     if (!g->relay.is_host && g->relay.slot < 0) return; // the host would ignore it
     memset(&state, 0, sizeof(state));
-    if (!g->calls.read_hero(g->calls.user, &state)) return;
+    int have_hero = g->calls.read_hero(g->calls.user, &state);
+    g->alive = have_hero && !(state.flags & COOP_FLAG_DEAD);
+    if (!have_hero) return;
     g->level = state.level;
-    for (int i = 0; i < 3; i++) { // receivers refuse anything faster (a scripted fall or teleport)
-        if (state.vel[i] > COOP_SPEED_LIMIT) state.vel[i] = COOP_SPEED_LIMIT;
-        if (state.vel[i] < -COOP_SPEED_LIMIT) state.vel[i] = -COOP_SPEED_LIMIT;
-    }
+    for (int i = 0; i < 3; i++) state.vel[i] = clamp_speed(state.vel[i]);
     coop_relay_send_state(&g->relay, &state);
+}
+
+// Host: sends its enemies. Client: shows the host's.
+static void update_enemies(CoopGame* g, unsigned int now)
+{
+    CoopEnemy list[COOP_ENEMY_MAX];
+    if (g->relay.is_host) {
+        if (!g->calls.read_enemies || !is_due(&g->last_enemy_ms, now, COOP_ENEMY_RATE)) return;
+        memset(list, 0, sizeof(list));
+        int n = g->calls.read_enemies(g->calls.user, list, COOP_ENEMY_MAX), good = 0;
+        for (int i = 0; i < n && i < COOP_ENEMY_MAX; i++) {
+            list[i].vel[0] = clamp_speed(list[i].vel[0]);
+            list[i].vel[1] = clamp_speed(list[i].vel[1]);
+            if (coop_enemy_ok(&list[i])) list[good++] = list[i]; // a bad one would cost the whole packet
+        }
+        coop_relay_send_enemies(&g->relay, g->level, list, good);
+    } else if (g->calls.enemies && g->relay.slot >= 0) {
+        int n = coop_enemies_sample(&g->enemies, g->level, now, list);
+        if (n >= 0) g->calls.enemies(g->calls.user, list, n);
+    }
 }
 
 static void update_puppet(CoopGame* g, int slot, unsigned int now)
 {
     CoopPlayerState state;
-    if (!coop_interp_sample(&g->interp, slot, now, &state) || state.level != g->level) {
+    if (!g->alive || !g->level || !coop_interp_sample(&g->interp, slot, now, &state) || state.level != g->level) {
         remove_puppet(g, slot);
         return;
     }
@@ -233,4 +281,5 @@ void coop_game_tick(CoopGame* g)
 
     send_hero(g, now);
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) update_puppet(g, i, now);
+    update_enemies(g, now);
 }

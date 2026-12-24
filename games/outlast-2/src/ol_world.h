@@ -70,6 +70,7 @@ typedef struct { BYTE* data; int num, max; } WldArray;
 #define WLD_CP_CHAPTER_OFF       0x0378       /* OLCheckpoint.PersistentLevelName */
 #define WLD_HERO_OLPC_OFF        0x6680
 #define WLD_PC_INVENTORY_OFF     0x0C48
+#define WLD_OBJ_OUTER_OFF        0x0048       /* UObject.Outer; of the world: its package, named after the map */
 #define WLD_PC_TRAVEL_OFF        0x0C78       /* bTravellingToCheckpoint: cleared by the game's "Travel complete" */
 #define WLD_PC_TRAVELLING        0x80000000u
 #define WLD_OWNED_OFF            0x68         /* OLInventoryManager.OwnedInventory, names */
@@ -152,7 +153,7 @@ static void WldLoadCheckpoint(BYTE* hero, const WldName* name)
     Line l;
     BYTE* pc = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
     if (!Readable(pc, 8) || name->number || !NameByIndex(name->index, cp, sizeof(cp)) ||
-        !ObjName(*(void**)(World() + UOBJECT_OUTER_OFF), map, sizeof(map))) return;
+        !ObjName(*(void**)(World() + WLD_OBJ_OUTER_OFF), map, sizeof(map))) return;
     l.n = 0;
     put(&l, "open "); put(&l, map); put(&l, "#"); put(&l, cp);
     for (int i = 0; i < l.n; i++) wide[i] = (BYTE)l.s[i];
@@ -301,7 +302,8 @@ static int WldPoll(CoopWorldEvent* out, int cap)
     DWORD now = GetTickCount() | 1;
     BYTE* hero = Hero();
     BYTE* game = WldGame();
-    if (!hero || !game || *(const int*)(hero + PAWN_HEALTH_OFF) <= 0) { g_wld.aliveSince = 0; g_wld.resumed = 0; return 0; }
+    if (!hero || !game || IsDead(hero)) {   /* not by health: a player who is down keeps up with the world */
+        g_wld.aliveSince = 0; g_wld.resumed = 0; return 0; }
     if (!g_wld.aliveSince || hero != g_wld.hero) { g_wld.aliveSince = now; g_wld.resumed = 0; g_wld.hero = hero; }
     const BYTE* pc = *(BYTE* const*)(hero + WLD_HERO_OLPC_OFF);
     if (!Readable(pc, WLD_PC_TRAVEL_OFF + 4) || (*(const DWORD*)(pc + WLD_PC_TRAVEL_OFF) & WLD_PC_TRAVELLING)) { g_wld.aliveSince = now; return 0; }
@@ -479,7 +481,7 @@ static int WldSnapshot(CoopWorldEvent* out, int cap)
 #define WT_FLAG_A 72                       /* three flags no script in the test level uses */
 #define WT_FLAG_B 71
 #define WT_FLAG_C 70
-static struct { int step, failed; DWORD at; BYTE* door[2]; DWORD id[2]; BYTE bits; int reports[5][2]; } g_wt;
+static struct { int step, failed; DWORD at; BYTE* door[2]; DWORD id[2]; BYTE bits; int reports[COOP_EVENT_ITEM + 1][2]; } g_wt;
 
 static void WldNote(const char* tag, const CoopWorldEvent* c, int count)
 {
@@ -504,13 +506,15 @@ static int WldGameApply(void* user, const CoopWorldEvent* ev, int catchUp)
     return 1;
 }
 
+static int g_wldOff = 0;                    /* for tests only */
+
 static void WldTick(void)
 {
     static CoopWorldEvent list[WLD_MAX_CHANGES];
     static DWORD polled = 0;
     DWORD now = GetTickCount();
     int host = g_game.relay.is_host, wasReady = g_wld.ready;
-    if (!g_game.relay.started || now - polled < WLD_POLL_MS) return;
+    if (g_wldOff || !g_game.relay.started || now - polled < WLD_POLL_MS) return;
     /* a client without a host keeps its changes: they still differ when it is back */
     if (!host && g_game.relay.slot < 0 && g_wld.ready) return;
     polled = now;
@@ -800,6 +804,101 @@ static void WldPairTest(BYTE* hero)
                  g_wt.reports[COOP_EVENT_CHECKPOINT][0] == 1 && !g_wt.reports[COOP_EVENT_STORY][0] && g_wt.reports[COOP_EVENT_STORY][1] == 1 && !g_wt.reports[COOP_EVENT_ITEM][0]);
     }
     if (!g_wt.failed) log_write("[TEST] world passed");
+    g_wt.step = -1;
+}
+
+// ================= Test `wdeath` with -Pair ==============================================
+// The client dies; the host closes door 0 and sets flag C while it is dead. Then the host
+// dies, and the client closes door 1 meanwhile. Each time both must agree afterwards.
+static void WldDeathTest(BYTE* hero)
+{
+    static DWORD at = 0;
+    static BYTE* before = NULL;
+    static const FVec zero = { 0.0f, 0.0f, 0.0f };
+    DWORD now = GetTickCount();
+    int host = g_game.relay.is_host;
+    WldFlag* flags = WldFlags();
+    if (g_wt.step < 0 || !flags || !g_wld.ready) return;
+    if (at && now - at > 25000) { WldCheck("the next step came in time", 0); LogDoor("[DOOR]", g_wt.door[0]); LogDoor("[DOOR]", g_wt.door[1]); g_wt.step = -1; return; }
+    WldName a = flags[WT_FLAG_A].name, b = flags[WT_FLAG_B].name, c = flags[WT_FLAG_C].name;
+    int back = before && hero != before && g_wld.resumed;
+#define WT_CLOSE(k) ((fn_StartClosing)(g_moduleBase + START_CLOSING_RVA))(g_wt.door[k], NULL, 0.0f, 0)
+#define WT_DIE()    do { log_write("[TEST] killing the hero"); before = hero; VTBL_CALL(fn_TakeDamage, hero, TAKE_DAMAGE_VTBL)(hero, 105, NULL, 6, &zero, 0); } while (0)
+#define WT_FLAGS    (WT_ON(WT_FLAG_A) && WT_ON(WT_FLAG_B) && WT_ON(WT_FLAG_C))
+    if (g_wt.step == 0) {
+        BYTE* doors[MAX_DOORS];
+        int count = FindDoors(World(), doors, MAX_DOORS);
+        if (count >= 2) for (int k = 0; k < 2; k++) { g_wt.door[k] = doors[k]; g_wt.id[k] = coop_door_id(doors[k] + DOOR_GUID_OFF); }
+        WldCheck("two doors, other player here", count >= 2 && !WT_ON(WT_FLAG_B) && !WT_ON(WT_FLAG_C) && (!host || (!WT_ON(WT_FLAG_A) && coop_relay_player_count(&g_game.relay) >= 1)));
+        if (g_wt.failed) { g_wt.step = -1; return; }
+        if (host) { WT_OPEN(0); WT_SET(a); }
+        g_wt.step++; at = now;
+        return;
+    }
+    if (host) switch (g_wt.step) {
+    case 1:
+        if (!WldDoorIs(1, 100, 0) || !WT_ON(WT_FLAG_B)) return;
+        WT_NEXT("host: door 1 and flag B from the client");
+        return;
+    case 2:
+        if (now - at < 4500) return;                         /* the client died 2.5 s ago and is dead for 7 s */
+        WT_CLOSE(0); WT_SET(c);
+        WT_NEXT("host: closed door 0 and set flag C while the client is dead");
+        return;
+    case 3:
+        if (now - at < 9000) return;                         /* the client has been back for 4 s */
+        WldCheck("host: nothing changed by the client's death", WldDoorIs(0, 0, COOP_DOOR_LOCKED) && WldDoorIs(1, 100, 0) && WT_FLAGS);
+        WT_DIE();
+        g_wt.step++; at = now;
+        return;
+    case 4:
+        if (!back) return;
+        g_wt.step++; at = now;
+        return;
+    default:
+        if (now - at < 3000) return;
+        WldCheck("host: after its own death doors and flags agree", WldDoorIs(0, 0, COOP_DOOR_LOCKED) && WldDoorIs(1, 0, 0) && WT_FLAGS);
+        WldCheck("host: sent only its own changes, each once",
+                 g_wt.reports[COOP_EVENT_DOOR][0] == 2 && !g_wt.reports[COOP_EVENT_DOOR][1] &&
+                 g_wt.reports[COOP_EVENT_STORY][0] == 1 && !g_wt.reports[COOP_EVENT_STORY][1]);
+    } else switch (g_wt.step) {
+    case 1:
+        if (!WldDoorIs(0, 100, COOP_DOOR_LOCKED) || !WT_ON(WT_FLAG_A)) return;
+        WT_NEXT("client: door 0 and flag A from the host");
+        WT_OPEN(1); WT_SET(b);
+        return;
+    case 2:
+        if (now - at < 2000) return;
+        WT_DIE();
+        g_wt.step++; at = now;
+        return;
+    case 3:
+        if (!back) return;
+        g_wt.step++; at = now;
+        return;
+    case 4:
+        if (now - at < 2000) return;
+        WldCheck("client: after its own death doors and flags agree", WldDoorIs(0, 0, COOP_DOOR_LOCKED) && WldDoorIs(1, 100, 0) && WT_FLAGS);
+        g_wt.step++; at = now;
+        return;
+    case 5: {
+        static int hostDied = 0;                             /* its puppet is hidden or gone while it is dead */
+        CoopPlayerState other;
+        int seen = coop_interp_sample(&g_game.interp, 0, now, &other);
+        if (seen && (other.flags & COOP_FLAG_DEAD)) hostDied = 1;
+        if (!hostDied) return;
+        WT_NEXT("client: the host is dead, closing door 1");
+        WT_CLOSE(1);
+        return;
+    }
+    default:
+        if (now - at < 11000) return;
+        WldCheck("client: after the host's death doors and flags agree", WldDoorIs(0, 0, COOP_DOOR_LOCKED) && WldDoorIs(1, 0, 0) && WT_FLAGS);
+        WldCheck("client: sent only its own changes, each once",
+                 !g_wt.reports[COOP_EVENT_DOOR][0] && g_wt.reports[COOP_EVENT_DOOR][1] == 2 &&
+                 !g_wt.reports[COOP_EVENT_STORY][0] && g_wt.reports[COOP_EVENT_STORY][1] == 1);
+    }
+    if (!g_wt.failed) log_write("[TEST] wdeath passed");
     g_wt.step = -1;
 }
 #endif

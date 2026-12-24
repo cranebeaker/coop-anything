@@ -302,6 +302,76 @@ static void test_huge_angles_terminate(void)
     CHECK(out.yaw >= -180.0f && out.yaw <= 180.0f);
 }
 
+// ================= enemies =================
+
+static CoopEnemies g_es;
+static CoopEnemy g_list[COOP_ENEMY_MAX];
+static unsigned int g_level;
+
+// One part of a list, with enemies first..first+count-1 at x.
+static int push_list(unsigned int seq, int part, int parts, int first, int count, float x, unsigned int ms)
+{
+    CoopEnemyPacket pkt;
+    memset(&pkt, 0, sizeof(pkt));
+    pkt.hdr.seq = seq + part;
+    pkt.level = g_level;
+    pkt.part = (unsigned char)part;
+    pkt.parts = (unsigned char)parts;
+    pkt.count = (unsigned char)count;
+    for (int i = 0; i < count; i++) {
+        pkt.enemy[i].id = first + i;
+        pkt.enemy[i].pos[0] = x;
+        pkt.enemy[i].yaw = (unsigned short)(65536 - 100 + (int)x); // passes north
+        pkt.enemy[i].anim = seq;
+    }
+    return coop_enemies_push(&g_es, &pkt, ms);
+}
+
+static void test_enemy_lists(void)
+{
+    coop_enemies_reset(&g_es);
+    CHECK(coop_enemies_sample(&g_es, 0, 0, g_list) == -1);
+    push_list(10, 0, 2, 1, 16, 0.0f, 1000);
+    push_list(10, 1, 2, 17, 16, 0.0f, 1000);
+    CHECK(coop_enemies_sample(&g_es, 0, 1000, g_list) == 32);
+    CHECK(coop_enemies_sample(&g_es, 1, 1000, g_list) == -1); // other level
+
+    // Half a list says nothing about the other half, and moves smoothly, also past north.
+    push_list(20, 0, 2, 1, 16, 200.0f, 1100);
+    CHECK(coop_enemies_sample(&g_es, 0, 1150, g_list) == 32);
+    CHECK(near_f(g_list[0].pos[0], 100.0f, 0.1f) && g_list[0].anim == 10);
+    CHECK((unsigned short)(g_list[0].yaw + 2) <= 4);
+
+    // A complete list does: 17 to 32 are gone, and the late half of list 20 brings nothing back.
+    push_list(30, 0, 1, 1, 16, 200.0f, 1200);
+    CHECK(coop_enemies_sample(&g_es, 0, 1200, g_list) == 16);
+    CHECK(push_list(20, 1, 2, 17, 16, 0.0f, 1210) == 0);
+    CHECK(coop_enemies_sample(&g_es, 0, 1210, g_list) == 16);
+
+    // All of them replaced at once: the new ones fit as soon as the old are known to be gone.
+    push_list(40, 1, 2, 117, 16, 0.0f, 1300);
+    push_list(40, 0, 2, 101, 16, 0.0f, 1300);
+    push_list(50, 0, 2, 101, 16, 0.0f, 1400);
+    push_list(50, 1, 2, 117, 16, 0.0f, 1400);
+    CHECK(coop_enemies_sample(&g_es, 0, 1400, g_list) == 32);
+    for (int i = 0; i < 32; i++) CHECK(g_list[i].id > 100);
+
+    // Another level: even half a list ends the old ones.
+    g_level = 5;
+    push_list(55, 0, 2, 101, 16, 0.0f, 1420);
+    CHECK(coop_enemies_sample(&g_es, 5, 1420, g_list) == 16);
+    g_level = 0;
+    push_list(57, 0, 1, 101, 1, 0.0f, 1440);
+
+    // A teleport snaps. A restarted host counts from 1 again: accepted after the silence.
+    push_list(60, 0, 1, 101, 1, 5000.0f, 1500);
+    CHECK(coop_enemies_sample(&g_es, 0, 1550, g_list) == 1 && g_list[0].pos[0] == 5000.0f);
+    CHECK(push_list(1, 0, 1, 7, 1, 0.0f, 1600) == 0);
+    CHECK(coop_enemies_sample(&g_es, 0, 1500 + COOP_INTERP_SILENCE_MS, g_list) == -1);
+    CHECK(push_list(1, 0, 1, 7, 1, 0.0f, 1500 + COOP_INTERP_SILENCE_MS) == 1);
+    CHECK(coop_enemies_sample(&g_es, 0, 1500 + COOP_INTERP_SILENCE_MS, g_list) == 1 && g_list[0].id == 7);
+}
+
 void test_entry(void)
 {
     RUN(test_lerp_and_delay);
@@ -313,5 +383,6 @@ void test_entry(void)
     RUN(test_silence_and_slot_reuse);
     RUN(test_clock_seq_and_rate);
     RUN(test_huge_angles_terminate);
+    RUN(test_enemy_lists);
     finish("outlast-2 coop interpolation tests");
 }
