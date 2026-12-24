@@ -106,7 +106,8 @@ static void test_validate(void)
         { { 5, 1.0f, COOP_EVENT_DOOR, 8, 0 }, 0 },      { { 255, 0.0f, COOP_EVENT_STORY, 1, 0 }, 1 },
         { { 256, 0.0f, COOP_EVENT_STORY, 1, 0 }, 0 },   { { 1, 0.0f, COOP_EVENT_STORY, 2, 0 }, 0 },
         { { 180, 0.0f, COOP_EVENT_CHECKPOINT, 0, 0 }, 1 }, { { 256, 0.0f, COOP_EVENT_CHECKPOINT, 0, 0 }, 0 },
-        { { 1, 0.0f, 0, 0, 0 }, 0 },                    { { 1, 0.0f, 4, 0, 0 }, 0 },
+        { { 1, 0.0f, 0, 0, 0 }, 0 },                    { { 1, 0.0f, 200, 0, 0 }, 0 },
+        { { 7, 0.0f, COOP_EVENT_REVIVE, 0xF1, 0 }, 1 }, { { 8, 0.0f, COOP_EVENT_REVIVE, 0xF1, 0 }, 0 },
     };
     for (int i = 0; i < (int)(sizeof(events) / sizeof(events[0])); i++) {
         pkt.entry[0].ev = events[0].ev;

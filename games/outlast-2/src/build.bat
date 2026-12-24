@@ -27,6 +27,7 @@ cl /nologo /O2 /LD /GS- /W3 ^
    "%SRC_DIR%coop_auth.c" ^
    "%SRC_DIR%coop_game.c" ^
    "%SRC_DIR%coop_config.c" ^
+   "%SRC_DIR%coop_revive.c" ^
    "%SRC_DIR%kernel32.lib" ^
    "%SRC_DIR%ws2_32.lib" ^
    "%SRC_DIR%bcrypt.lib" ^

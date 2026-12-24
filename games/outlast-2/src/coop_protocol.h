@@ -21,7 +21,7 @@
 #include "coop_auth.h"
 
 #define COOP_MAGIC          0x4F4C // 'OL'
-#define COOP_PROTO_VERSION  3
+#define COOP_PROTO_VERSION  4
 #define COOP_MAX_PLAYERS    8      // the host plus 7 clients
 #define COOP_HOST_SLOT      0      // clients get 1..7
 #define COOP_SLOT_NONE      0xFF
@@ -60,6 +60,7 @@
 #define COOP_EVENT_DOOR       1 // id = coop_door_id, value = open ratio (-1 to 1), flags = COOP_DOOR_*
 #define COOP_EVENT_STORY      2 // id = index in the game's state list (0-255), flags = 1 on, 0 off
 #define COOP_EVENT_CHECKPOINT 3 // id = index in the game's checkpoint list (0-255)
+#define COOP_EVENT_REVIVE     4 // id = slot of the player it is about, the rest see coop_revive_to_event
 
 #define COOP_DOOR_LOCKED         0x01
 #define COOP_DOOR_BROKEN         0x02
@@ -209,6 +210,8 @@ static __inline int coop_event_ok(const CoopWorldEvent* ev)
     case COOP_EVENT_DOOR:       return ev->id != 0 && ev->flags <= 7 && ev->value >= -1.0f && ev->value <= 1.0f;
     case COOP_EVENT_STORY:      return ev->id <= 255 && ev->flags <= 1;
     case COOP_EVENT_CHECKPOINT: return ev->id <= 255;
+    case COOP_EVENT_REVIVE:     return ev->id < COOP_MAX_PLAYERS && (ev->flags & 0x0F) <= 2 &&
+                                       (ev->flags >> 4 < COOP_MAX_PLAYERS || ev->flags >> 4 == 0x0F);
     default:                    return 0;
     }
 }
