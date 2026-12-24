@@ -43,7 +43,7 @@ try {
   $clean = Get-State $game
 
   Setup '-Action', 'install', '-GameDir', $game, '-Role', 'host', '-Address', '100.64.0.1'
-  Check 'install succeeds and shows the address' ($code -eq 0 -and $out -match 'Tell your friend this address:  100\.64\.0\.1')
+  Check 'install succeeds and shows the address' ($code -eq 0 -and $out -match 'Tell your friends this address:  100\.64\.0\.1')
   Check 'install explains the saves' ($out -match 'does not use Steam cloud' -and $out -match 'without your existing progress')
   Check 'DLL copied' ((Get-FileHash -LiteralPath "$bin\dinput8.dll").Hash -eq (Get-FileHash -LiteralPath "$pkg\dinput8.dll").Hash)
   Check 'settings written' ([IO.File]::ReadAllText("$bin\outlast2_coop.ini") -match "role=host\r\naddress=100\.64\.0\.1\r\nport=27777\r\n$")

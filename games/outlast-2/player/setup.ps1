@@ -11,7 +11,7 @@ param(
   [ValidateSet('', 'host', 'client')][string]$Role = '',
   [string]$Address = '',      # host: this PC's own address to listen on; client: the host's address
   [string]$Port = '27777',
-  [string]$Password = '',     # the same on both PCs; empty = none
+  [string]$Password = '',     # the same on every PC; empty = none
   [string]$SteamDir = ''      # instead of asking the registry
 )
 $ErrorActionPreference = 'Stop'
@@ -133,7 +133,7 @@ $comment = '# Outlast 2 co-op. To change this: CO-OP in the main menu of the gam
 $settings = ''   # what to write to the settings file; empty = leave it as it is
 if ($Role) {
   if (-not (Test-Address $Address)) { Stop-Setup "'$Address' is not an address." 'It must be four numbers with dots, like 100.64.0.1.' }
-  if ($Port -notmatch '^\d{1,5}$' -or [int]$Port -lt 1 -or [int]$Port -gt 65535) { Stop-Setup "'$Port' is not a port." 'Use a number from 1 to 65535, the same on both PCs.' }
+  if ($Port -notmatch '^\d{1,5}$' -or [int]$Port -lt 1 -or [int]$Port -gt 65535) { Stop-Setup "'$Port' is not a port." 'Use a number from 1 to 65535, the same on every PC.' }
   if ($Password -notmatch '\A[!-~]{0,63}\z') { Stop-Setup 'the password cannot be used.' 'Use up to 63 English letters, digits or signs, without spaces.' }
   $passwordLine = if ($Password) { "password=$Password`r`n" }
   $settings = "$comment`r`nrole=$Role`r`naddress=$Address`r`nport=$Port`r`n$passwordLine"
@@ -157,14 +157,14 @@ try {
 
 Write-Host "`nINSTALLED." -ForegroundColor Green
 if ($Role -eq 'host') {
-  Write-Host "Tell your friend this address:  $Address"
+  Write-Host "Tell your friends this address:  $Address"
   if ($Port -ne '27777') { Write-Host "and this port:  $Port" }
   if ($Password) { Write-Host "and this password:  $Password" } else { Write-Host 'There is no password: anyone who can reach this address can join.' }
 } elseif ($Role) { Write-Host "You will join:  $Address" }
 else {
-  Write-Host 'Your friend needs to install it too. Then start Outlast 2 from Steam and choose CO-OP in the main menu:'
-  Write-Host '  Host a Game    then send your friend the invite'
-  Write-Host '  Join a Friend  with the invite your friend sent you'
+  Write-Host 'Everyone who plays needs to install it. Then start Outlast 2 from Steam and choose CO-OP in the main menu:'
+  Write-Host '  Host a Game    then send your friends the invite (up to 7 can join)'
+  Write-Host '  Join a Friend  with the invite the host sent you'
 }
-Write-Host 'The friend who joins is moved to the host''s checkpoint. If Windows asks about the firewall, allow it.'
+Write-Host 'Whoever joins is moved to the host''s checkpoint. If Windows asks about the firewall, allow it.'
 exit 0

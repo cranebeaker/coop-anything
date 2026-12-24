@@ -1,13 +1,15 @@
 # Outlast 2 co-op: how to install and play
 
-**Early test version.** Only automatic tests with two copies on one PC have been run. Two PCs, and play over the internet,
-have not been tried yet. Expect problems, and tell us what happened.
+**Early test version.** Only automatic tests with two copies on one PC have been run. Two PCs, play over the internet, and
+more than two players have not been tried yet. Expect problems, and tell us what happened.
+
+One player hosts and up to 7 friends join, so 8 play at most.
 
 There is no download yet: someone has to build `dinput8.dll` first (last section).
 
 ## Before you start
 
-- Both players need Outlast 2 on Windows from Steam, fully updated. The setup refuses other versions.
+- Every player needs Outlast 2 on Windows from Steam, fully updated. The setup refuses other versions.
 - **Your saves:** while the mod is installed, the game saves to files in its own folder and does not use
   Steam cloud. So it starts without your existing progress. The mod does not change or delete that
   progress, and the game should show it again once you remove the mod; we have not confirmed that on a normal
@@ -15,12 +17,12 @@ There is no download yet: someone has to build `dinput8.dll` first (last section
 - **When you join a friend**, the game keeps those saves apart, in `OLGame\SaveCoop`, so the friend's progress never
   overwrites yours. The host plays on their own save.
 
-## Install (once, both players)
+## Install (once, every player)
 
 1. Unzip everything into one folder.
 2. Double-click `Outlast2-Coop-Setup.bat` and choose **Install**. If Windows says it protected your PC, choose
    **More info**, then **Run anyway**.
-3. Not in the same house? Both also need the same VPN, for example Radmin VPN or Tailscale. Install it yourselves and
+3. Not all in the same house? Then everyone also needs the same VPN, for example Radmin VPN or Tailscale. Install it yourselves and
    join the same network. On the same home network you need nothing more.
 
 The setup installs no VPN and changes no firewall or router settings. To remove the mod, run it again and choose
@@ -28,16 +30,16 @@ The setup installs no VPN and changes no firewall or router settings. To remove 
 
 ## Play
 
-Connect the VPN on both PCs, then start Outlast 2 from Steam.
+Connect the VPN on every PC, then start Outlast 2 from Steam.
 
 **Host:**
 
 1. In the main menu choose **CO-OP**, then **Host a Game**.
-2. Choose the address your friend can reach: the VPN's, or your home network's if you are in the same house.
-3. Choose **Copy Invite** and paste it to your friend in a chat.
+2. Choose the address your friends can reach: the VPN's, or your home network's if you are all in the same house.
+3. Choose **Copy Invite** and paste it to your friends in a chat. Everyone uses the same invite.
 4. Choose **Start Hosting**, then **Continue** or **New Game** as usual.
 
-**Friend**, any time after the host chose **Start Hosting**:
+**Friends**, any time after the host chose **Start Hosting**:
 
 1. Copy the invite from the chat.
 2. In the main menu choose **CO-OP**, then **Join a Friend**.
@@ -46,28 +48,31 @@ Connect the VPN on both PCs, then start Outlast 2 from Steam.
 Joined a friend, but want to play alone? Choose **CO-OP**, **Stop Co-op** first. Until then the game uses the separate co-op saves
 instead of your own.
 
+If the host stops or leaves, the others can play on, but no longer see each other. They are connected again when the
+same host starts hosting with the same address and password.
+
 If Windows Firewall asks about the game, tick the network you use and choose **Allow access**. A VPN often counts as a
 public network.
 
 Co-op is off again each time the game starts, so choose **CO-OP** every time you want to play together. The address and
 password are remembered.
 
-The invite contains your address and password, so send it only to your friend. Do not use a password you use anywhere
+The invite contains your address and password, so send it only to your friends. Do not use a password you use anywhere
 else: it is stored as plain text in `outlast2_coop.ini`. It keeps strangers out, but it does not encrypt the game's
 traffic, so still use a VPN or a network you trust, and do not forward UDP port 27777 on your router.
 
 ## What to expect
 
-- You see each other walk, run, crouch, crawl, fall, climb, swim and use the camcorder. The other player's
+- You see each other walk, run, crouch, crawl, fall, climb, swim and use the camcorder. The other players'
   face is only a stand-in, and some moves look simpler than they are.
-- **The host leads the story.** Whoever joins is moved to the host's checkpoint, and when one of you
-  reaches a new chapter, the other is taken there too, after a few seconds of loading.
+- **The host leads the story.** Whoever joins is moved to the host's checkpoint, and when anyone
+  reaches a new chapter, everybody is taken there too, after a few seconds of loading.
 - Doors, story progress and key items are shared. Batteries, bandages and notes are not.
-- **Reviving:** if damage would kill you while your friend is up, you go down instead. Your friend has 30
-  seconds to stand beside you and hold use or crouch for 4 seconds. If you are both down, you both die.
+- **Reviving:** if damage would kill you while a friend is up, you go down instead. A friend has 30
+  seconds to come, stand beside you and hold use or crouch for 4 seconds. If nobody is left standing, all who are down die.
 - Some deaths are final: long falls, drowning, scripted deaths and being killed in an enemy's grip. You also cannot
   be revived if it happened on a ladder or ledge, in a hiding place or while swimming.
-- **Enemies** hunt and hit both of you, and you see them in the same places. They cannot grab the player who
+- **Enemies** hunt and hit all of you, and you see them in the same places. They cannot grab players who
   joined or play a killing scene on them. Only one kind of enemy has been tested so far.
 - Not shared yet: cutscenes and recordings.
 
@@ -80,12 +85,14 @@ Otherwise open `outlast2_coop.log` in the game folder, under `Binaries\Win64`, a
 
 | Line | What to do |
 |---|---|
-| `joining`, then nothing | Old or wrong invite, host not in the game yet, VPN off, or firewall. In Windows' "Allow an app through firewall", allow Outlast2 on the host's PC. |
-| `the host has another version of the mod` | You and the host need the same download. Get the newest one, then run the setup and choose **Install** on both PCs. |
-| `wrong password` | The password is not the same on both PCs. The host copies a new invite, the friend pastes it. |
+| `joining`, then nothing | Old or wrong invite, the host has not chosen **Start Hosting** yet, VPN off, or firewall. In Windows' "Allow an app through firewall", allow Outlast2 on the host's PC. |
+| `lost the host, retrying` | The host left, or the connection broke. It connects again by itself when the host is back. |
+| `the session is full, retrying` | There are 8 players already. You get in when somebody leaves. |
+| `the host has another version of the mod` | You and the host need the same download. Get the newest one, then run the setup and choose **Install** on every PC. |
+| `wrong password` | Your password is not the host's. The host copies a new invite, the friend pastes it. |
 | `cannot listen` | The host's address changed (is the VPN on?), or another program uses the port. Restart the game, choose the address again in **Host a Game** and send a new invite. |
 | `outlast2_coop.ini ...` | The settings file is damaged. Close the game, delete `outlast2_coop.ini` in the same folder, and set up co-op in the menu again. |
-| no `[COOP]` line | Co-op was not started, or no level has loaded. Choose **CO-OP** in the main menu again. |
+| no `[COOP]` line | Co-op was not started. Choose **CO-OP** in the main menu again. |
 
 If the game does not start at all with the mod installed, look for `ERROR` in that log, then remove the mod.
 
