@@ -386,3 +386,206 @@ a path from the machine the earlier work was done on. It should locate the toolc
   exe SHA-256 re-verified after copy). Owner's install untouched.
 - No DLL rebuilt and no live run this session: no C toolchain is installed on this
   machine (no `cl`, `clang`, `clang-cl`, `gcc`; no Visual Studio, Build Tools or LLVM).
+
+---
+
+## 9. `UObject::ProcessEvent` found and intercepted live (2026-12-23)
+
+**The §6 gate is open.** RVA `0x76FB0` is `UObject::ProcessEvent`; the hook now fires.
+
+### 9.1 How the address was established (static, OBSERVED)
+
+Vtable segmentation by pointer runs (§8.3) could not separate adjacent vtables in packed
+`.rdata`. Replacing it with an authoritative method - scan `.text` for RIP-relative
+`lea reg,[rip+disp]` whose target holds a `.text` pointer and is followed within 20 bytes
+by a `mov [reg],reg` store, i.e. the vtable-pointer store in each constructor - yields
+5082 real vtable bases with no merging. The `UObject` family is **2015 vtables sharing
+slots 0..76**, so `UObject` has exactly 77 virtuals.
+
+Slot 68 (`call qword ptr [rax+0x220]`) across those 2015 vtables:
+
+| Occupant | Count | What it is |
+|---|---|---|
+| `0x76FB0` | 1687 | `UObject::ProcessEvent` |
+| `0x39D870` | 328 | `AActor::ProcessEvent` (the override) |
+
+1687 + 328 = 2015, the dominant+minority override split that `AActor` is expected to
+produce, and the only clean one of that shape in slots 0..76. `0x39D870` is a ~0x56-byte
+leaf with no `.pdata` entry that checks world/netdriver and `RF_PendingKill`
+(`bt rax,9`), then **tail-jumps to `0x76FB0`** - verified: `E9` at `+0x4F` targets
+`0x76FB0`. So hooking `0x76FB0` covers actors too; calls the actor filter rejects simply
+never arrive.
+
+Body corroboration at `0x76FB0` (1009 bytes per `.pdata`, `/GS`): tests
+`FunctionFlags & 0x400` (FUNC_Native) at `[r*+0xD8]`, reads PropertiesSize at `[rdi+0x90]`,
+does `add eax,7 / and rcx,~7 / __chkstk / sub rsp,rax` (the `appAlloca` of the parameter
+frame), builds an `FFrame` with Node=Function and Object=this, and dispatches.
+
+**`0xC4750` (the §8.3 candidate) is wrong**: it sits at slot 75 with one occupant in all
+2015 vtables - never overridden - and its body tests `FUNC_Exec (0x200)` and parses text
+into a parameter frame. It is `CallFunctionByNameWithArguments` (console exec). Its
+`alloca` is exactly why it looked plausible. Guarding against this is why the hook now
+verifies all 17 prologue bytes instead of 5: the old wrong target passed a 5-byte check.
+
+### 9.2 Live result (OBSERVED, isolated install)
+
+```
+[HOOK] Target function address: 0x00007FF6471C6FB0
+[HOOK] Prologue verified: all 17 bytes of UObject::ProcessEvent.
+[HOOK SUCCESS] UObject::ProcessEvent hooked (14-byte absolute jump, 17 bytes stolen).
+[HOOK] *** FIRST ProcessEvent call intercepted successfully! ***
+[HOOK] ProcessEvent tick count: 0x0000000000041EB0
+```
+
+First interception **5 s** after hook install; **269,488 calls in ~72 s** (~3,700/s);
+process alive and stable throughout (126 s CPU, 133 threads), no crash. Repeated across
+three runs. Compare §6: zero calls in 420 s on the wrong address.
+
+Prologue stolen is 17 bytes (five pushes + `sub rsp,0C0h`), all position-independent, so
+it relocates into the trampoline unchanged; 10 bytes would not fit the 14-byte jump, and
+bytes 14..16 are NOP-padded.
+
+### 9.3 Fixed en route
+
+`log_hex_bytes()` emitted **one character per byte** (`'0'+byte`, or `'A'+byte-10` above
+9), so every value over `0x0F` printed as garbage - which is why the first captured
+object header in §6.5 looked like noise. Now two hex digits per byte, with a length clamp.
+
+---
+
+## 10. Engine globals confirmed at runtime (2026-12-23)
+
+Found statically from access patterns (not position or frequency), then **confirmed in
+the running game** through the §9 hook. Both are 16-byte `{void* Data; INT Num; INT Max}`
+headers in the zero-on-disk `.bss` tail of `.data`, 0x48 apart.
+
+| Global | Type | Data RVA | Num | Max |
+|---|---|---|---|---|
+| `GNames` | `TArray<FNameEntry*>` | `0x021E2D80` | `+0x8` | `+0xC` |
+| `GObjects` | `TArray<UObject*>` | `0x021E2DC8` | `+0x8` | `+0xC` |
+
+**GNames is a flat `TArray`, not chunked**: all 338 referencing instructions do one
+pointer load and one `*8` index, with no second indirection and no `>>16`/`&0xFFFF`
+chunk split anywhere in the image.
+
+Live readings on a menu/intro session:
+
+```
+[GLOBALS] GNames.Num   : 0xF365    (62309)      GNames.Max   : 0x12268  (74856)
+[GLOBALS] GObjects.Num : 0x1FE10   (130576)     GObjects.Max : 0x2AF90  (175504)
+[GLOBALS] GNames[0] = None
+[GLOBALS] CONFIRMED: GNames[0] == "None".
+```
+
+`GNames[0] == "None"` is EName 0 in every UE3 build and is the decisive check; `Num <= Max`
+holds for both and both `Data` pointers are live heap allocations.
+
+Derived `FNameEntry` layout: `+0x00` QWORD flags, `+0x08` INT index (**bit 0 set = wide
+string**), `+0x0C` 8 bytes unexamined, `+0x14` NUL-terminated chars (wide iff index&1).
+Other offsets read off this exe's code: `UObject::Class +0x58`, `ObjectFlags +0x18`,
+`UFunction::FunctionFlags +0xD8`, `PropertiesSize +0x90`. **This build only** - all of
+these are read from code, not from a header.
+
+### 10.1 Still unknown: `UObject`'s own FName offset
+
+A brute-force probe (try each 4-byte slot in `+0x20..+0x80` as a name index, keep the
+ones that resolve to printable names) returns **too many hits to be conclusive** - with
+62309 names, most small integers resolve to something. Candidates appearing on both the
+object and its class: `+0x24`, `+0x4C`, `+0x50`, `+0x5C`, `+0x64`. Settling it needs a
+cross-object test over many `GObjects` entries - the right offset is the one that yields
+distinct sensible names for most objects - which is now easy because `GObjects` is
+confirmed. Not guessed, left open.
+
+### 10.2 Secondary lead
+
+`0x0219C390` is GWorld-shaped (object read at `+0x88`/`+0x200`/`+0x188`); unverified, and
+probably the next thing to confirm for actor enumeration.
+
+### 10.3 Two traps recorded for other UE3 games
+
+- Pure access-frequency ranking finds **neither** table. `0x02099AB0/B8` looks exactly
+  like a `TArray` by position but is a 64-bit Lo/Hi pointer-range check, and
+  `0x021E46E0/E8/F0` is a bump allocator (`add base,size; cmp limit; cmovbe`).
+- Validate each candidate instruction's source RVA against `.pdata` function bounds: a
+  naive displacement histogram's top entries can have **zero** sources inside any
+  function - they are decodes of displacement bytes, not code.
+
+---
+
+## 11. Cooked package format and the player class layout (2026-12-23)
+
+`OLGame\CookedPCConsole\*.upk` is readable. Stdlib-only reader in `local/upk.py`, with a
+from-scratch `lzo1x_decompress_safe` port in `local/lzo1x.py`; self-check
+`python -I local/test_upk.py` passes (4 packages, tables and LZO blocks consistent).
+
+Container differences from stock UE3 (OBSERVED, independently re-verified):
+
+| Field | Value |
+|---|---|
+| Tag | `0x9E2A83C1` |
+| FileVersion / LicenseeVersion | **882 / 66** |
+| EngineVersion / Cooker | 17518 / 142 |
+| CompressionFlags | **2 = COMPRESS_LZO** (not zlib) |
+| Chunk table | **64-bit** offsets: `i64 uoff, i32 usize, i64 coff, i32 csize` |
+| Export entry | **no ComponentMap** (stock UE3 has one) |
+
+`OLGame.upk`: 20916 names, 39152 exports; only header chunks need inflating, so it parses
+in about a second.
+
+Class chains, with the package each class lives in:
+
+- `Object` (Core.upk) -> `Actor` -> `Pawn` -> (Engine.upk) `GamePawn` (GameFramework.upk)
+  -> `UDKPawn` (UDKBase.upk) -> `OLPawn` -> `OLHero` (OLGame.upk)
+- `Actor` -> `Controller` -> `PlayerController` -> `GamePlayerController` ->
+  `UDKPlayerController` -> `OLPlayerController` (OLGame.upk)
+
+Member counts: OLHero 1629 properties / 106 functions, OLPlayerController 164 / 90,
+OLPawn 96 / 37, Pawn 184 / 229, PlayerController 124 / 396, Actor 157 / 265. Full tables
+in `local/report-olhero.md`.
+
+Naming facts that matter when searching this game's script:
+
+- Night vision is spelled **`NV`** (`NVLight*`, `NVGlitch*`); **no** property contains
+  "NightVision", though `OLPlayerController.ToggleNightVision()` exists as a function.
+- Swimming is **`Swimming`**, never "Dive".
+- Sync-relevant state is inherited: `Location`/`Rotation`/`Velocity` (StructProperty) and
+  `Physics`/`Role`/`RemoteRole` (ByteProperty) on `Actor`, `Health`/`HealthMax` on
+  `Pawn`, `PreciseHealth` on `OLHero`.
+- Outlast 2's own mechanics are all present and named: `CamcorderState`/`CamcorderMode`,
+  `CurrentBatterySetEnergy`, `bMicrophoneActive`, 19 stamina properties, crawling,
+  sliding, bandages/bleeding, lockers/`DeathGrip`.
+
+### 11.1 Limits of this extraction
+
+- **No memory offsets, struct sizes, BoolProperty bit positions, ArrayProperty inner
+  types or StructProperty/ObjectProperty target classes.** Those live in each export's
+  serialized object data, which the reader does not decode. A hook layer must obtain
+  offsets another way - at runtime via `GObjects`, per §10.
+- **Declaration order is unknown**: the cooker sorts the export table (by property class,
+  then alphabetically), so row order is not `UClass.Children` order.
+- The export-entry layout is inferred, not documented. It is self-consistent (the table
+  ends exactly at `DependsOffset` in every package), but that assertion is where to look
+  if a future package fails to parse.
+
+---
+
+## 12. Build environment (2026-12-23)
+
+`build.bat` and `tests/run.bat` called `vcvarsall.bat` at a hard-coded absolute path and
+ran on no other machine. Both now call `games/outlast-2/find_msvc.bat`, which uses
+`vswhere`, falls back to `%VCINSTALLDIR%`, and otherwise names the workload to install.
+`find_msvc.bat` avoids parenthesised `if` blocks on purpose: `%ProgramFiles(x86)%` expands
+at parse time and the `)` in `(x86)` closes the block early. Both scripts also build from
+their own directory, since `cl` writes `.obj` into the current directory.
+
+Verified on Build Tools for Visual Studio 2022: all 24 check groups pass and the DLL
+builds and deploys.
+
+### 12.1 Next steps
+
+1. Determine `UObject`'s FName offset by cross-object testing over `GObjects` (§10.1),
+   then log the class name of every `ProcessEvent` call to find the hero's own tick path.
+2. Confirm the GWorld candidate `0x0219C390` (§10.2) and enumerate actors from it.
+3. Resolve `OLHero` property offsets at runtime by walking `UClass.Children` from
+   `GObjects`, using the names in §11 - do not hardcode offsets from the package tables.
+4. Only then wire the §7 sync stack to real pawn state.

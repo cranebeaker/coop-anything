@@ -82,17 +82,26 @@ static void log_hex(const char* prefix, uintptr_t val)
 
 static void log_hex_bytes(const char* prefix, const void* p, int len)
 {
+    static const char kHex[] = "0123456789ABCDEF";
     char buf[1024];
     size_t i = 0;
     while (prefix && prefix[i] && i < 64) {
         buf[i] = prefix[i];
         i++;
     }
-    buf[i++] = '0'; buf[i++] = 'x';
+    /* Two hex digits per byte. The earlier version emitted a single character per
+       byte ('0'+byte, or 'A'+byte-10 for byte >= 10), so anything above 0x0F came
+       out as unreadable garbage - which made the first captured UObject header
+       look like noise. Object headers are read through this, so it has to be exact. */
     const unsigned char* b = (const unsigned char*)p;
+    if (len < 0) len = 0;
+    if ((size_t)len * 3u > sizeof(buf) - i - 1u) {
+        len = (int)((sizeof(buf) - i - 1u) / 3u);
+    }
     for (int j = 0; j < len; j++) {
-        unsigned int byte = b[j];
-        buf[i++] = (char)(byte < 10) ? ('0' + byte) : ('A' + (byte - 10));
+        unsigned char byte = b[j];
+        buf[i++] = kHex[(byte >> 4) & 0x0F];
+        buf[i++] = kHex[byte & 0x0F];
         if (j < len - 1) {
             buf[i++] = ' ';
         }
@@ -102,7 +111,12 @@ static void log_hex_bytes(const char* prefix, const void* p, int len)
 }
 
 // Global hook variables for ProcessEvent
-// Target RVA: 0x4DA80
+// Target RVA: 0x76FB0 = UObject::ProcessEvent (vtable slot 68).
+// Confirmed statically against this exe (SHA-256 F7993204...54107): slot 68 of the
+// 2015-vtable UObject family holds 0x76FB0 in 1687 vtables and the AActor override
+// 0x39D870 in the other 328, and that override tail-jumps here, so hooking 0x76FB0
+// covers actors too. See NOTES.md section 9. The previous RVA 0x4DA80 was not
+// ProcessEvent at all (zero vtable references anywhere in the image).
 typedef void (__fastcall *fn_ProcessEvent)(void* pObject, void* pFunction, void* pParms, void* pResult);
 static fn_ProcessEvent g_originalProcessEvent = NULL;
 static volatile unsigned long g_processEventCount = 0;
@@ -164,6 +178,103 @@ static void RequestRemotePuppetSpawn(int slot, void* pSpawnClass)
     g_coopPuppetCount++;
 }
 
+
+// ================= Engine globals (candidate addresses under verification) =================
+// RVAs reported by static analysis of this exe (SHA-256 F7993204...54107) and logged for
+// runtime confirmation on the first ProcessEvent. NOTHING depends on them being right:
+// ReportEngineGlobals only reads and logs. See NOTES.md section 10.
+#define GNAMES_RVA   0x021E2D80   /* TArray<FNameEntry*>: Data, Num at +8, Max at +0xC */
+#define GOBJECTS_RVA 0x021E2DC8   /* TArray<UObject*>:    Data, Num at +8, Max at +0xC */
+#define FNAME_STR_OFF 0x14        /* chars; wide iff *(INT*)(entry+8) & 1 */
+#define UOBJECT_CLASS_OFF 0x58    /* UObject::Class, per the GObjects IsA() walk */
+
+typedef struct { void** Data; int Num; int Max; } CoopTArray;
+
+static BYTE* g_moduleBase = NULL;
+
+// Copies an FNameEntry's ANSI chars into out. Returns 0 if the entry looks unusable.
+static int NameFromEntry(void* entry, char* out, int cap)
+{
+    if (!entry) return 0;
+    int index = *(int*)((BYTE*)entry + 8);
+    if (index & 1) return 0;                      /* wide name: not needed for this check */
+    const char* src = (const char*)entry + FNAME_STR_OFF;
+    int i = 0;
+    while (i < cap - 1 && src[i] >= 0x20 && src[i] < 0x7F) { out[i] = src[i]; i++; }
+    out[i] = '\0';
+    return i > 0;
+}
+
+static const char* NameByIndex(CoopTArray* names, int idx, char* out, int cap)
+{
+    if (idx < 0 || idx >= names->Num || !names->Data) return NULL;
+    return NameFromEntry(names->Data[idx], out, cap) ? out : NULL;
+}
+
+// Brute-force the offset of a UObject's FName by trying every 4-byte slot in the header
+// as a name index and keeping the ones that resolve to a printable name. Self-calibrating:
+// it does not assume a layout, it reports what the layout turns out to be.
+static void ProbeNameOffsets(const char* label, void* obj, CoopTArray* names)
+{
+    char buf[128];
+    char line[256];
+    if (!obj) return;
+    for (int off = 0x20; off <= 0x80; off += 4) {
+        int idx = *(int*)((BYTE*)obj + off);
+        const char* n = NameByIndex(names, idx, buf, sizeof(buf));
+        if (n && buf[0]) {
+            int i = 0;
+            while (label[i] && i < 60) { line[i] = label[i]; i++; }
+            line[i++] = ' '; line[i++] = '+'; line[i++] = '0'; line[i++] = 'x';
+            line[i++] = "0123456789ABCDEF"[(off >> 4) & 0xF];
+            line[i++] = "0123456789ABCDEF"[off & 0xF];
+            line[i++] = ' '; line[i++] = '='; line[i++] = ' ';
+            for (int k = 0; buf[k] && i < (int)sizeof(line) - 1; k++) line[i++] = buf[k];
+            line[i] = '\0';
+            log_write(line);
+        }
+    }
+}
+
+static void ReportEngineGlobals(void* pObject, void* pFunction)
+{
+    char buf[128];
+    if (!g_moduleBase) return;
+    CoopTArray* names = (CoopTArray*)(g_moduleBase + GNAMES_RVA);
+    CoopTArray* objs  = (CoopTArray*)(g_moduleBase + GOBJECTS_RVA);
+
+    log_write("[GLOBALS] --- verifying candidate GNames/GObjects addresses ---");
+    log_hex("[GLOBALS] GNames.Data  : ", (uintptr_t)names->Data);
+    log_hex("[GLOBALS] GNames.Num   : ", (uintptr_t)(unsigned)names->Num);
+    log_hex("[GLOBALS] GNames.Max   : ", (uintptr_t)(unsigned)names->Max);
+    log_hex("[GLOBALS] GObjects.Data: ", (uintptr_t)objs->Data);
+    log_hex("[GLOBALS] GObjects.Num : ", (uintptr_t)(unsigned)objs->Num);
+    log_hex("[GLOBALS] GObjects.Max : ", (uintptr_t)(unsigned)objs->Max);
+
+    // EName 0 is "None" in every UE3 build: the single strongest check on GNames.
+    if (names->Num > 0 && NameByIndex(names, 0, buf, sizeof(buf))) {
+        char line[160]; int i = 0;
+        const char* pre = "[GLOBALS] GNames[0] = ";
+        while (pre[i]) { line[i] = pre[i]; i++; }
+        for (int k = 0; buf[k] && i < 150; k++) line[i++] = buf[k];
+        line[i] = '\0';
+        log_write(line);
+        log_write((buf[0]=='N'&&buf[1]=='o'&&buf[2]=='n'&&buf[3]=='e'&&buf[4]=='\0')
+                  ? "[GLOBALS] CONFIRMED: GNames[0] == \"None\"."
+                  : "[GLOBALS] WARNING: GNames[0] is not \"None\" - address or layout wrong.");
+    } else {
+        log_write("[GLOBALS] FAILED: could not read GNames[0].");
+    }
+
+    // The hooked call's own object and UFunction, named via the same table.
+    ProbeNameOffsets("[GLOBALS] object", pObject, names);
+    ProbeNameOffsets("[GLOBALS] function", pFunction, names);
+    void* cls = *(void**)((BYTE*)pObject + UOBJECT_CLASS_OFF);
+    log_hex("[GLOBALS] object->Class: ", (uintptr_t)cls);
+    ProbeNameOffsets("[GLOBALS] class", cls, names);
+    log_write("[GLOBALS] --- end ---");
+}
+
 static void __fastcall Hook_ProcessEvent(void* pObject, void* pFunction, void* pParms, void* pResult)
 {
     g_processEventCount++;
@@ -173,6 +284,7 @@ static void __fastcall Hook_ProcessEvent(void* pObject, void* pFunction, void* p
         log_hex("[HOOK] Target Function: ", (uintptr_t)pFunction);
         log_hex_bytes("[HOOK] Object header (first 32 bytes): ", pObject, 32);
         log_hex_bytes("[HOOK] Function header (first 32 bytes): ", pFunction, 32);
+        ReportEngineGlobals(pObject, pFunction);
     } else if (g_processEventCount == 100 || g_processEventCount == 1000 || (g_processEventCount % 10000) == 0) {
         log_hex("[HOOK] ProcessEvent tick count: ", g_processEventCount);
     }
@@ -182,18 +294,37 @@ static void __fastcall Hook_ProcessEvent(void* pObject, void* pFunction, void* p
     }
 }
 
-// Function to install hook at target RVA 0x4DA80
+// UObject::ProcessEvent prologue, all 17 bytes (checking 5 is too weak: the old wrong
+// target also passed a 5-byte check, which is part of why it went unnoticed for so long):
+//   40 55                push rbp
+//   41 54                push r12
+//   41 55                push r13
+//   41 56                push r14
+//   41 57                push r15
+//   48 81 EC C0 00 00 00 sub rsp, 0C0h
+static const BYTE kProcessEventPrologue[17] = {
+    0x40,0x55, 0x41,0x54, 0x41,0x55, 0x41,0x56, 0x41,0x57,
+    0x48,0x81,0xEC,0xC0,0x00,0x00,0x00
+};
+#define PROCESSEVENT_RVA    0x76FB0
+#define PROCESSEVENT_STOLEN 17   /* whole instructions; 10 would not fit a 14-byte jmp */
+
+// Function to install hook at UObject::ProcessEvent
 static void InstallProcessEventHook(HMODULE hExe)
 {
-    BYTE* target = (BYTE*)hExe + 0x4DA80;
+    g_moduleBase = (BYTE*)hExe;
+    BYTE* target = (BYTE*)hExe + PROCESSEVENT_RVA;
     log_hex("[HOOK] Target function address: ", (uintptr_t)target);
 
-    // Verify first 5 prologue bytes: 48 8b c4 48 89
-    if (target[0] != 0x48 || target[1] != 0x8B || target[2] != 0xC4 || target[3] != 0x48 || target[4] != 0x89) {
-        log_write("[HOOK ERROR] Target prologue bytes mismatch! Refusing to hook.");
-        return;
+    for (int i = 0; i < (int)sizeof(kProcessEventPrologue); i++) {
+        if (target[i] != kProcessEventPrologue[i]) {
+            log_write("[HOOK ERROR] Target prologue mismatch - wrong build or wrong address. Refusing to hook.");
+            log_hex("[HOOK ERROR] First mismatching byte offset: ", (uintptr_t)i);
+            log_hex_bytes("[HOOK ERROR] Found: ", target, 17);
+            return;
+        }
     }
-    log_write("[HOOK] Prologue bytes verified: 48 8B C4 48 89.");
+    log_write("[HOOK] Prologue verified: all 17 bytes of UObject::ProcessEvent.");
 
     // Allocate trampoline buffer within 2GB of target (or 64-bit absolute)
     // 64-bit absolute jmp pattern:
@@ -205,46 +336,35 @@ static void InstallProcessEventHook(HMODULE hExe)
         return;
     }
 
-    // Target overwritten instructions:
-    // 48 8b c4          mov rax, rsp (3 bytes)
-    // 48 89 50 10       mov [rax+10h], rdx (4 bytes)
-    // 56                push rsi (1 byte)
-    // 57                push rdi (1 byte)
-    // 41 54             push r12 (2 bytes)
-    // 41 56             push r14 (2 bytes)
-    // 41 57             push r15 (2 bytes)
-    // Total stolen: 15 bytes! (prologue clean boundary)
-
-    // Copy the 15 stolen bytes into trampoline
-    for (int i = 0; i < 15; i++) {
+    // Stolen prologue is PROCESSEVENT_STOLEN bytes (the five pushes plus the sub rsp).
+    // None of it is RIP-relative, so it relocates into the trampoline unchanged.
+    for (int i = 0; i < PROCESSEVENT_STOLEN; i++) {
         g_trampoline[i] = target[i];
     }
-    // Trampoline then jumps back to target + 15
-    uintptr_t resumeAddr = (uintptr_t)(target + 15);
-    g_trampoline[15] = 0xFF; // jmp [rip+0]
-    g_trampoline[16] = 0x25;
-    g_trampoline[17] = 0x00;
-    g_trampoline[18] = 0x00;
-    g_trampoline[19] = 0x00;
-    g_trampoline[20] = 0x00;
-    *(uintptr_t*)(&g_trampoline[21]) = resumeAddr;
+    // Trampoline then jumps back to target + PROCESSEVENT_STOLEN
+    {
+        uintptr_t resumeAddr = (uintptr_t)(target + PROCESSEVENT_STOLEN);
+        BYTE* j = g_trampoline + PROCESSEVENT_STOLEN;
+        j[0] = 0xFF; j[1] = 0x25;                      /* jmp [rip+0] */
+        j[2] = 0x00; j[3] = 0x00; j[4] = 0x00; j[5] = 0x00;
+        *(uintptr_t*)(j + 6) = resumeAddr;
+    }
 
     g_originalProcessEvent = (fn_ProcessEvent)g_trampoline;
 
-    // Patch target with jump to Hook_ProcessEvent (14 bytes)
+    // Patch target with a 14-byte absolute jump to our hook, NOP the remaining
+    // stolen bytes so a disassembler (and any code that reads back) sees clean padding.
     DWORD oldProtect = 0;
-    if (VirtualProtect(target, 16, PAGE_EXECUTE_READWRITE, &oldProtect)) {
-        target[0] = 0xFF; // jmp [rip+0]
-        target[1] = 0x25;
-        target[2] = 0x00;
-        target[3] = 0x00;
-        target[4] = 0x00;
-        target[5] = 0x00;
+    if (VirtualProtect(target, PROCESSEVENT_STOLEN, PAGE_EXECUTE_READWRITE, &oldProtect)) {
+        target[0] = 0xFF; target[1] = 0x25;            /* jmp [rip+0] */
+        target[2] = 0x00; target[3] = 0x00; target[4] = 0x00; target[5] = 0x00;
         *(uintptr_t*)(&target[6]) = (uintptr_t)&Hook_ProcessEvent;
-        target[14] = 0x90; // NOP the 15th byte
+        for (int i = 14; i < PROCESSEVENT_STOLEN; i++) {
+            target[i] = 0x90;
+        }
 
-        VirtualProtect(target, 16, oldProtect, &oldProtect);
-        log_write("[HOOK SUCCESS] ProcessEvent hooked with 14-byte 64-bit absolute jump!");
+        VirtualProtect(target, PROCESSEVENT_STOLEN, oldProtect, &oldProtect);
+        log_write("[HOOK SUCCESS] UObject::ProcessEvent hooked (14-byte absolute jump, 17 bytes stolen).");
     } else {
         log_write("[HOOK ERROR] VirtualProtect on target failed.");
     }
