@@ -2169,26 +2169,33 @@
 - game: Freedom Fighters
   year: 2003
   engine: Zero (IOI engine)
-  project: (none found)
-  url: ''
-  other_urls: []
-  kind: gap
-  status: none
-  coop_scope: {}
-  players: unknown
-  networking: unknown
-  open_source: unknown
-  last_activity: unknown
-  qa: none
-  notes: No playable co-op mod. A reverse-engineering repo (jackedhawk-117/freedom-fighters-re) reports the PC exe
-    still has multiplayer code but re-enabling the lobby alone gives no playable match.
+  project: Freedom Fighters Split Screen
+  url: https://github.com/lumirgahe-wm/freedom-fighters-splitscreen
+  other_urls:
+  - https://github.com/lumirgahe-wm/freedom-fighters-splitscreen/releases/tag/v0.2.1
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: yes
+    story: yes
+    enemies: yes
+    world_state: yes
+    items: per-player
+  players: '2'
+  networking: lan
+  open_source: yes
+  last_activity: 2026-12
+  qa: community-reports
+  notes: Local split-screen co-op on one PC (no network), Steam build only (the setup checks the exe hash). The owner
+    played the campaign to the credits across several builds; rare two-view draw crashes are caught but their cause
+    is unknown. MIT. Write-up in games/freedom-fighters. Earlier reverse-engineering notes by
+    jackedhawk-117/freedom-fighters-re.
   sources:
+  - https://github.com/lumirgahe-wm/freedom-fighters-splitscreen
+  - https://github.com/lumirgahe-wm/freedom-fighters-splitscreen/releases/tag/v0.2.1
   - https://github.com/jackedhawk-117/freedom-fighters-re
-  - https://steamcommunity.com/app/1347780/discussions/0/3046105389677562831/
-  checked: '2026-10-16'
-  searched:
-  - 'WebSearch: Freedom Fighters co-op mod (unrestricted and restricted to github.com moddb.com nexusmods.com steamcommunity.com)'
-  - 'Not checked: Reddit (blocked to the search tool)'
+  checked: '2026-12-23'
+  made_with_coop_anything: true
 - game: Silent Hill 2
   year: 2001
   engine: Proprietary (Konami)
