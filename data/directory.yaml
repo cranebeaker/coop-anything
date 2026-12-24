@@ -16338,3 +16338,30 @@
   - https://github.com/vicking20/cudcampaign
   - https://github.com/github/dmca/blob/master/2026/11/2026-11-12-activision-publishing.md
   checked: '2026-12-10'
+- game: Crackdown
+  year: 2007
+  engine: Xbox 360 static recompilation (ReXGlue SDK)
+  project: Crackdown PC port, Co-op Edition
+  url: https://github.com/Mitchell-Monte/crackdown-xbox360-recompiled
+  other_urls:
+  - https://github.com/saulob/crackdown-xbox360-recompiled
+  kind: fork
+  status: playable
+  coop_scope:
+    players_visible: 'yes'
+    story: 'yes'
+    enemies: 'yes'
+    world_state: partial
+    items: unknown
+  players: '2'
+  networking: lan
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: GPL-3.0 fork of saulob's PC port. Two copies on one PC, on two monitors or in split screen, linked by the game's own System Link co-op. Each copy owns its player and corrects the other copy every step, so small differences no longer end the session. Needs the player's own Xbox 360 disc and Title Update 6. Tested with bots driving two real clients; no full campaign playthrough yet. Details in games/crackdown.
+  sources:
+  - https://github.com/Mitchell-Monte/crackdown-xbox360-recompiled
+  - https://github.com/Mitchell-Monte/crackdown-xbox360-recompiled/blob/coop-edition/src/coop_resync.cpp
+  - https://github.com/saulob/crackdown-xbox360-recompiled/releases/tag/v1.1.0
+  checked: '2026-12-23'
+  made_with_coop_anything: true

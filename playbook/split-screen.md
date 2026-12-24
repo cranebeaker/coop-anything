@@ -132,6 +132,10 @@ An online co-op mod can often be played split screen by running one copy per pla
 - **Hardlinked copies need NTFS.** On exFAT or FAT32 the copy step fails (`os error 1`); move the game folder.
 - **One Steam account means one save folder.** Let one copy save and have the others load its save.
 - **Mind memory.** Two RE7 copies took about 8 GB of RAM each.
+- **In a lockstep game, pick a frame rate both copies can hold.** The slower copy sets the speed of both, so a missed target
+  is slow motion, not a low frame rate. On one PC (Ryzen 7 5700G, GTX 1080) two copies of Crackdown ran at full speed at 30 FPS and at
+  about half speed at 60. Default to the safe rate and log game time against real time
+  ([games/crackdown](../games/crackdown/README.md)).
 
 ## Ideas for agents
 

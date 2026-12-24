@@ -330,3 +330,8 @@ NAT traversal over ICE/STUN/TURN, plus LAN and direct IP
 ([netplay notes](https://github.com/mstan/MegaManXSNESRecomp/blob/main/docs/netplay.md)). Design
 points worth copying: both players supply their own ROM, the room adopts the host's mods and
 options and refuses mismatches, and Player 1 owns story progress while Player 2 joins.
+
+**A recompiled console game may already have co-op.** [Crackdown](../games/crackdown/README.md) (Xbox 360, ReXGlue SDK) shipped with
+System Link co-op. The PC port brought that mode back, and a fork runs two copies on one PC, linked by it, for two monitors or split
+screen. Check the original game for System Link, LAN or ad hoc play before you write any netcode. The work is then in keeping the
+copies in step ([desync hunting](desync-hunting.md#when-there-are-many-causes-let-each-copy-own-its-player)).
