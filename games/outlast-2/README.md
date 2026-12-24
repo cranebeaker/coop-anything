@@ -12,7 +12,7 @@
 
 Outlast 2 does not currently have a playable co-op mod; it is documented here as an active gap. While the game shipped strictly as single-player, its binary retains Unreal Engine 3 replication structures and native network driver classes (`UNetDriver`, `TcpNetDriver`).
 
-A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (RVA `0x76FB0`) and intercepts live calls in an isolated copy of the game. The engine's name table, object table and reflection data have been read in the running process, which gives the memory offsets of the player's position, rotation, velocity and health. It boots straight into a level, finds the player object (`OLHero`), and reads position and speed that match real movement. In a test it also moved the player by writing the speed. It can also spawn a second, visible Blake and move him around, without a head or animation so far (NOTES §16). The networking code is connected to the game code, but that has only run against fake games (NOTES §7.11).
+A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (RVA `0x76FB0`) and intercepts live calls in an isolated copy of the game. The engine's name table, object table and reflection data have been read in the running process, which gives the memory offsets of the player's position, rotation, velocity and health. It boots straight into a level, finds the player object (`OLHero`), and reads position and speed that match real movement. In a test it also moved the player by writing the speed. Two copies of the game on one PC connect, and each shows the other player as a second Blake who stands, walks, runs and crouches (NOTES §16). Doors can be opened, closed and locked by the mod, but doors, items, enemies, deaths and story progress are not shared yet.
 
 ## Existing work
 
@@ -36,7 +36,7 @@ A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (R
 
 The proxy DLL and hook are built and deployed to the isolated copy (`local/installs/instance1`) by `src/build.bat`. The owner's install is untouched. Runs before 2026-12-24 used the game's default config folder in Documents, which is shared between copies (NOTES §15.2).
 
-The networking stack is also in place in `games/outlast-2/src/`, compiled into the DLL but not yet driven by the game: sync protocol (`coop_protocol.h`), UDP transport (`coop_net.c`), relay session table (`coop_session.c`), the host/client relay pump (`coop_relay.c`) and remote-puppet interpolation (`coop_interp.c`). Host-authoritative: clients send their pawn state, the host relays it, owns slot assignment (slot 0 is the host, plus up to 7 clients) and answers late joins with a snapshot; remote puppets are played back through a 100 ms jitter buffer.
+The networking stack is also in place in `games/outlast-2/src/`, compiled into the DLL and driven by the game: sync protocol (`coop_protocol.h`), UDP transport (`coop_net.c`), relay session table (`coop_session.c`), the host/client relay pump (`coop_relay.c`) and remote-puppet interpolation (`coop_interp.c`). Host-authoritative: clients send their pawn state, the host relays it, owns slot assignment (slot 0 is the host, plus up to 7 clients) and answers late joins with a snapshot; remote puppets are played back through a 100 ms jitter buffer.
 
 ## QA
 
@@ -46,9 +46,10 @@ In the game (isolated copy):
 - Reflection: `GNames[0] == "None"`, and all 157 `Actor` properties fit the class size (NOTES §13).
 - Main menu, 75 s: `OLHero` found and read every 2 s, no crash (NOTES §14).
 - Crash site level: loads by command line; position and velocity match a test hop (151 against 149 units/s, NOTES §14.0).
-- Second body: a spawned `OLHero` is visible, follows commanded positions and survived the 18 s left in the run (NOTES §16).
+- Two copies, host and client on 127.0.0.1, 29 s: each spawns the other; the host shows the client's hero walking and crouching (NOTES §16.4). Running was tested on one copy.
+- Door: opened, closed, locked and unlocked by the mod in the village level (NOTES §16.5).
 - Saves: Steam cloud saves are turned off in the DLL; the profile is written inside the copy (NOTES §15.2). No `.sav` seen yet.
-- Not tested: player input, reaching a checkpoint, two clients.
+- Not tested: player input, reaching a checkpoint, two PCs, level changes, death or enemies with a second player.
 
 Offline, `tests/run.bat`: **PASS, 37 groups** (2026-12-24)
 
@@ -67,6 +68,6 @@ Not yet playable. Official co-op gameplay in the Outlast universe is available i
 
 ## Next steps
 
-1. Animate the second body and show its head.
-2. Run two copies of the game against each other (`COOP_ROLE`, `COOP_ADDRESS`, `COOP_PORT`).
-3. Test level changes, death, enemies and saving with it present.
+1. Share doors, story flags and checkpoints.
+2. Enemies that react to both players, run by the host.
+3. Death, respawn, level changes and saving with a second player present.
