@@ -95,7 +95,7 @@ if ($Action -eq 'uninstall') {
   elseif (Test-Path -LiteralPath $dll) { Write-Host 'The dinput8.dll there is not from this mod, so it stays.' }
   if (-not $mine) { Write-Host 'The mod is not installed. Nothing changed.'; exit 0 }
   try { foreach ($file in $mine) { [IO.File]::Delete($file) } } catch { Stop-Setup "cannot remove the mod: $($_.Exception.InnerException.Message)" $locked }
-  Write-Host "`nREMOVED. The game uses Steam cloud saves again, starting from your progress before the mod."
+  Write-Host "`nREMOVED. The game should now use your Steam cloud saves again, with your progress from before the mod."
   Write-Host 'Progress made with the mod was left alone, in the game folder.'
   exit 0
 }
@@ -116,8 +116,8 @@ Write-Host @'
 
 ABOUT YOUR SAVES
   While the mod is installed, the game saves to files in its own folder and does not use Steam cloud.
-  So it starts without your existing progress. The mod does not change or delete that progress: it
-  stays in Steam cloud, and the game uses it again after you remove the mod.
+  So it starts without your existing progress. The mod does not change or delete that progress, and
+  the game should use it again after you remove the mod, but this has not been tried on a Steam copy yet.
   Progress made with the mod stays in the game folder and does not carry over to Steam cloud.
   To be safe, make your own backup of any save you care about.
 
