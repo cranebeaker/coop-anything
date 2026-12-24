@@ -129,6 +129,7 @@ __declspec(dllimport) BOOL WINAPI PostMessageA(HANDLE hWnd, UINT Msg, unsigned l
 #define VK_BACK 0x08
 #define VK_RETURN 0x0D
 #define VK_ESCAPE 0x1B
+#define VK_LEFT 0x25
 #define VK_DOWN 0x28
 #define GMEM_MOVEABLE 0x0002
 #define CF_TEXT 1
