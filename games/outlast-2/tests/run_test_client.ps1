@@ -15,7 +15,11 @@ param(
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
   [ValidateSet('', 'hop', 'puppet')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
-  [switch]$KeepRunning
+  [switch]$KeepRunning,
+  [switch]$Pair,            # run a host and a client together, from two install folders
+  [string]$SecondInstall = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance2'),
+  [int]$Port = 27777,
+  [int]$StopTimeoutMs = 10000
 )
 $ErrorActionPreference = 'Stop'
 Add-Type @"
@@ -45,38 +49,73 @@ public static class Win {
   }
 }
 "@
-$dir = Join-Path (Resolve-Path $Install) 'Binaries\Win64'
-$exe = Join-Path $dir 'Outlast2.exe'
-$log = Join-Path $dir 'outlast2_coop.log'
-if (-not (Test-Path $exe)) { throw "test install not found: $exe" }
+# One entry per copy to run. The networking code reads COOP_ROLE, COOP_ADDRESS and COOP_PORT.
+$copies = @(@{ role = ''; install = $Install })
+if ($Pair) { $copies = @(@{ role = 'host'; install = $Install }, @{ role = 'client'; install = $SecondInstall }) }
+foreach ($c in $copies) {
+  $c.name = if ($c.role) { $c.role } else { 'game' }
+  $c.dir = Join-Path $c.install 'Binaries\Win64'
+  $c.exe = Join-Path $c.dir 'Outlast2.exe'
+  if (-not (Test-Path $c.exe)) { throw "test install not found: $($c.exe) (make_second_install.ps1 makes the second one)" }
+  $c.dir = (Resolve-Path $c.dir).Path
+  $c.exe = Join-Path $c.dir 'Outlast2.exe'
+  $c.log = Join-Path $c.dir 'outlast2_coop.log'
+  $c.gameLog = Join-Path $c.dir '..\..\OLGame\Logs\Launch.log'
+}
+# Two copies in one folder would share the logs, config, profile and saves.
+if ($Pair -and $copies[0].dir -eq $copies[1].dir) { throw 'the two copies need separate install folders' }
 
 # A running copy locks the DLL and the log.
 if (Get-Process Outlast2 -ErrorAction SilentlyContinue) { throw 'Outlast 2 is already running; close it first.' }
-$gameLog = Join-Path $dir '..\..\OLGame\Logs\Launch.log'
-$log, $gameLog | Where-Object { Test-Path $_ } | Remove-Item
+if ($Pair) { Copy-Item (Join-Path $copies[0].dir 'dinput8.dll') $copies[1].dir -Force }   # the build deploys to the first only
+$copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } | Remove-Item
 
 # The map must come first: UE3 reads the first argument as the map to load.
 $gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash')
-$failure = $null
-$env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30
+$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]' }   # log line that proves each -Test
+$failures = @()
+$env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test
-$p = Get-Process -Id ([Win]::StartHidden($exe, ($gameArgs -join ' '), $dir))
 try {
-  $null = $p.Handle   # without this, ExitCode is empty after an early exit
+  foreach ($c in $copies) {
+    $env:COOP_ROLE = $c.role
+    $env:COOP_ADDRESS = if ($Pair) { '127.0.0.1' } else { '' }
+    $env:COOP_PORT = if ($Pair) { "$Port" } else { '' }
+    $c.p = Get-Process -Id ([Win]::StartHidden($c.exe, ($gameArgs -join ' '), $c.dir))
+    $null = $c.p.Handle   # without this, ExitCode is empty after an early exit
+  }
   $end = (Get-Date).AddSeconds($Seconds)
-  while ((Get-Date) -lt $end) {
-    if ($p.WaitForExit(500)) { $failure = "game exited early, code $($p.ExitCode)"; break }
-    if ([Win]::ForegroundPid() -eq $p.Id) { $failure = 'game took focus; stopped it'; break }
+  while (-not $failures -and (Get-Date) -lt $end) {
+    Start-Sleep -Milliseconds 500
+    $front = [Win]::ForegroundPid()
+    foreach ($c in $copies) {
+      if ($c.p.HasExited) { $failures += "$($c.name) exited early, code $($c.p.ExitCode)" }
+      elseif ($front -eq $c.p.Id) { $failures += "$($c.name) took focus; stopped it" }
+    }
   }
-  if (-not $failure) {
-    $p.Refresh()
-    Write-Output ('ran {0}s without taking focus, cpu={1:n0}s' -f $Seconds, $p.TotalProcessorTime.TotalSeconds)
+  foreach ($c in $copies) {
+    if (-not $c.p.HasExited) {
+      $c.p.Refresh()
+      Write-Output ('{0} still running, never took focus, cpu={1:n0}s' -f $c.name, $c.p.TotalProcessorTime.TotalSeconds)
+    }
+    # After a crash the process can linger with its error handler, so ask the game's own log.
+    if ((Test-Path $c.gameLog) -and (Get-Content $c.gameLog | Select-String 'Critical error' -Quiet)) { $failures += "$($c.name) crashed, see $($c.gameLog)" }
+    if (-not (Test-Path $c.log)) { $failures += "$($c.name): the hook wrote no log"; continue }
+    $lines = @(Get-Content $c.log)
+    Write-Output "--- $($c.name) hook log ---"
+    $lines
+    if ($lines -match 'ERROR\]') { $failures += "$($c.name): the hook reported an error" }
+    if ($Test -and -not ($lines -match $testPassed[$Test])) { $failures += "$($c.name): the $Test test did not run or did not work" }
   }
+  $ok = -not $failures
 } finally {
-  if (-not $p.HasExited -and ($failure -or -not $KeepRunning)) { Stop-Process -Id $p.Id -Force; [void]$p.WaitForExit(10000) }
+  if (-not ($ok -and $KeepRunning)) {
+    foreach ($c in $copies) {
+      if (-not $c.p -or $c.p.HasExited) { continue }
+      Stop-Process -Id $c.p.Id -Force -ErrorAction Continue   # one that won't stop must not keep the other alive
+      if (-not $c.p.WaitForExit($StopTimeoutMs)) { $failures += "$($c.name) did not stop, process id $($c.p.Id)" }
+    }
+  }
+  'COOP_TEST_RUN', 'COOP_TEST', 'COOP_ROLE', 'COOP_ADDRESS', 'COOP_PORT' | ForEach-Object { Set-Item "env:$_" $null }
 }
-# After a crash the process can linger with its error handler, so ask the game's own log.
-if ((Test-Path $gameLog) -and (Select-String -Path $gameLog -Pattern 'Critical error' -Quiet)) { $failure = 'game crashed, see OLGame\Logs\Launch.log' }
-if (Test-Path $log) { Write-Output '--- hook log ---'; Get-Content $log }
-elseif (-not $failure) { $failure = 'the hook wrote no log' }
-if ($failure) { Write-Output "FAILED: $failure"; exit 1 }
+if ($failures) { $failures | ForEach-Object { Write-Output "FAILED: $_" }; exit 1 }
