@@ -47,7 +47,9 @@ still use a VPN or a network you trust, and do not forward UDP port 27777 on you
   seconds to stand beside you and hold use or crouch for 4 seconds. If you are both down, you both die.
 - Some deaths are final: long falls, drowning, scripted deaths and being killed in an enemy's grip. You also cannot
   be revived if it happened on a ladder or ledge, in a hiding place or while swimming.
-- Not shared yet: enemies, cutscenes and recordings.
+- **Enemies** hunt and hit both of you, and you see them in the same places. They cannot grab the player who
+  joined or play a killing scene on them. Only one kind of enemy has been tested so far.
+- Not shared yet: cutscenes and recordings.
 
 ## If you don't see each other
 

@@ -1162,3 +1162,38 @@ Gaps:
 - A new checkpoint in another chapter pulls the other player there by a map load at once, whatever they are doing.
 - Only keys in the mod's list are shared; batteries, bandages, notes and recordings stay personal.
 - An enemy, a door in motion or a cutscene is not covered here.
+
+### 16.13 Enemies (src/ol_enemy.h, 2026-12-24)
+
+The host runs every enemy and picks its target among all living players. Guests show a copy and receive the hits meant for them.
+
+Host side (`src/ol_enemy.h`)
+- OBSERVED: an enemy keeps the hero as its target when a puppet stands in front of it. Setting the bot's target to a puppet makes it chase, attack and hit the puppet, with no crash.
+- OBSERVED: a puppet hit arrives as damage 27 type 2 (normal swing); 101 type 1 (the game's own kill) was also seen in the first run, when the puppet blocked the enemy.
+- OBSERVED: at VSlice1 cornfield 1_3 the story sets Config.bIgnorePlayer (+0x73E8 bit 1) on the enemy. It then follows its patrol whatever its target is. EnemiesPickTargets leaves that flag alone; only the test clears it.
+- DERIVED: sight uses the target's EyeLocation (+0x7E74), which nothing updates on a puppet, so EnemiesPickTargets writes it.
+- DERIVED: grabs and kills ask hero vtable slot 388 first; the puppet's slot returns 0. The multi-kill (0xE83C40) does not ask, so it is hooked. No grab was seen in a test, so that refusal is not OBSERVED.
+Guest side
+- OBSERVED: with bIsBrainDead set and PHYS_None, the enemy stays where it is put, and its walk and idle animations follow the velocity we write.
+- OBSERVED: one-off moves come from FullBodyAnimSlot (+0x7BC). Swings at a standing player (special move 131, movement mode 9) come from the main animation tree instead.
+- DERIVED: attack animation events call TryDamageTarget 0xDECF50 and TryKnockbackTarget 0xDEE1D0, also on a copy. Both return 0 for a copy.
+Limits
+- A guest can be hit but not grabbed: grabs and kill scenes are refused on a puppet.
+- An enemy the host does not list is hidden while the host is heard, not handed back: only this player would see it and be hurt by it.
+- Handing back restores what the enemy was when it was taken over; a script that hid or showed it meanwhile is undone.
+- An enemy that exists on the host but not on the guest cannot be shown.
+- Tested with one enemy of one type at one checkpoint, on one PC.
+Host silent, map loads, repeats (tests: `-Test enemy -Pair` through tools/chaos, `-Test enemymap -Pair`)
+- OBSERVED: bIsBrainDead is only read each tick, so clearing it is enough: the enemy walks, attacks and hurts again at once.
+- OBSERVED: after an 8 s cut the guest's enemies are its own 2 s after the last packet, and the host's again on reconnect.
+- OBSERVED: the attack that starts again while the same one still counts as playing (its time jumped back more than 300 ms) plays again. No change on the wire.
+- OBSERVED: enemies leave a dead player's hidden puppet alone (103 frames, 0 still hunting it).
+- OBSERVED: map loads on client, then host, with enemies followed: the list lets go of its pointers, no crash, following resumes.
+Two copies (`-Pair -Test enemy`)
+- OBSERVED: the copy follows the host's enemy, median 6 and at most 40 units apart (85 log samples, logs matched to the second), and plays its walk and attack animations.
+- OBSERVED: a hit on the client's puppet reaches the client's hero (100 to 72). The copy's own attack does no damage (blocked=18).
+- OBSERVED: with reviving, the second hit puts the client down. The enemy then leaves it alone and hits the host's hero.
+- OBSERVED: enemies see and hit a puppet whose collision is off.
+- OBSERVED: when the game destroys a puppet by itself, the enemy lets go of it (checked with nobody else to hunt).
+- OBSERVED: CharForward/CharRight (+0x7A0) do not follow the rotation of a pawn we place, so UpdateFacing sets them with 0x7EBA0.
+- OBSERVED: in 1 of about 20 starts the checkpoint had no enemy after a minute. Cause unknown.

@@ -429,8 +429,6 @@ static void ReviveAloneTest(BYTE* hero, BYTE* body, const FVec* home, DWORD ms)
 #define ENEMY_CLASS_RVA       0x0219FA30       /* UClass* of OLEnemyPawn */
 #define WORLDINFO_PAWNS_OFF   0x06F4           /* first pawn, then Pawn.NextPawn */
 #define PAWN_NEXT_OFF         0x0274
-#define ENEMY_CONFIG_OFF      0x73E8
-#define ENEMY_IGNORES_PLAYER  0x2u
 #define ENEMY_ATTACKS_PLAYER  0x20u
 #define ENEMY_DAMAGE_OFF      0x73D8
 static BYTE* FirstEnemy(void)

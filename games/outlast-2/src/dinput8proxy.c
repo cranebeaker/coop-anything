@@ -336,6 +336,8 @@ typedef void (*fn_SetScreenMode)(BYTE* effects, int mode);
 #define OLPAWN_VTBL_SLOTS     411
 typedef BYTE* (*fn_GetDefaultObject)(void* cls, int force);
 
+static int PuppetTakeDamage(BYTE* puppet, int damage, BYTE* attacker, BYTE type, const FVec* dir, int nonFatal);  /* ol_enemy.h */
+
 // OLHero's native code reads its player controller in 106 functions without checking that it
 // has one. A puppet therefore gets a function table of its own: OLHero's, with everything
 // between UObject and OLPawn taken from OLPawn. It keeps the hero's data, mesh and clean-up,
@@ -355,6 +357,8 @@ static void** PuppetTable(void* const* heroTable, void* heroClass)
     static const WORD kStubbed[] = { 412, 413, 415, 422, 433, 434, 435, 437, 441, 443, 465, 470, 476 };
     for (int i = 0; i < (int)(sizeof(kStubbed) / sizeof(kStubbed[0])); i++)
         g_puppetTable[kStubbed[i]] = g_moduleBase + RET_ZERO_RVA;
+    g_puppetTable[407] = (void*)&PuppetTakeDamage;           /* enemy hits, see ol_enemy.h */
+    g_puppetTable[388] = g_moduleBase + 0x4D70;              /* CanDoSpecialMove: no, so nothing can grab a puppet */
     return g_puppetTable;
 }
 
@@ -648,6 +652,9 @@ static BYTE* Hero(void)
     return hero;
 }
 
+static void TakeScreenshot(BYTE* hero);
+#include "ol_enemy.h"
+
 static int GameReadHero(void* user, CoopPlayerState* out)
 {
     const BYTE* hero = Hero();
@@ -676,7 +683,7 @@ static int GameMovePuppet(void* user, void* puppet, const CoopPlayerState* to)
 {
     BYTE* p = (BYTE*)puppet;
     FRot rot = PuppetRotation(to);
-    if (!ActorListed(World(), p) || !IsPuppet(p)) return 0;  /* level change or clean-up took it */
+    if (!ActorListed(World(), p) || !IsPuppet(p)) { EnemiesForget(p); return 0; }  /* level change or clean-up took it */
     p[ACTOR_PHYSICS_OFF] = 0;                                /* PHYS_None: we place it, gravity must not */
     MovePuppet(p, (const FVec*)to->pos, &rot);
     int dead = (to->flags & COOP_FLAG_DEAD) != 0;
@@ -699,6 +706,7 @@ static void* GameSpawnPuppet(void* user, int slot, const CoopPlayerState* at)
 
 static void GameRemovePuppet(void* user, void* puppet)
 {
+    EnemiesForget((BYTE*)puppet);
     DestroyPuppet((BYTE*)puppet);
 }
 
@@ -714,7 +722,8 @@ static int GameApply(void* user, const CoopWorldEvent* ev, int catch_up)
 // 0 = the engine is mid-way through its frame; call again.
 static int CoopTick(void)
 {
-    static const CoopGameCalls calls = { NULL, GameNow, GameLog, GameReadHero, GameSpawnPuppet, GameMovePuppet, GameRemovePuppet, GameApply };
+    static const CoopGameCalls calls = { NULL, GameNow, GameLog, GameReadHero, GameSpawnPuppet, GameMovePuppet, GameRemovePuppet,
+                                         GameApply, GameReadEnemies, GameEnemies, GameMessage };
     static int asked = 0;
     const BYTE* world = World();
     if (Readable(world, UWORLD_TICK_GROUP_OFF + 4) && WorldIsBusy(world)) return 0;
@@ -724,7 +733,9 @@ static int CoopTick(void)
         if (error) log_write(error);
         coop_game_start_from_env(&g_game, &calls);
     }
+    if (g_game.relay.started && g_game.relay.is_host) EnemiesHostTick();
     coop_game_tick(&g_game);
+    EnemiesGuestTick();
     ReviveTick();
     WldTick();   /* last: it can start a map load */
     return 1;
@@ -735,6 +746,8 @@ static int CoopTick(void)
 //   hop     throws the hero up and sideways, so the log shows whether location and velocity agree
 //   puppet  spawns a second OLHero in front of the hero; it stands, walks, runs and crouches on the spot
 //   door    opens, closes, locks and unlocks a door
+//   enemy   puts a puppet near an enemy: ignored, hunted, hit, then the enemy replayed with its mind off
+//   enemymap  two copies: enemies while the client dies, then while each copy loads the map again
 //   world   doors, story flags, checkpoints and the key: one copy alone, or two with -Pair; see ol_world.h
 //   wdeath  two copies: each player dies once while the other changes doors and flags
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
@@ -743,7 +756,6 @@ static int CoopTick(void)
 //   revive  the hero goes down, is revived, and dies when nobody comes; alone or with two copies, see ol_revive.h
 //   hunted  a real enemy attacks a weak hero whose friend is near; needs a map with an enemy
 #include "ol_life.h"
-#define PHYS_WALKING 1
 #define PHYS_FALLING 2
 static BYTE* g_puppet = NULL;
 static int g_worldPair = 0;
@@ -766,7 +778,7 @@ static void ActivateHook(DWORD rva, int size, const void* detour);
 
 static void TestStep(BYTE* hero)
 {
-    static char test[8];
+    static char test[16];
     static int state = 0;                                    /* 0 = not read, 1 = armed, 2 = running, -1 = off */
     static DWORD since = 0;
     static FVec home;
@@ -794,7 +806,7 @@ static void TestStep(BYTE* hero)
         }
         home = *(FVec*)(hero + ACTOR_LOCATION_OFF);
         home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
-        if (StrEq(test, "door")) return;
+        if (StrEq(test, "door") || StrEq(test, "enemy") || StrEq(test, "enemymap")) return;
         if (StrEq(test, "world") || StrEq(test, "wdeath")) { g_worldPair = g_game.relay.started; return; }
         if (StrEq(test, "life")) { g_wldOff = 1; return; }  /* it wants the players in different chapters */
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
@@ -812,6 +824,7 @@ static void TestStep(BYTE* hero)
     if (StrEq(test, "world")) { if (g_worldPair) WldPairTest(hero); else WldTest(hero); return; }
     if (StrEq(test, "wdeath")) { WldDeathTest(hero); return; }
     if (StrEq(test, "life")) { LifeTest(hero, now - since); return; }
+    if (StrEq(test, "enemymap")) { EnemyMapTest(hero, now - since); return; }
     if (StrEq(test, "anims") && AnimPair()) { AnimPairTest(hero, &home, now - since); return; }
     if (StrEq(test, "hunted")) { HuntedTest(hero, now - since); return; }
     if (StrEq(test, "revive")) {
@@ -820,6 +833,11 @@ static void TestStep(BYTE* hero)
         return;
     }
     int pair = StrEq(test, "pair");
+    if (StrEq(test, "enemy")) {
+        if (AnimPair()) EnemyPairTest(hero, now - since);
+        else            EnemyTest(hero, &g_puppet, now - since);
+        return;
+    }
     if (!pair && !g_puppet && !StrEq(test, "door")) { state = -1; return; }          /* a level change freed it */
 
     if (StrEq(test, "door")) { DoorTest(now - since); return; }
@@ -1123,6 +1141,7 @@ static void InstallHooks(void)
     g_originalEngineExit = (fn_EngineExit)PrepareHook(ENGINE_EXIT_RVA, kEngineExitPrologue, sizeof(kEngineExitPrologue));
     if (g_originalEngineExit) ActivateHook(ENGINE_EXIT_RVA, sizeof(kEngineExitPrologue), (const void*)&Hook_EngineExit);
     InstallReviveHooks();
+    if (InstallEnemyHooks()) log_write("[HOOK] enemy functions hooked");
 }
 
 static BOOL LoadRealDirectInput8(void)
