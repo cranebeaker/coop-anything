@@ -21,6 +21,9 @@
 // All return 0 on success, -1 when Windows refuses.
 int coop_auth_random(void* out, int len);
 int coop_auth_key(const char* password, unsigned char key[COOP_KEY_SIZE]); // slow on purpose; "" = all zero
+// A password that is easy to read aloud and type: `len` (1 to COOP_PASSWORD_MAX) lower-case letters
+// and digits without 0 o 1 l i, then the final 0. On failure out is "".
+int coop_auth_make_password(char* out, int len);
 int coop_auth_mac(const unsigned char key[COOP_KEY_SIZE], const void* data, int len,
                   unsigned char out[COOP_PROOF_SIZE]);
 

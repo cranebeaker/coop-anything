@@ -30,6 +30,25 @@ int coop_auth_random(void* out, int len)
     return BCryptGenRandom(NULL, (UCHAR*)out, (ULONG)len, USE_SYSTEM_GENERATOR) < 0 ? -1 : 0;
 }
 
+int coop_auth_make_password(char* out, int len)
+{
+    static const char letters[] = "abcdefghjkmnpqrstuvwxyz23456789";
+    enum { COUNT = sizeof(letters) - 1 };
+    int n = 0;
+    out[0] = '\0';
+    if (len < 1 || len > COOP_PASSWORD_MAX) return -1;
+    while (n < len) {
+        UCHAR r;
+        if (coop_auth_random(&r, 1) != 0) {
+            out[0] = '\0';
+            return -1;
+        }
+        if (r < 256 / COUNT * COUNT) out[n++] = letters[r % COUNT]; // the rest would favour the first letters
+    }
+    out[n] = '\0';
+    return 0;
+}
+
 int coop_auth_key(const char* password, unsigned char key[COOP_KEY_SIZE])
 {
     static const UCHAR salt[] = "outlast2-coop session password";

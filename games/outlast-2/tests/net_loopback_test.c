@@ -160,10 +160,56 @@ static void test_bad_datagrams_are_skipped(void)
     coop_net_close(tx);
 }
 
+static int text_is(const char* a, const char* b)
+{
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+static void test_pick_addresses(void)
+{
+    static const unsigned char ips[][4] = {
+        { 127, 0, 0, 1 }, { 192, 168, 1, 20 }, { 169, 254, 9, 9 }, { 100, 63, 0, 1 }, { 100, 64, 0, 1 },
+        { 100, 128, 0, 1 }, { 26, 105, 0, 255 }, { 100, 127, 255, 255 }, { 169, 253, 0, 10 },
+    };
+    static const char* const want[] = {
+        "100.64.0.1", "26.105.0.255", "100.127.255.255", "192.168.1.20", "100.63.0.1", "100.128.0.1", "169.253.0.10",
+    };
+    const unsigned char* list[10] = { 0 };
+    char got[8][16];
+    for (int i = 0; i < 9; i++) list[i] = ips[i];
+    CHECK(coop_net_pick_addresses(list, got, 8) == 7);
+    for (int i = 0; i < 7; i++) CHECK(text_is(got[i], want[i]));
+    memset(got, 'x', sizeof(got));
+    CHECK(coop_net_pick_addresses(list, got, 2) == 2 && text_is(got[1], want[1]) && got[2][0] == 'x');
+    CHECK(coop_net_pick_addresses(list, got, 0) == 0);
+    list[0] = NULL;
+    CHECK(coop_net_pick_addresses(list, got, 8) == 0);
+}
+
+// This PC's own: how many depends on the PC, so only what holds everywhere.
+static void test_local_addresses(void)
+{
+    char got[16][16];
+    int n = coop_net_local_addresses(got, 16);
+    CHECK(n >= 0 && n <= 16);
+    out_uint((unsigned long)n);
+    out_str(" address(es)\n");
+    for (int i = 0; i < n; i++) {
+        int dots = 0, len = 0;
+        for (; got[i][len]; len++) dots += got[i][len] == '.';
+        CHECK(dots == 3 && len >= 7 && len <= 15);
+        CHECK(!(got[i][0] == '1' && got[i][1] == '2' && got[i][2] == '7' && got[i][3] == '.'));
+    }
+}
+
 void test_entry(void)
 {
+    RUN(test_pick_addresses);
+    RUN(test_local_addresses); // before coop_net_init
     CHECK(coop_net_init() == 0);
     RUN(test_self_roundtrip);
+    test_local_addresses(); // must leave Windows sockets running
     RUN(test_two_socket_delivery);
     RUN(test_empty_returns_at_once);
     RUN(test_bad_datagrams_are_skipped);

@@ -5,6 +5,8 @@ EXPORTS
     WSAGetLastError
     bind
     closesocket
+    gethostbyname
+    gethostname
     getsockname
     htons
     ioctlsocket

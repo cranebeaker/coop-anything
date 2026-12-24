@@ -33,6 +33,17 @@ __declspec(dllimport) int WSAGetLastError(void);
 __declspec(dllimport) unsigned short htons(unsigned short hostshort);
 __declspec(dllimport) unsigned short ntohs(unsigned short netshort);
 
+__declspec(dllimport) int gethostname(char* name, int namelen);
+__declspec(dllimport) struct coop_hostent* gethostbyname(const char* name);
+
+struct coop_hostent {
+    char*  h_name;
+    char** h_aliases;
+    short  h_addrtype;
+    short  h_length;
+    const unsigned char* const* h_addr_list; // network order, NULL at the end
+};
+
 // WSADATA is ~400 bytes; a 512-byte scratch buffer is safe.
 static unsigned char g_wsaData[512];
 
@@ -116,4 +127,41 @@ int coop_net_local_port(unsigned long long sock, unsigned short* out_port)
         return -1;
     *out_port = ntohs(sa.sin_port);
     return 0;
+}
+
+static void write_address(char* out, const unsigned char* ip)
+{
+    for (int i = 0; i < 4; i++) {
+        if (ip[i] >= 100) *out++ = (char)('0' + ip[i] / 100);
+        if (ip[i] >= 10) *out++ = (char)('0' + ip[i] / 10 % 10);
+        *out++ = (char)('0' + ip[i] % 10);
+        *out++ = i < 3 ? '.' : '\0';
+    }
+}
+
+int coop_net_pick_addresses(const unsigned char* const* list, char out[][16], int cap)
+{
+    int count = 0;
+    for (int want_vpn = 1; want_vpn >= 0; want_vpn--) {
+        for (int i = 0; list[i] && count < cap; i++) {
+            const unsigned char* ip = list[i];
+            int vpn = ip[0] == 26 || (ip[0] == 100 && ip[1] >= 64 && ip[1] <= 127);
+            if (vpn != want_vpn || ip[0] == 127 || (ip[0] == 169 && ip[1] == 254)) continue;
+            write_address(out[count++], ip);
+        }
+    }
+    return count;
+}
+
+int coop_net_local_addresses(char out[][16], int cap)
+{
+    char name[256];
+    int count = 0;
+    if (coop_net_init() != 0) return 0; // counted by Windows: does not disturb a running session
+    if (gethostname(name, sizeof(name)) == 0) {
+        const struct coop_hostent* host = gethostbyname(name);
+        if (host && host->h_addrtype == COOP_AF_INET) count = coop_net_pick_addresses(host->h_addr_list, out, cap);
+    }
+    coop_net_shutdown();
+    return count;
 }
