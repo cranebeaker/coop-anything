@@ -393,11 +393,12 @@ static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
     BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
     void* cls = *(void**)(hero + UOBJECT_CLASS_OFF);
     void** table = PuppetTable(*(void* const**)hero, cls);
-    if (!table || !Readable(controller, CONTROLLER_HERO_OFF + 8)) {
-        log_write("[PUPPET ERROR] unexpected class layout or no controller; not spawning");
+    if (!table) {
+        log_write("[PUPPET ERROR] unexpected class layout; not spawning");
         return NULL;
     }
-    if (*(BYTE**)(controller + CONTROLLER_HERO_OFF) != hero) return NULL;  /* mid-respawn: try again later */
+    if (!Readable(controller, CONTROLLER_HERO_OFF + 8) || *(BYTE**)(controller + CONTROLLER_HERO_OFF) != hero)
+        return NULL;                                         /* mid-respawn: try again later */
     BYTE* effects = *(BYTE**)(controller + CONTROLLER_EFFECTS_OFF);
     int hasEffects = Readable(effects, EFFECTS_MODE_OFF + 4);
     BYTE mode = hasEffects ? effects[EFFECTS_MODE_OFF] : 0;
@@ -644,7 +645,7 @@ static int GameReadHero(void* user, CoopPlayerState* out)
     const FRot* eyes = (const FRot*)(hero + HERO_EYE_ROTATION_OFF);
     out->pitch = (float)(eyes->pitch & 0xFFFF) * (360.0f / 65536.0f);
     out->level = LevelId();
-    if (*(const int*)(hero + PAWN_HEALTH_OFF) <= 0) out->flags |= COOP_FLAG_DEAD;
+    if (IsDead(hero)) out->flags |= COOP_FLAG_DEAD;
     if (*(const DWORD*)(hero + PAWN_FLAGS_OFF) & PAWN_CROUCHED) out->flags |= COOP_FLAG_CROUCH;
     ReadPose(hero, out);
     return 1;
@@ -957,6 +958,26 @@ static const BYTE kProcessEventPrologue[17] = {
     0x48,0x81,0xEC,0xC0,0x00,0x00,0x00                       /* sub rsp, 0C0h */
 };
 
+// The engine's shutdown, called once after its main loop with the world still loaded. Saying
+// goodbye here lets friends see the player leave at once, not after seconds of silence.
+#define ENGINE_EXIT_RVA 0xD02350
+static const BYTE kEngineExitPrologue[15] = {
+    0x48,0x8B,0xC4, 0x48,0x89,0x48,0x08, 0x55, 0x57, 0x41,0x54, 0x41,0x56, 0x41,0x57   /* mov rax,rsp; mov [rax+8],rcx; pushes */
+};
+typedef void (*fn_EngineExit)(void* unused);
+static fn_EngineExit g_originalEngineExit = NULL;
+
+static void Hook_EngineExit(void* unused)
+{
+    _InterlockedExchange(&g_reporting, 1);                   /* removing puppets runs script: no tick in between */
+    if (g_game.relay.started) {
+        coop_game_stop(&g_game);
+        log_write("[COOP] left, the game is closing");
+    }
+    _InterlockedExchange(&g_reporting, 0);
+    g_originalEngineExit(unused);
+}
+
 // ================= Keep saves away from the player's own =================================
 // The game saves through SteamRemoteStorage when this pointer is set and to local
 // OLGame\SaveData files when it is null. It is stored once, during Steam start-up, so that
@@ -1054,6 +1075,8 @@ static void InstallHooks(void)
     if (!g_originalProcessEvent) return;
     ActivateHook(PROCESSEVENT_RVA, sizeof(kProcessEventPrologue), (const void*)&Hook_ProcessEvent);
     log_write("[HOOK] UObject::ProcessEvent hooked");
+    g_originalEngineExit = (fn_EngineExit)PrepareHook(ENGINE_EXIT_RVA, kEngineExitPrologue, sizeof(kEngineExitPrologue));
+    if (g_originalEngineExit) ActivateHook(ENGINE_EXIT_RVA, sizeof(kEngineExitPrologue), (const void*)&Hook_EngineExit);
 }
 
 static BOOL LoadRealDirectInput8(void)

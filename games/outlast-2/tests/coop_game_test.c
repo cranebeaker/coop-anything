@@ -71,7 +71,7 @@ static CoopGameCalls fake_calls(Fake* f, float x)
     memset(f, 0, sizeof(*f));
     f->has_hero = f->spawn_works = 1;
     f->hero.pos[0] = x;
-    f->hero.level = 7;
+    f->hero.level = 1;
     return c;
 }
 
@@ -93,14 +93,14 @@ static void run_ms(int ms, int client_runs)
 static int start_client(unsigned short port)
 {
     CoopGameCalls c = fake_calls(&g_client_fake, 500.0f);
-    return coop_game_start(&g_client, &c, 0, LOOPBACK_IP, port);
+    return coop_game_start(&g_client, &c, 0, LOOPBACK_IP, port, "");
 }
 
 static unsigned short start_pair(void)
 {
     CoopGameCalls h = fake_calls(&g_host_fake, 100.0f);
     unsigned short port = 0;
-    CHECK(coop_game_start(&g_host, &h, 1, LOOPBACK_IP, 0) == 0);
+    CHECK(coop_game_start(&g_host, &h, 1, LOOPBACK_IP, 0, "") == 0);
     CHECK(coop_net_local_port(g_host.relay.sock, &port) == 0);
     CHECK(start_client(port) == 0);
     run_ms(500, 1);
@@ -151,23 +151,24 @@ static void test_each_sees_the_other(void)
 static void test_leave_and_return(void)
 {
     unsigned short port = start_pair();
-    coop_game_stop(&g_client); // leaves
+    coop_game_stop(&g_client); // says goodbye
     CHECK(g_client_fake.removes == 1);
-    run_ms(COOP_INTERP_SILENCE_MS - 500, 0);
-    CHECK(g_host_fake.live == 1);
-    run_ms(1000, 0);
+    run_ms(20, 0);
     CHECK(g_host_fake.live == 0 && g_host_fake.removes == 1);
-    run_ms(COOP_RELAY_TIMEOUT_MS, 0);
     CHECK(coop_relay_player_count(&g_host.relay) == 0);
 
     CHECK(start_client(port) == 0);
     run_ms(500, 1);
     CHECK(g_host_fake.live == 1 && g_host_fake.spawns == 2);
 
-    // A hang (level load) instead of leaving: the same session carries on afterwards.
-    run_ms(COOP_RELAY_TIMEOUT_MS + 1000, 0);
-    CHECK(g_host_fake.live == 0);
-    run_ms(2500, 1);
+    // A crash or a hang (level load) says nothing: silence removes the puppet.
+    run_ms(COOP_INTERP_SILENCE_MS - 500, 0);
+    CHECK(g_host_fake.live == 1);
+    run_ms(1000, 0);
+    CHECK(g_host_fake.live == 0 && g_host_fake.removes == 2);
+    run_ms(COOP_RELAY_TIMEOUT_MS, 0);
+    CHECK(coop_relay_player_count(&g_host.relay) == 0);
+    run_ms(2500, 1); // it was a hang: the same session carries on
     CHECK(g_host_fake.live == 1 && g_client_fake.live == 1);
     stop_pair();
 }
@@ -175,11 +176,34 @@ static void test_leave_and_return(void)
 static void test_host_gone(void)
 {
     start_pair();
-    coop_game_stop(&g_host);
-    run_ms(COOP_INTERP_SILENCE_MS + 500, 1);
+    coop_game_stop(&g_host); // says goodbye
+    run_ms(20, 1);
     CHECK(g_client_fake.live == 0 && g_client_fake.removes == 1);
-    run_ms(COOP_RELAY_TIMEOUT_MS, 1);
     CHECK(g_client.relay.slot == -1);
+    stop_pair();
+
+    start_pair();
+    for (int t = 0; t < COOP_RELAY_TIMEOUT_MS + 1500; t += 10) { // hangs instead
+        g_clock += 10;
+        coop_game_tick(&g_client);
+        if (t == COOP_INTERP_SILENCE_MS + 500) CHECK(g_client_fake.live == 0 && g_client.relay.slot == 1);
+    }
+    CHECK(g_client.relay.slot == -1);
+    stop_pair();
+}
+
+static void test_levels(void)
+{
+    start_pair();
+    g_client_fake.hero.level = 7; // the client moves on to another level
+    run_ms(300, 1);
+    CHECK(g_host_fake.live == 0 && g_client_fake.live == 0);
+    int spawns = g_host_fake.spawns;
+    run_ms(500, 1);
+    CHECK(g_host_fake.spawns == spawns);
+    g_host_fake.hero.level = 7;   // and the host follows
+    run_ms(300, 1);
+    CHECK(g_host_fake.live == 1 && g_client_fake.live == 1);
     stop_pair();
 }
 
@@ -201,16 +225,154 @@ static void test_game_side_trouble(void)
     run_ms(1200, 1);
     CHECK(g_host_fake.live == 1);
 
-    // The game destroyed the puppet: its handle is dropped at once, even while the spawn
-    // fails (stop_pair checks for dead handles), and it is never removed twice.
+    // The game destroyed the puppet: its handle is dropped at once (stop_pair checks for dead
+    // handles), and a new one comes after the same wait.
     int removes = g_host_fake.removes, spawns = g_host_fake.spawns;
     g_host_fake.destroyed = 1;
-    g_host_fake.spawn_works = 0;
-    run_ms(100, 1);
-    CHECK(g_host_fake.live == 0);
-    g_host_fake.spawn_works = 1;
-    run_ms(1000, 1);
-    CHECK(g_host_fake.live == 1 && g_host_fake.spawns == spawns + 2 && g_host_fake.removes == removes);
+    run_ms(COOP_GAME_SPAWN_RETRY_MS - 100, 1);
+    CHECK(g_host_fake.live == 0 && g_host_fake.spawns == spawns);
+    run_ms(300, 1);
+    CHECK(g_host_fake.live == 1 && g_host_fake.spawns == spawns + 1 && g_host_fake.removes == removes);
+
+    // Faster than the protocol allows: slowed down, not lost.
+    g_client_fake.hero.vel[2] = -9000.0f;
+    run_ms(COOP_INTERP_SILENCE_MS + 500, 1);
+    CHECK(g_host_fake.live == 1 && g_host_fake.drawn.vel[2] == -5000.0f);
+    stop_pair();
+}
+
+// ================= a client's own slot =================
+
+static void from_host(void* pkt, int len, unsigned char type)
+{
+    CoopPacketHeader* hdr = (CoopPacketHeader*)pkt;
+    CoopNetAddress to = { LOOPBACK_IP, 0 };
+    hdr->magic = COOP_MAGIC;
+    hdr->version = COOP_PROTO_VERSION;
+    hdr->type = type;
+    hdr->seq = 1;
+    CHECK(coop_net_local_port(g_client.relay.sock, &to.port) == 0);
+    CHECK(coop_net_send(g_host.relay.sock, pkt, len, &to) == len);
+}
+
+static void test_never_shows_itself(void)
+{
+    CoopPlayerState st;
+    CoopJoinAck ack;
+    start_pair();
+    memset(&st, 0, sizeof(st));
+    st.slot = 1; // the client's own
+    st.level = 1;
+    from_host(&st, (int)sizeof(st), COOP_PKT_PLAYER_STATE);
+    run_ms(200, 1);
+    CHECK(g_client_fake.spawns == 1 && g_client_fake.last_slot == 0);
+
+    // It sees player 2, then the host tells it that it is player 2 itself (new address).
+    st.slot = 2;
+    from_host(&st, (int)sizeof(st), COOP_PKT_PLAYER_STATE);
+    run_ms(50, 1);
+    CHECK(g_client.puppets[2] != NULL);
+    memset(&ack, 0, sizeof(ack));
+    ack.join_seq = g_client.relay.acked_join_seq + 1;
+    ack.stream = g_client.relay.peers[COOP_HOST_SLOT].stream;
+    ack.slot = 2;
+    from_host(&ack, (int)sizeof(ack), COOP_PKT_JOIN_ACK);
+    run_ms(20, 1);
+    CHECK(g_client.relay.slot == 2 && g_client.puppets[2] == NULL);
+    coop_game_stop(&g_client);
+    coop_game_stop(&g_host);
+}
+
+// ================= password =================
+
+static int text_is(const char* a, const char* b)
+{
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+static int start_with_passwords(const char* host, const char* client)
+{
+    CoopGameCalls h = fake_calls(&g_host_fake, 0.0f), c = fake_calls(&g_client_fake, 0.0f);
+    unsigned short port = 0;
+    CHECK(coop_game_start(&g_host, &h, 1, LOOPBACK_IP, 0, host) == 0);
+    CHECK(coop_net_local_port(g_host.relay.sock, &port) == 0);
+    CHECK(coop_game_start(&g_client, &c, 0, LOOPBACK_IP, port, client) == 0);
+    run_ms(2500, 1);
+    return coop_relay_player_count(&g_host.relay);
+}
+
+static void test_password(void)
+{
+    static const unsigned char want_key[COOP_KEY_SIZE] = { 0xC2, 0xEF, 0x6D, 0xE8, 0x29, 0x52, 0xD4, 0xB6, 0x26, 0xC1, 0x35, 0x6D, 0x6D, 0xE8, 0x2F, 0xE9, 0x31, 0x44, 0x65, 0xEA, 0xA4, 0x31, 0x7B, 0xEE, 0xC4, 0xD9, 0xDE, 0xA8, 0x47, 0x87, 0x7B, 0x0D };
+    static const unsigned char want_mac[COOP_PROOF_SIZE] = { 0x00, 0x31, 0xBB, 0x3E, 0xCB, 0x61, 0x5D, 0xD3, 0x86, 0x2A, 0xB1, 0x15, 0x15, 0x1F, 0xCC, 0x09 };
+    static const struct { const char* host; const char* client; int in; } cases[] = {
+        { "correct horse", "correct horse", 1 }, { "correct horse", "correct horsf", 0 },
+        { "correct horse", "", 0 }, { "", "anything", 1 }, { "", "", 1 },
+    };
+    unsigned char key[COOP_KEY_SIZE], mac[COOP_PROOF_SIZE];
+    int wrong = 0;
+    // Against Python's hashlib.pbkdf2_hmac and hmac.
+    CHECK(coop_auth_key("correct horse", key) == 0 && coop_auth_mac(key, "abc", 3, mac) == 0);
+    for (int i = 0; i < COOP_KEY_SIZE; i++) wrong += key[i] != want_key[i];
+    for (int i = 0; i < COOP_PROOF_SIZE; i++) wrong += mac[i] != want_mac[i];
+    CHECK(wrong == 0);
+
+    for (int i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++) {
+        CHECK(start_with_passwords(cases[i].host, cases[i].client) == cases[i].in);
+        CHECK(g_client_fake.live == cases[i].in && g_host_fake.live == cases[i].in);
+        CHECK(text_is(g_client_fake.last_log, "[COOP ERROR] wrong password") == !cases[i].in);
+        stop_pair();
+    }
+}
+
+// Someone on the network records everything a client sends, and tries to use it.
+static void test_password_on_the_wire(void)
+{
+    const char* password = "correct horse";
+    unsigned char buf[COOP_PACKET_MAX];
+    CoopNetAddress from, client = { 0, 0 }, host = { LOOPBACK_IP, 0 }, middle = { LOOPBACK_IP, 0 };
+    CoopJoin good;
+    int n, leaks = 0;
+    CoopGameCalls h = fake_calls(&g_host_fake, 0.0f), c = fake_calls(&g_client_fake, 0.0f);
+    CHECK(coop_game_start(&g_host, &h, 1, LOOPBACK_IP, 0, password) == 0);
+    CHECK(coop_net_local_port(g_host.relay.sock, &host.port) == 0);
+    unsigned long long near_sock = coop_net_open(LOOPBACK_IP, 0), far_sock = coop_net_open(LOOPBACK_IP, 0);
+    CHECK(coop_net_local_port(near_sock, &middle.port) == 0);
+    CHECK(coop_game_start(&g_client, &c, 0, LOOPBACK_IP, middle.port, password) == 0);
+    memset(&good, 0, sizeof(good));
+    for (int t = 0; t < 300; t++) {
+        run_ms(10, 1);
+        while ((n = coop_net_recv(near_sock, buf, sizeof(buf), &client)) > 0) {
+            for (int i = 0; i + 4 <= n; i++)
+                leaks += buf[i] == 'c' && buf[i + 1] == 'o' && buf[i + 2] == 'r' && buf[i + 3] == 'r';
+            if (((CoopPacketHeader*)buf)->type == COOP_PKT_JOIN) good = *(CoopJoin*)buf;
+            coop_net_send(far_sock, buf, n, &host);
+        }
+        while ((n = coop_net_recv(far_sock, buf, sizeof(buf), &from)) > 0) coop_net_send(near_sock, buf, n, &client);
+    }
+    CHECK(leaks == 0);
+    CHECK(coop_relay_player_count(&g_host.relay) == 1);
+
+    unsigned long long thief = coop_net_open(LOOPBACK_IP, 0);
+    coop_net_send(thief, &good, (int)sizeof(good), &host); // the same JOIN from another address
+    run_ms(50, 0);
+    CHECK(coop_relay_player_count(&g_host.relay) == 1);
+    CHECK(coop_net_recv(thief, buf, sizeof(buf), &from) == (int)sizeof(CoopJoinAck));
+    CHECK(((CoopJoinAck*)buf)->slot == COOP_SLOT_NONE && ((CoopJoinAck*)buf)->answer == COOP_JOIN_PROVE);
+    coop_net_send(far_sock, &good, (int)sizeof(good), &host); // from the right address it is fine
+    run_ms(50, 0);
+    CHECK(coop_relay_player_count(&g_host.relay) == 1);
+
+    // In a later session on the same ports it is worthless.
+    coop_game_stop(&g_host);
+    CHECK(coop_game_start(&g_host, &h, 1, LOOPBACK_IP, host.port, password) == 0);
+    coop_net_send(far_sock, &good, (int)sizeof(good), &host);
+    run_ms(50, 0);
+    CHECK(coop_relay_player_count(&g_host.relay) == 0);
+    coop_net_close(thief);
+    coop_net_close(near_sock);
+    coop_net_close(far_sock);
     stop_pair();
 }
 
@@ -272,15 +434,26 @@ static void test_environment(void)
         CHECK(g_client_fake.last_log[0] == '[');
     }
 
+    SetEnvironmentVariableA("COOP_PASSWORD", "0123456789012345678901234567890123456789012345678901234567890123"); // 64
+    CHECK(start_env(&g_client, &g_client_fake, "client", "127.0.0.1", "7777") == -1);
+    CHECK(g_client_fake.last_log[0] == '[');
+
     // Find a free port, then host and join on it through the environment.
     CoopGameCalls h = fake_calls(&g_host_fake, 0.0f);
-    CHECK(coop_game_start(&g_host, &h, 1, LOOPBACK_IP, 0) == 0);
+    CHECK(coop_game_start(&g_host, &h, 1, LOOPBACK_IP, 0, "") == 0);
     CHECK(coop_net_local_port(g_host.relay.sock, &port) == 0);
     coop_game_stop(&g_host);
     int n = 5, v = port;
     port_text[n] = '\0';
     do { port_text[--n] = (char)('0' + v % 10); v /= 10; } while (v);
+    SetEnvironmentVariableA("COOP_PASSWORD", "p4ss");
     CHECK(start_env(&g_host, &g_host_fake, "host", "127.0.0.1", port_text + n) == 0);
+    SetEnvironmentVariableA("COOP_PASSWORD", "not it");
+    CHECK(start_env(&g_client, &g_client_fake, "client", "127.0.0.1", port_text + n) == 0);
+    run_ms(500, 1);
+    CHECK(g_host_fake.live == 0 && g_client_fake.live == 0);
+    coop_game_stop(&g_client);
+    SetEnvironmentVariableA("COOP_PASSWORD", "p4ss");
     CHECK(start_env(&g_client, &g_client_fake, "client", "127.0.0.1", port_text + n) == 0);
     run_ms(500, 1);
     CHECK(g_host_fake.live == 1 && g_client_fake.live == 1);
@@ -293,8 +466,12 @@ void test_entry(void)
     RUN(test_each_sees_the_other);
     RUN(test_leave_and_return);
     RUN(test_host_gone);
+    RUN(test_levels);
     RUN(test_game_side_trouble);
     RUN(test_levels_and_death);
+    RUN(test_never_shows_itself);
+    RUN(test_password);
+    RUN(test_password_on_the_wire);
     RUN(test_environment);
     finish("coop_game_test");
 }

@@ -10,6 +10,7 @@ param(
   [ValidateSet('', 'host', 'client')][string]$Role = '',
   [string]$Address = '',      # host: this PC's own address to listen on; client: the host's address
   [string]$Port = '27777',
+  [string]$Password = '',     # the same on both PCs; empty = none
   [string]$SteamDir = ''      # instead of asking the registry
 )
 $ErrorActionPreference = 'Stop'
@@ -133,20 +134,26 @@ if ($Ask -and $Role -eq 'host') {
   $Address = $mine[[int]$pick - 1].IPAddress
 }
 if ($Ask -and $Role -eq 'client') { $Address = Read-Host "`nType the address your friend gave you (like 100.64.0.1)" }
+if ($Ask -and $Role -eq 'host') { $Password = Read-Host "`nChoose a password your friend must type too (Enter = no password)" }
+if ($Ask -and $Role -eq 'client') { $Password = Read-Host "`nType the password your friend gave you (Enter = none)" }
 $Address = $Address.Trim()
+$Password = $Password.Trim()
 if (-not $Role) { Stop-Setup 'no role given.' 'Add -Role host or -Role client.' }
 if (-not (Test-Address $Address)) { Stop-Setup "'$Address' is not an address." 'It must be four numbers with dots, like 100.64.0.1.' }
 if ($Port -notmatch '^\d{1,5}$' -or [int]$Port -lt 1 -or [int]$Port -gt 65535) { Stop-Setup "'$Port' is not a port." 'Use a number from 1 to 65535, the same on both PCs.' }
+if ($Password -notmatch '\A[!-~]{0,63}\z') { Stop-Setup 'the password cannot be used.' 'Use up to 63 English letters, digits or signs, without spaces.' }
 
+$passwordLine = if ($Password) { "password=$Password`r`n" }
 try {
   [IO.File]::Copy($source, $dll, $true)
-  [IO.File]::WriteAllText($ini, "# Outlast 2 co-op. Run the setup again to change this.`r`nrole=$Role`r`naddress=$Address`r`nport=$Port`r`n")
+  [IO.File]::WriteAllText($ini, "# Outlast 2 co-op. Run the setup again to change this.`r`nrole=$Role`r`naddress=$Address`r`nport=$Port`r`n$passwordLine")
 } catch { Stop-Setup "cannot write to the game folder: $($_.Exception.InnerException.Message)" $locked }
 
 Write-Host "`nINSTALLED." -ForegroundColor Green
 if ($Role -eq 'host') {
   Write-Host "Tell your friend this address:  $Address"
   if ($Port -ne '27777') { Write-Host "and this port:  $Port" }
+  if ($Password) { Write-Host "and this password:  $Password" } else { Write-Host 'There is no password: anyone who can reach this address can join.' }
 } else { Write-Host "You will join:  $Address" }
 Write-Host 'Start Outlast 2 from Steam as usual. Both of you must load the same chapter to see each other.'
 Write-Host 'If Windows asks about the firewall, allow it. Run this setup again to switch between host and join.'

@@ -5,7 +5,8 @@
 //   role=host            or client
 //   address=100.64.0.1   as COOP_ADDRESS in coop_game.h
 //   port=27777
-// Blank lines and lines starting with # or ; are skipped. All three keys are needed, once each.
+//   password=...         may be left out: no password
+// Blank lines and lines starting with # or ; are skipped. Each key at most once.
 //
 // The values go into this process's COOP_* environment variables, where coop_game_start_from_env
 // checks them. When COOP_ROLE is already set, or there is no file, nothing happens.

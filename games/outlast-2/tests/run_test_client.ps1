@@ -115,7 +115,11 @@ try {
     if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse(); $failures += 'the mouse was locked; freed it and stopped' }
     $front = [Win]::ForegroundPid()
     foreach ($c in $copies) {
-      if ($c.p.HasExited) { $failures += "$($c.name) exited early, code $($c.p.ExitCode)" }
+      if ($c.p.HasExited) {
+        # the life test ends with its client quitting by itself, after it has passed
+        $quit = $Test -eq 'life' -and $c.role -eq 'client' -and $c.p.ExitCode -eq 0 -and (Select-String 'life passed' $c.log -Quiet) -and (Select-String 'left, the game is closing' $c.log -Quiet)
+        if (-not $quit) { $failures += "$($c.name) exited early, code $($c.p.ExitCode)" }
+      }
       elseif ($front -eq $c.p.Id) { $failures += "$($c.name) took focus; stopped it" }
     }
   }

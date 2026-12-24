@@ -1,5 +1,5 @@
 // Life and death of the puppets: which level a player is in, what a dead player looks like,
-// and the test that takes a client through death, a checkpoint and a map change.
+// and the test that takes a client through death, a checkpoint, a map change and quitting.
 // Included by dinput8proxy.c in two parts: this one before the co-op callbacks.
 #ifndef OL_LIFE_H
 #define OL_LIFE_H
@@ -9,6 +9,7 @@
 #define ACTOR_HIDDEN          0x2u         /* bHidden */
 #define ACTOR_FLAGS2_OFF      0x00F4
 #define ACTOR_COLLIDES        0x80000000u  /* bCollideActors */
+#define HERO_DEATH_TIME_OFF   0x7F68       /* world time of death; the game respawns the hero 7 s later. 0 = alive */
 #define SET_COLLISION_VTBL    0x03D8       /* AActor: collide, block, ignore encroachers */
 typedef void (*fn_SetCollision)(BYTE* actor, int collide, int block, int ignoreEncroachers);
 typedef void (*fn_UpdateComponents)(BYTE* actor, int transformOnly);
@@ -26,6 +27,13 @@ static BYTE* OlGame(void)
     if (!Readable(actors.Data[0], WORLDINFO_GAME_OFF + 8)) return NULL;
     BYTE* game = *(BYTE**)((BYTE*)actors.Data[0] + WORLDINFO_GAME_OFF);
     return Readable(game, GAME_CHECKPOINT_OFF + 8) ? game : NULL;
+}
+
+// Really dying, with the respawn on its way. Health alone will not do: it may be 0 on a player
+// who is down and can still be revived.
+static int IsDead(const BYTE* hero)
+{
+    return Readable(hero, HERO_DEATH_TIME_OFF + 4) && *(const float*)(hero + HERO_DEATH_TIME_OFF) > 0.0f;
 }
 
 // The checkpoint actor with this name, or with name 0 the one that follows the current one.
@@ -71,14 +79,15 @@ static int LevelName(char* out, int cap)
     return cp && NameByIndex(*(const int*)(cp + CHECKPOINT_LEVEL_OFF), out, cap);
 }
 
-// The same number in every copy that is in this chapter: FNV-1a of its name, ignoring case.
-// (Name table indices differ between copies.) 0 = not in a chapter.
+// The same number in every copy that is in this chapter. 0 = not in a chapter. In lower case,
+// because the name table keeps the spelling it met first, which may differ between copies.
 static unsigned int LevelId(void)
 {
     char name[128];
-    unsigned int h = 2166136261u;
+    int n = 0;
     if (!LevelName(name, sizeof(name))) return 0;
-    for (const char* c = name; *c; c++) h = (h ^ (BYTE)(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c)) * 16777619u;
+    for (; name[n]; n++) if (name[n] >= 'A' && name[n] <= 'Z') name[n] += 32;
+    unsigned int h = coop_hash(name, n);
     return h ? h : 1;
 }
 
@@ -218,7 +227,7 @@ static void LifeReport(const BYTE* hero, const BYTE* puppet)
     put(&l, " parts=");         put_int(&l, ReadArray(World() + UWORLD_LEVELS_OFF, 4096, &levels) ? levels.Num : -1);
     put(&l, " hero=0x");        put_hex(&l, (uintptr_t)hero, 16);
     put(&l, " linked=");        put_int(&l, Readable(controller, CONTROLLER_HERO_OFF + 8) && *(const BYTE* const*)(controller + CONTROLLER_HERO_OFF) == hero);
-    put(&l, " alive=");         put_int(&l, *(const int*)(hero + PAWN_HEALTH_OFF) > 0);
+    put(&l, " alive=");         put_int(&l, !IsDead(hero));
     put(&l, " puppet=0x");      put_hex(&l, listed ? (uintptr_t)puppet : 0, 16);
     if (listed) {
         put(&l, " hidden=");    put_int(&l, (*(const DWORD*)(puppet + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN) != 0);
@@ -231,12 +240,17 @@ static void LifeReport(const BYTE* hero, const BYTE* puppet)
 // while that player is on another map.
 static void LifeWatch(const BYTE* puppet)
 {
-    static const char* const kSeen[5] = { "puppet of a living player is visible", "puppet of a dead player is hidden",
+    static const char* const kSeen[6] = { "puppet of a living player is visible", "puppet of a dead player is hidden",
                                           "puppet is visible again after the respawn", "no puppet of a player on another map",
-                                          "puppet is back once that player returns" };
+                                          "puppet is back once that player returns",
+                                          "the player quit and the puppet is gone at once" };
     static int step = 0;
     const CoopInterpPlayer* p = &g_game.interp.players[1];
-    if (step == 5 || !p->active) return;
+    if (step == 5 && !p->active && !ActorListed(World(), puppet)) {   /* only a leave message clears `active` */
+        LifeCheck(kSeen[step++], 1);
+        log_write("[TEST] life passed");
+    }
+    if (step >= 5 || !p->active) return;
     const CoopPlayerState* s = &p->buf[p->count - 1].state;
     int listed = ActorListed(World(), puppet);
     int hidden = listed && (*(const DWORD*)(puppet + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN);
@@ -244,8 +258,7 @@ static void LifeWatch(const BYTE* puppet)
             : step == 3 ? !listed && s->level && s->level != LevelId()
             : listed && !hidden && !(s->flags & COOP_FLAG_DEAD);
     if (!now) return;
-    LifeCheck(kSeen[step], 1);
-    if (++step == 5) log_write("[TEST] life passed");
+    LifeCheck(kSeen[step++], 1);
 }
 
 static void LifeTest(BYTE* hero, DWORD elapsed)
@@ -256,11 +269,11 @@ static void LifeTest(BYTE* hero, DWORD elapsed)
     static unsigned int oldLevel;
     BYTE* puppet = (BYTE*)g_game.puppets[g_game.relay.is_host ? 1 : 0];
     BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
-    int alive = *(int*)(hero + PAWN_HEALTH_OFF) > 0;
+    int alive = !IsDead(hero);
     WORD wide[64];
     LifeReport(hero, puppet);
     if (g_game.relay.is_host) { LifeWatch(puppet); return; }
-    if (step == 9 || !Readable(controller, CONTROLLER_HERO_OFF + 8)) return;
+    if (step == 10 || !Readable(controller, CONTROLLER_HERO_OFF + 8)) return;
     int here = ActorListed(World(), puppet) && IsPuppet(puppet);
 
     if (step == 0 && here) {
@@ -278,6 +291,11 @@ static void LifeTest(BYTE* hero, DWORD elapsed)
         LifeReachNextCheckpoint();
     } else if (step == 3 && elapsed - at > 2000) {
         static const FVec zero = { 0.0f, 0.0f, 0.0f };
+        CoopPlayerState down = { 0 };
+        int* health = (int*)(hero + PAWN_HEALTH_OFF), was = *health;
+        *health = 0;
+        LifeCheck("no health alone does not count as dead", GameReadHero(NULL, &down) && !(down.flags & COOP_FLAG_DEAD));
+        *health = was;
         oldHero = hero;
         log_write("[LIFE] killing the hero");                /* the game's own "wrong checkpoint" kill, 0xFCA250 */
         VTBL_CALL(fn_TakeDamage, hero, TAKE_DAMAGE_VTBL)(hero, 105, NULL, 6, &zero, 0);
@@ -307,6 +325,10 @@ static void LifeTest(BYTE* hero, DWORD elapsed)
     } else if (step == 8 && here && LevelId() == oldLevel && elapsed - at > 2000) {
         LifeCheck("the host's puppet is back after a full map load", 1);
         if (!g_lifeFailures) log_write("[TEST] life passed");
+    } else if (step == 9 && elapsed - at > 1000) {           /* long enough for the host to see it back */
+        FStr cmd = Wide("exit", wide, 64), result = { NULL, 0, 0 };
+        log_write("[LIFE] quitting");
+        VTBL_CALL(fn_ConsoleCommand, controller, CONSOLE_COMMAND_VTBL)(controller, &result, &cmd, 0);
     } else return;
     step++;
     at = elapsed;

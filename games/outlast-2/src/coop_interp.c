@@ -131,14 +131,17 @@ int coop_interp_sample(const CoopInterp* it, int slot, unsigned int now_ms, Coop
     if ((int)(play - last->recv_ms) >= 0) {
         // Nothing newer: extrapolate briefly on the last velocity, then hold.
         unsigned int dt_ms = play - last->recv_ms;
-        if (dt_ms > COOP_INTERP_MAX_EXTRAP_MS)
-            dt_ms = COOP_INTERP_MAX_EXTRAP_MS;
-
         *out = last->state;
+        if (dt_ms > COOP_INTERP_MAX_EXTRAP_MS) {
+            dt_ms = COOP_INTERP_MAX_EXTRAP_MS;
+            out->vel[0] = out->vel[1] = out->vel[2] = 0.0f;
+        }
         float dt = (float)dt_ms / 1000.0f;
         out->pos[0] = last->state.pos[0] + last->state.vel[0] * dt;
         out->pos[1] = last->state.pos[1] + last->state.vel[1] * dt;
         out->pos[2] = last->state.pos[2] + last->state.vel[2] * dt;
+        for (int i = 0; i < 3; i++)
+            if (!coop_float_ok(out->pos[i], COOP_WORLD_LIMIT)) out->pos[i] = last->state.pos[i];
         return 1;
     }
 
