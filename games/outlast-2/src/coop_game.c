@@ -35,6 +35,7 @@ int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
         g->spawn_failed[i] = 0;
     }
     g->last_send_ms = calls->now_ms(calls->user);
+    g->level = 0;
     g->logged_slot = -1;
     g->logged_full = 0;
     coop_interp_init(&g->interp, COOP_INTERP_DELAY_MS);
@@ -125,7 +126,7 @@ static void remove_puppet(CoopGame* g, int slot)
     if (!g->puppets[slot]) return;
     g->calls.remove(g->calls.user, g->puppets[slot]);
     g->puppets[slot] = NULL;
-    log_slot(g, "[COOP] player # gone, puppet removed", slot);
+    log_slot(g, "[COOP] player # puppet removed", slot);
 }
 
 void coop_game_stop(CoopGame* g)
@@ -149,13 +150,15 @@ static void send_hero(CoopGame* g, unsigned int now)
 
     if (!g->relay.is_host && g->relay.slot < 0) return; // the host would ignore it
     memset(&state, 0, sizeof(state));
-    if (g->calls.read_hero(g->calls.user, &state)) coop_relay_send_state(&g->relay, &state);
+    int have_hero = g->calls.read_hero(g->calls.user, &state);
+    g->level = have_hero && !(state.flags & COOP_FLAG_DEAD) ? state.level : 0;
+    if (have_hero) coop_relay_send_state(&g->relay, &state);
 }
 
 static void update_puppet(CoopGame* g, int slot, unsigned int now)
 {
     CoopPlayerState state;
-    if (!coop_interp_sample(&g->interp, slot, now, &state)) {
+    if (!g->level || !coop_interp_sample(&g->interp, slot, now, &state) || state.level != g->level) {
         remove_puppet(g, slot);
         return;
     }

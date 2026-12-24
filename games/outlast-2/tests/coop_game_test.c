@@ -72,6 +72,7 @@ static CoopGameCalls fake_calls(Fake* f, float x)
     memset(f, 0, sizeof(*f));
     f->has_hero = f->spawn_works = 1;
     f->hero.pos[0] = x;
+    f->hero.level = 7;
     return c;
 }
 
@@ -214,6 +215,31 @@ static void test_game_side_trouble(void)
     stop_pair();
 }
 
+static void test_levels_and_death(void)
+{
+    start_pair();
+    g_client_fake.hero.level = 8; // another map: neither sees the other
+    run_ms(500, 1);
+    CHECK(g_host_fake.live == 0 && g_client_fake.live == 0);
+    g_host_fake.hero.level = 8;   // the host follows
+    run_ms(500, 1);
+    CHECK(g_host_fake.live == 1 && g_client_fake.live == 1);
+
+    // Dead: no puppet beside the dead player; the others keep the puppet and see the flag.
+    g_client_fake.hero.flags = COOP_FLAG_DEAD;
+    run_ms(500, 1);
+    CHECK(g_client_fake.live == 0 && g_host_fake.live == 1);
+    CHECK(g_host_fake.drawn.flags & COOP_FLAG_DEAD);
+    g_client_fake.hero.flags = 0;
+    run_ms(500, 1);
+    CHECK(g_client_fake.live == 1 && g_host_fake.live == 1);
+
+    g_host_fake.hero.level = g_client_fake.hero.level = 0; // unknown never matches
+    run_ms(500, 1);
+    CHECK(g_host_fake.live == 0 && g_client_fake.live == 0);
+    stop_pair();
+}
+
 // ================= environment =================
 
 static int start_env(CoopGame* g, Fake* f, const char* role, const char* address, const char* port)
@@ -269,6 +295,7 @@ void test_entry(void)
     RUN(test_leave_and_return);
     RUN(test_host_gone);
     RUN(test_game_side_trouble);
+    RUN(test_levels_and_death);
     RUN(test_environment);
     finish("coop_game_test");
 }

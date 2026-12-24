@@ -88,7 +88,7 @@ int coop_interp_push(CoopInterp* it, const CoopPlayerState* state, unsigned int 
 static void blend(const CoopInterpSnapshot* a, const CoopInterpSnapshot* b, float t,
                   CoopPlayerState* out)
 {
-    if (dist_sq(a->state.pos, b->state.pos) >
+    if (a->state.level != b->state.level || dist_sq(a->state.pos, b->state.pos) >
         COOP_INTERP_TELEPORT_DIST * COOP_INTERP_TELEPORT_DIST) {
         // Teleport / level stream: do not slide the puppet through the world.
         *out = b->state;

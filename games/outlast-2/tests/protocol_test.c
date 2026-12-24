@@ -19,7 +19,7 @@ int _fltused = 0;
 static void test_wire_layout(void)
 {
     CHECK(sizeof(CoopPacketHeader) == 8);
-    CHECK(sizeof(CoopPlayerState) == 44);
+    CHECK(sizeof(CoopPlayerState) == 48);
     CHECK(sizeof(CoopWorldEvent) == 16);
     CHECK(sizeof(CoopLevelBarrier) == 12);
     CHECK(sizeof(CoopEnemyState) == 12);
@@ -38,6 +38,7 @@ static void test_wire_layout(void)
     CHECK(OFFSET_OF(CoopPlayerState, vel) == 24);
     CHECK(OFFSET_OF(CoopPlayerState, yaw) == 36);
     CHECK(OFFSET_OF(CoopPlayerState, pitch) == 40);
+    CHECK(OFFSET_OF(CoopPlayerState, level) == 44);
 
     CHECK(OFFSET_OF(CoopWorldEvent, hdr) == 0);
     CHECK(OFFSET_OF(CoopLevelBarrier, hdr) == 0);
@@ -70,7 +71,7 @@ static void test_validate(void)
     bad[0] = float_bits(0x7FC00000u);
     bad[1] = float_bits(0x7F800000u);
     bad[2] = -1.0e30f;
-    for (int off = 12; off < len; off += 4) {
+    for (int off = 12; off < OFFSET_OF(CoopPlayerState, level); off += 4) {
         for (int k = 0; k < 3; k++) {
             *(float*)(raw + off) = bad[k];
             CHECK(!coop_packet_validate(raw, len));

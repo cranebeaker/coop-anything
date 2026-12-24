@@ -19,7 +19,7 @@
 // slot. Fine on a private VPN; add a token before exposing a host to the internet.
 
 #define COOP_MAGIC          0x4F4C // 'OL'
-#define COOP_PROTO_VERSION  2
+#define COOP_PROTO_VERSION  3
 #define COOP_MAX_PLAYERS    8      // the host plus 7 clients
 #define COOP_HOST_SLOT      0      // clients get 1..7
 #define COOP_SLOT_NONE      0xFF
@@ -75,6 +75,7 @@ typedef struct CoopPlayerState {
     float          vel[3];  // velocity, for interpolation/physics prediction
     float          yaw;     // rotation, degrees
     float          pitch;   // head / camera pitch, degrees
+    unsigned int   level;   // hash of the chapter name, the same in every copy; 0 = unknown
 } CoopPlayerState;
 
 typedef struct CoopWorldEvent {

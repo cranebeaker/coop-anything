@@ -370,6 +370,8 @@ static void ShowPuppetHead(BYTE* puppet)
     log_line(&l);
 }
 
+#include "ol_life.h"
+
 // Spawns a hero that no player controls. A new OLHero makes itself the local controller's
 // hero during start-up, which would hand it the camera, so that link is put back.
 static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
@@ -381,11 +383,9 @@ static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
         log_write("[PUPPET ERROR] unexpected class layout or no controller; not spawning");
         return NULL;
     }
-    BYTE* puppet = ((fn_SpawnActor)(g_moduleBase + SPAWN_ACTOR_RVA))(World(), cls, 0,
-                       loc, rot, NULL, 1, 0, NULL, NULL, 0);
+    BYTE* puppet = SpawnWithoutTouch(cls, table, loc, rot);
     *(BYTE**)(controller + CONTROLLER_HERO_OFF) = hero;
     if (!puppet) return NULL;
-    *(void***)puppet = table;
     *(DWORD*)(puppet + ACTOR_FLAGS_OFF) &= ~ACTOR_BLOCKS_ACTORS;  /* players walk through each other, never get stuck */
     ShowPuppetHead(puppet);
     return puppet;
@@ -620,6 +620,7 @@ static int GameReadHero(void* user, CoopPlayerState* out)
     out->yaw = (float)(rot->yaw & 0xFFFF) * (360.0f / 65536.0f);
     const FRot* eyes = (const FRot*)(hero + HERO_EYE_ROTATION_OFF);
     out->pitch = (float)(eyes->pitch & 0xFFFF) * (360.0f / 65536.0f);
+    out->level = LevelId();
     if (*(const int*)(hero + PAWN_HEALTH_OFF) <= 0) out->flags |= COOP_FLAG_DEAD;
     if (*(const DWORD*)(hero + PAWN_FLAGS_OFF) & PAWN_CROUCHED) out->flags |= COOP_FLAG_CROUCH;
     return 1;
@@ -640,7 +641,9 @@ static int GameMovePuppet(void* user, void* puppet, const CoopPlayerState* to)
     MovePuppet(p, (const FVec*)to->pos, &rot);
     /* shortcut: only idle, walk, run and crouch; crawling, falling and climbing need their
        mode sent too. */
-    FVec vel = { to->vel[0], to->vel[1], 0.0f };
+    int dead = (to->flags & COOP_FLAG_DEAD) != 0;
+    HidePuppet(p, dead);
+    FVec vel = { dead ? 0.0f : to->vel[0], dead ? 0.0f : to->vel[1], 0.0f };
     FRot view = { (int)(to->pitch * (65536.0f / 360.0f)), rot.yaw, 0 };
     AnimatePuppet(p, &vel, &view, to->flags & COOP_FLAG_CROUCH, 0);
     return 1;
@@ -655,8 +658,7 @@ static void* GameSpawnPuppet(void* user, int slot, const CoopPlayerState* at)
 
 static void GameRemovePuppet(void* user, void* puppet)
 {
-    if (ActorListed(World(), (BYTE*)puppet) && IsPuppet((BYTE*)puppet))
-        ((fn_DestroyActor)(g_moduleBase + DESTROY_ACTOR_RVA))(World(), (BYTE*)puppet, 0);
+    DestroyPuppet((BYTE*)puppet);
 }
 
 static void CoopTick(void)
@@ -675,6 +677,8 @@ static void CoopTick(void)
 //   puppet  spawns a second OLHero in front of the hero; it stands, walks, runs and crouches on the spot
 //   door    opens, closes, locks and unlocks a door
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
+//   life    two copies: the client destroys its puppet, dies, reloads and changes map; the host watches
+#include "ol_life.h"
 #define PHYS_WALKING 1
 #define PHYS_FALLING 2
 static BYTE* g_puppet = NULL;
@@ -710,6 +714,7 @@ static void TestStep(BYTE* hero)
         home = *(FVec*)(hero + ACTOR_LOCATION_OFF);
         home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
         if (StrEq(test, "door")) return;
+        if (StrEq(test, "life")) return;
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
         log_write("[TEST] spawning a second OLHero");
         g_puppet = SpawnPuppet(hero, &home, (FRot*)(hero + ACTOR_ROTATION_OFF));
@@ -720,6 +725,7 @@ static void TestStep(BYTE* hero)
         return;
     }
 
+    if (StrEq(test, "life")) { LifeTest(hero, now - since); return; }
     int pair = StrEq(test, "pair");
     if (!pair && !g_puppet && !StrEq(test, "door")) { state = -1; return; }          /* a level change freed it */
 

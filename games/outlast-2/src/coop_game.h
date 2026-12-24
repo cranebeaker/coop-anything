@@ -7,9 +7,8 @@
 //
 // A player who leaves, crashes or loads a level goes silent; its puppet is removed after
 // COOP_INTERP_SILENCE_MS and comes back with the next state.
-//
-// shortcut: states carry no level id, so players in different levels see each other's
-// puppet at meaningless coordinates. Add one when level changes are synced.
+// A puppet is also removed while its player is on another map, and while the local hero is
+// dead or missing, so it never stands in the way of the respawn.
 
 #include "coop_protocol.h"
 #include "coop_relay.h"
@@ -22,7 +21,7 @@ typedef struct CoopGameCalls {
     void*        user;
     unsigned int (*now_ms)(void* user);
     void         (*log)(void* user, const char* line);
-    // Fills pos, vel, yaw, pitch and flags; the rest is already zero. 0 = no hero right now.
+    // Fills pos, vel, yaw, pitch, level and flags; the rest is already zero. 0 = no hero right now.
     int          (*read_hero)(void* user, CoopPlayerState* out);
     void*        (*spawn)(void* user, int slot, const CoopPlayerState* at);          // NULL = failed
     int          (*move)(void* user, void* puppet, const CoopPlayerState* to);       // 0 = the game already destroyed it
@@ -37,6 +36,7 @@ typedef struct CoopGame {
     unsigned int  spawn_failed_ms[COOP_MAX_PLAYERS];
     int           spawn_failed[COOP_MAX_PLAYERS];
     unsigned int  last_send_ms;
+    unsigned int  level;       // where the local hero is alive, 0 = nowhere
     int           logged_slot; // client: last connection state logged
     int           logged_full;
 } CoopGame;
