@@ -1167,7 +1167,7 @@ Tests: `run_test_client.ps1 -Pair -Test world` and `-Test wdeath`, both with `-M
 
 Gaps:
 - Not tested: more than 2 players, both dead at once, packet loss with the real game, two players using one door at the same moment.
-- Not tested: a session started from the main menu (world Intro_Persistent), where the load would be `open Intro_Persistent#...`.
+- A session started from the main menu: see "From the main menu" below.
 - A new checkpoint in another chapter pulls the other player there by a map load at once, whatever they are doing.
 - Only keys in the mod's list are shared; batteries, bandages, notes and recordings stay personal.
 - An enemy, a door in motion or a cutscene is not covered here.
@@ -1201,6 +1201,34 @@ Known limits:
 - A player not heard from for 2 s counts as gone; if the host dies then, it restarts from its checkpoint (both still agree).
 - A checkpoint a client reached just before its connection broke, never delivered, is lost on rejoin.
 - A door broken before a later save is loaded is not reported as whole again.
+
+From the main menu (tests `mainmenu` and `menupair`, both `-Pair` without `-Map`, 2026-12-24)
+
+What the game does, all OBSERVED:
+- The menu is the world Intro_Persistent. It has an OLHero (physics 14), the checkpoint and flag lists, no puppet and no current
+  checkpoint. For about 18 s before it, while the opening pictures play, the lists are not there and co-op waits.
+- StartNewGameAtCheckpoint and LoadSaveFile (what New Game and Continue end in) stay in the world Intro_Persistent and stream the
+  chapter in. `open Intro_Persistent#<checkpoint>` works from the menu and from a level, so WldLoadCheckpoint needed no change.
+- `open Intro_Persistent` is what "quit to the main menu" runs (script OLGame.TravelToStartupMap). `open Intro_Persistent#<no such
+  checkpoint>` ends at the menu.
+- `WldAtMainMenu()`: the game's own `0xF4D410(HUD)` (asks OLHUD.IsMainMenuOpen) and no current checkpoint. The second half is needed: the menu
+  can still be open when LoadSaveFile has already set the checkpoint. (The script closes the movie itself; the test does not.)
+
+Rules:
+- At the menu nothing is read, sent or loaded for the host. Others' changes go into the agreed state, or are dropped when the host has not
+  started yet in this session: what the host starts from settles everything.
+- A guest who joins while at the menu takes the host's state and is taken to the host's checkpoint once the host is in a level.
+  After three loads that end at the menu again it stays there (8 s of game time each).
+- A guest who quits to the menu during a session is left there. New Game or Continue brings it to the host's checkpoint; so does
+  joining again. Its connection stays up meanwhile.
+- A host who quits to the menu: the guests play on; Continue puts the host back in step. An earlier save or a new game takes everybody back.
+- Every start of co-op is a new session (CoopGame.sessions): the agreed world and the others' revive states are forgotten then.
+- The save folder follows the session: SaveCoop as soon as this copy joins, SaveData again only at the main menu.
+
+Limits:
+- A checkpoint in another chapter still means a map load for the guest, also one the host reaches by just walking on.
+- Three players, the host at its menu, one guest in a level: the guests share nothing between them until the host starts.
+- In the tests New Game and Continue are the calls at the end of the menu's script, not the buttons themselves.
 
 ### 16.13 Enemies (src/ol_enemy.h, 2026-12-24)
 

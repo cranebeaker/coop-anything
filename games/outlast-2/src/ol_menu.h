@@ -575,6 +575,7 @@ static int MenuPlay(BYTE* hero, const char* steps)           /* one step a call;
             pressed = now;
         }
         at = now;
+        down = 0;
         return 0;
     }
     if (now - at < (step ? 400u : 3000u)) return 0;
@@ -583,7 +584,11 @@ static int MenuPlay(BYTE* hero, const char* steps)           /* one step a call;
     int started = g_game.relay.started;
     switch (steps[step]) {
     case 'S': if (hero) TakeScreenshot(hero); break;
-    case 'c': if (down < g_menu.place) { down++; MenuTestKey(VK_DOWN); return 0; } down = 0; break;
+    case 'c':
+        if (!down) { down = 1; g_menu.selected = 0; g_menu.dirty = 1; return 0; }   /* from the top, wherever the mouse or another screen left it */
+        if (down <= g_menu.place) { down++; MenuTestKey(VK_DOWN); return 0; }
+        down = 0;
+        break;
     case 'd': MenuTestKey(VK_DOWN); break;
     case 'e': MenuTestKey(VK_RETURN); break;
     case 'b': MenuTestKey(VK_ESCAPE); break;
