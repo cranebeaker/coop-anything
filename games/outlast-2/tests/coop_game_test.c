@@ -151,23 +151,24 @@ static void test_each_sees_the_other(void)
 static void test_leave_and_return(void)
 {
     unsigned short port = start_pair();
-    coop_game_stop(&g_client); // leaves
+    coop_game_stop(&g_client); // says goodbye
     CHECK(g_client_fake.removes == 1);
-    run_ms(COOP_INTERP_SILENCE_MS - 500, 0);
-    CHECK(g_host_fake.live == 1);
-    run_ms(1000, 0);
+    run_ms(20, 0);
     CHECK(g_host_fake.live == 0 && g_host_fake.removes == 1);
-    run_ms(COOP_RELAY_TIMEOUT_MS, 0);
     CHECK(coop_relay_player_count(&g_host.relay) == 0);
 
     CHECK(start_client(port) == 0);
     run_ms(500, 1);
     CHECK(g_host_fake.live == 1 && g_host_fake.spawns == 2);
 
-    // A hang (level load) instead of leaving: the same session carries on afterwards.
-    run_ms(COOP_RELAY_TIMEOUT_MS + 1000, 0);
-    CHECK(g_host_fake.live == 0);
-    run_ms(2500, 1);
+    // A crash or a hang (level load) says nothing: silence removes the puppet.
+    run_ms(COOP_INTERP_SILENCE_MS - 500, 0);
+    CHECK(g_host_fake.live == 1);
+    run_ms(1000, 0);
+    CHECK(g_host_fake.live == 0 && g_host_fake.removes == 2);
+    run_ms(COOP_RELAY_TIMEOUT_MS, 0);
+    CHECK(coop_relay_player_count(&g_host.relay) == 0);
+    run_ms(2500, 1); // it was a hang: the same session carries on
     CHECK(g_host_fake.live == 1 && g_client_fake.live == 1);
     stop_pair();
 }
@@ -175,11 +176,34 @@ static void test_leave_and_return(void)
 static void test_host_gone(void)
 {
     start_pair();
-    coop_game_stop(&g_host);
-    run_ms(COOP_INTERP_SILENCE_MS + 500, 1);
+    coop_game_stop(&g_host); // says goodbye
+    run_ms(20, 1);
     CHECK(g_client_fake.live == 0 && g_client_fake.removes == 1);
-    run_ms(COOP_RELAY_TIMEOUT_MS, 1);
     CHECK(g_client.relay.slot == -1);
+    stop_pair();
+
+    start_pair();
+    for (int t = 0; t < COOP_RELAY_TIMEOUT_MS + 1500; t += 10) { // hangs instead
+        g_clock += 10;
+        coop_game_tick(&g_client);
+        if (t == COOP_INTERP_SILENCE_MS + 500) CHECK(g_client_fake.live == 0 && g_client.relay.slot == 1);
+    }
+    CHECK(g_client.relay.slot == -1);
+    stop_pair();
+}
+
+static void test_levels(void)
+{
+    start_pair();
+    g_client_fake.hero.level = 7; // the client moves on to another level
+    run_ms(300, 1);
+    CHECK(g_host_fake.live == 0 && g_client_fake.live == 0);
+    int spawns = g_host_fake.spawns;
+    run_ms(500, 1);
+    CHECK(g_host_fake.spawns == spawns);
+    g_host_fake.hero.level = 7;   // and the host follows
+    run_ms(300, 1);
+    CHECK(g_host_fake.live == 1 && g_client_fake.live == 1);
     stop_pair();
 }
 
@@ -268,6 +292,7 @@ void test_entry(void)
     RUN(test_each_sees_the_other);
     RUN(test_leave_and_return);
     RUN(test_host_gone);
+    RUN(test_levels);
     RUN(test_game_side_trouble);
     RUN(test_environment);
     finish("coop_game_test");

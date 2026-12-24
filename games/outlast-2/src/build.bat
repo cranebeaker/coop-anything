@@ -22,6 +22,7 @@ cl /nologo /O2 /LD /GS- /W3 ^
    "%SRC_DIR%coop_session.c" ^
    "%SRC_DIR%coop_relay.c" ^
    "%SRC_DIR%coop_interp.c" ^
+   "%SRC_DIR%coop_events.c" ^
    "%SRC_DIR%coop_game.c" ^
    "%SRC_DIR%kernel32.lib" ^
    "%SRC_DIR%ws2_32.lib" ^

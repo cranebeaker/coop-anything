@@ -40,4 +40,7 @@ int coop_net_recv(unsigned long long sock, void* buf, int cap, CoopNetAddress* f
 // Reports the bound local port (host byte order). Returns 0 on success.
 int coop_net_local_port(unsigned long long sock, unsigned short* out_port);
 
+// A number unlikely to repeat, never 0. For telling connections apart, not for security.
+unsigned int coop_net_nonce(void);
+
 #endif // COOP_NET_H

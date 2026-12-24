@@ -394,28 +394,17 @@ static void test_authority(void)
     pump_client(&t.b, 3, 1000);
     coop_relay_set_sink(&t.host, recorder_sink, &rh);
 
-    // A forges enemy state: dropped. A asks for a world event: only the host sees it.
+    // A forges enemy state: dropped. (World events: coop_events_test.c.)
     CoopEnemyState en;
     memset(&en, 0, sizeof(en));
     en.hdr.magic = COOP_MAGIC;
     en.hdr.version = COOP_PROTO_VERSION;
     en.hdr.type = COOP_PKT_ENEMY_STATE;
     CHECK(coop_net_send(t.a.sock, &en, (int)sizeof(en), &t.a.host_addr) == (int)sizeof(en));
-    CoopWorldEvent ev;
-    memset(&ev, 0, sizeof(ev));
-    ev.kind = 3;
-    CHECK(coop_relay_send_event(&t.a, &ev) == 0);
     pump_host(&t, 3, 1010);
     pump_client(&t.b, 3, 1010);
     CHECK(t.host.stats.rx_invalid == 1);
-    CHECK(rh.count == 1 && rh.slot[0] == 1);
-    CHECK(t.rb.count == 0);
-
-    // The host's own event reaches both clients.
-    CHECK(coop_relay_send_event(&t.host, &ev) == 0);
-    pump_client(&t.a, 3, 1020);
-    pump_client(&t.b, 3, 1020);
-    CHECK(t.ra.count == 1 && t.rb.count == 1);
+    CHECK(rh.count == 0 && t.rb.count == 0);
 
     // A stranger writes straight to B: ignored.
     unsigned long long raw = coop_net_open(LOOPBACK_IP, 0);
@@ -425,7 +414,7 @@ static void test_authority(void)
     fill_state(&st, 0, 1.0f);
     coop_net_send(raw, &st, (int)sizeof(st), &to);
     pump_client(&t.b, 3, 1030);
-    CHECK(t.rb.count == 1);
+    CHECK(t.rb.count == 0);
     CHECK(t.b.stats.rx_unknown == 1);
     coop_net_close(raw);
     net_stop(&t);

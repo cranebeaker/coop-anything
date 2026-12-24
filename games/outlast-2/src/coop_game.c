@@ -22,8 +22,28 @@ static void log_slot(CoopGame* g, const char* line, int slot)
 static void on_packet(void* user, const void* packet, int len, const CoopNetAddress* from, int slot)
 {
     CoopGame* g = (CoopGame*)user;
-    if (((const CoopPacketHeader*)packet)->type == COOP_PKT_PLAYER_STATE)
+    if (((const CoopPacketHeader*)packet)->type == COOP_PKT_PLAYER_STATE) {
         coop_interp_push(&g->interp, (const CoopPlayerState*)packet, g->relay.now_ms);
+    } else if (((const CoopPacketHeader*)packet)->type == COOP_PKT_LEAVE) {
+        int left = ((const CoopLeave*)packet)->slot;
+        if (left == COOP_HOST_SLOT) coop_interp_reset(&g->interp); // the session is over
+        else coop_interp_remove(&g->interp, left);
+    }
+}
+
+static int on_event(void* user, const CoopWorldEvent* ev, int catch_up)
+{
+    CoopGame* g = (CoopGame*)user;
+    if (!g->calls.apply) return 1;
+    g->applying = 1;
+    int done = g->calls.apply(g->calls.user, ev, catch_up);
+    g->applying = 0;
+    return done;
+}
+
+int coop_game_send_event(CoopGame* g, const CoopWorldEvent* ev)
+{
+    return !g->applying && coop_relay_send_event(&g->relay, ev) == 0;
 }
 
 int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
@@ -35,11 +55,14 @@ int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
         g->spawn_failed[i] = 0;
     }
     g->last_send_ms = calls->now_ms(calls->user);
+    g->level = 0;
+    g->applying = 0;
     g->logged_slot = -1;
     g->logged_full = 0;
     coop_interp_init(&g->interp, COOP_INTERP_DELAY_MS);
     coop_relay_init(&g->relay, is_host);
     coop_relay_set_sink(&g->relay, on_packet, g);
+    coop_relay_set_apply(&g->relay, on_event);
 
     if (coop_net_init() != 0) {
         log_text(g, "[COOP ERROR] Windows sockets did not start");
@@ -149,13 +172,15 @@ static void send_hero(CoopGame* g, unsigned int now)
 
     if (!g->relay.is_host && g->relay.slot < 0) return; // the host would ignore it
     memset(&state, 0, sizeof(state));
-    if (g->calls.read_hero(g->calls.user, &state)) coop_relay_send_state(&g->relay, &state);
+    if (!g->calls.read_hero(g->calls.user, &state)) return;
+    g->level = state.level;
+    coop_relay_send_state(&g->relay, &state);
 }
 
 static void update_puppet(CoopGame* g, int slot, unsigned int now)
 {
     CoopPlayerState state;
-    if (!coop_interp_sample(&g->interp, slot, now, &state)) {
+    if (!coop_interp_sample(&g->interp, slot, now, &state) || state.level != g->level) {
         remove_puppet(g, slot);
         return;
     }

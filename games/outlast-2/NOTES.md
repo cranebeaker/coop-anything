@@ -191,8 +191,7 @@ OpenOL (Outlast 1) host-authoritative puppet model. Packet definitions live in
 - **Client autonomous:** local pawn physics, camera, stamina; broadcasts own state at
   20–30 Hz (`COOP_TICK_RATE = 25 Hz`) over unreliable UDP; receives relayed state for
   remote puppets and host-authored world state.
-- **Reliable channels: designed, not built.** `WORLD_EVENT`, `LEVEL_BARRIER` and `ENEMY_STATE`
-  need retransmission until acknowledged; today a lost one is gone. Only `JOIN` repeats (§7.10).
+- **Reliable:** world events (doors, story flags, checkpoints), see §7.12. Enemy state is not built.
 
 ### 7.2 Puppet state schema (`CoopPlayerState`)
 
@@ -212,10 +211,9 @@ Interpolation: hold 100–150 ms of buffered state, interpolate pos/vel, snap ro
 ### 7.3 Relay packet design
 
 - Header: `magic ('OL' 0x4F4C)` + `version` + `type` + `seq` (all little-endian, packed).
-- Types: `0x01 PLAYER_STATE` (unreliable, 25 Hz), `0x02 WORLD_EVENT` (reliable),
-  `0x03 LEVEL_BARRIER` (host → clients, ack; level streaming gate), `0x04 ENEMY_STATE`
-  (reliable, host → clients), `0x05 JOIN` (repeated at 1 Hz, doubles as keep-alive),
-  `0x06 JOIN_ACK` (slot or "full"). Protocol version 2 since §7.10.
+- Types: `0x01 PLAYER_STATE` (unreliable, 25 Hz), `0x02 WORLD_EVENT` (reliable, §7.12),
+  `0x03 EVENT_ACK`, `0x04 ENEMY_STATE` (not used yet), `0x05 JOIN` (repeated at 1 Hz, doubles
+  as keep-alive), `0x06 JOIN_ACK` (slot or "full"), `0x07 LEAVE`. Protocol version 3 since §7.12.
 - Transport: single UDP socket to relay (OpenOL-Relay pattern) or direct Steam
   P2P/Spacewar relay (per `playbook/networking-steam-spacewar.md`).
 
@@ -365,13 +363,35 @@ the ProcessEvent hook, at most once per 16 ms clock step. Set all three to turn 
 | `COOP_ADDRESS` | own address to listen on (`0.0.0.0` = every adapter) | the host's IPv4 address |
 | `COOP_PORT` | UDP port | the same port |
 
-- A puppet is removed after 2 s without states. There is no "leave" packet; a quit, a crash and a
-  level load all look like silence.
-- States carry no level id, so two players in different levels see misplaced puppets.
+- A puppet is removed after 2 s without states (crash, level load), or at once on a `LEAVE` (§7.12).
 - Only position, velocity, yaw, pitch and "dead" are sent. Crouch, stamina and the rest stay 0.
 
 `tests/coop_game_test.c` runs a host and a client over loopback with fake games. `tests/run.bat`:
-**PASS, 37 groups**. NOT TESTED: this code inside the game, and `DestroyActor` on a puppet.
+**PASS, 37 groups**. 
+
+### 7.12 Reliable world events, leaving, level id (2026-12-24)
+
+`src/coop_events.c` holds what changed; `coop_relay.c` delivers it. The game code uses one call,
+`coop_game_send_event`, and one callback, `apply` (`coop_game.h`).
+
+- Kinds: door (id from `coop_door_id(DoorGuid)`, open ratio, locked, broken and which way), story
+  flag (list index, on/off), checkpoint (list index).
+- Every packet repeats all unacknowledged events (up to 16), so any packet that arrives repairs
+  the loss before it. Each player gets each event once, in order, except its own.
+- If two players change the same thing at once, the host's order wins, and a player whose change
+  was made without seeing the other's gets its own back so that all copies agree.
+- Late joiners, and players more than 256 events behind, get the current state (`catch_up` = 1)
+  instead of the history. Live events only start after that, so no checkpoint is skipped live.
+- `apply` may answer "not now" (loading): the event is offered again and later ones wait.
+- Player states carry a level id (hash of the map's name). Puppets show only in the same level.
+
+`tests/coop_events_test.c`: a host and three clients behind proxies that drop, duplicate, delay and
+reorder packets (up to 25% loss each way).
+
+NOT TESTED in the game: the level id, and world events (no door, story or checkpoint code yet).
+Limits: an event whose ack was lost just before a dropped connection can arrive twice after the
+reconnect. The state table holds 512 different things; changes beyond that reach connected
+players but not late joiners. No password.
 
 ---
 

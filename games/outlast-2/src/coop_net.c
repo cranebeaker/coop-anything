@@ -117,3 +117,11 @@ int coop_net_local_port(unsigned long long sock, unsigned short* out_port)
     *out_port = ntohs(sa.sin_port);
     return 0;
 }
+
+unsigned long long __rdtsc(void);
+#pragma intrinsic(__rdtsc)
+unsigned int coop_net_nonce(void)
+{
+    unsigned int n = (unsigned int)__rdtsc();
+    return n ? n : 1;
+}

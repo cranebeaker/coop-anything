@@ -50,9 +50,9 @@ In the game (isolated copy):
 - Saves: Steam cloud saves are turned off in the DLL; the profile is written inside the copy (NOTES §15.2). No `.sav` seen yet.
 - Not tested: player input, reaching a checkpoint, two clients.
 
-Offline, `tests/run.bat`: **PASS, 37 groups** (2026-12-24)
+Offline, `tests/run.bat`: **PASS, 45 groups** (2026-12-24)
 
-- Protocol 4, UDP loopback 4, session 5, relay 10 (real host and clients over loopback), interpolation 9, host and client with fake games 5.
+- Protocol 4, UDP loopback 4, session 5, relay 10 (real host and clients over loopback), interpolation 9, host and client with fake games 6, world events over a bad network 7.
 - Covers malformed and hostile packets, late join, rejoin, full session, dead host, slot reuse, host hitches, loss, reordering and clock wraparound.
 
 ## How to play
@@ -62,7 +62,7 @@ Not yet playable. Official co-op gameplay in the Outlast universe is available i
 ## Known issues
 
 - Single-player campaign design: Scripted sequences and jump scares assume exactly one protagonist and camera perspective.
-- World events, level barriers and enemy state are not resent when lost, and a session has no password (NOTES §7.10).
+- Doors, story flags and checkpoints have a tested network path but no game code yet (NOTES §7.12). Enemies are not synced. A session has no password.
 - Level streaming triggers and Kismet sequences require a host-authoritative sync layer to prevent sequence breaking.
 
 ## Next steps
