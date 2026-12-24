@@ -1565,3 +1565,16 @@ Owner asked to check a second, non-Steam copy (a 2003 CD install). Read only; no
 ### 2026-12-23, published
 - Public repo: https://github.com/lumirgahe-wm/freedom-fighters-splitscreen (commit 1885d8a, MIT).
 - Release v0.2.0 with the setup; GitHub reports SHA-256 d81deca28f4f22389e66b5776d2528b17237010f272b95895935ac0d1c45c744, 368128 bytes (matches the local build).
+
+### 2026-12-23 20:55-21:30, C01A: player 1's pad menu button, stairs blast for player 2 (owner's report; test copy, owner said yes; mod/next, NOT delivered)
+- Owner's log (20:41 session): player 1 on the USB pad, player 2 on the keyboard. In C01A five "pad of player 1: menu key" while player 2 was a spectator, no menu opened.
+- Reproduced (owner's build, scripted): `ctl 2 1 2`, Start of player 1 opens and closes the pause menu while player 2 lives; after `lim 3` + `kill 2` (player 2 out) two Start presses open nothing.
+- Fix: with player 2 on the keyboard, player 1's control map gets the keyboard actions for 400 ms after his pad's menu button sends Esc (player 2's map loses them for that time). Same test with the fix: menu opens and closes with player 2 alive and with player 2 out.
+- Stairs blast: no blast query (`blastdbg`, new test command) when 'BlowUpStairs' fires. A hardware write watch on player 1's health (`wbp -1`, new) caught the writer: ZFFCareTaker_C01A at 0x005b9ea1 calls 0x0058b9c0 (health change) on player 1 only, health x [0x006b29f8]; 1500 -> 300.
+- Fix: that call (0x005b9eda) goes through `hStairsHurt`, which then gives player 2 (alive, not a spectator) the same share of his own health. The same call on player 2 gave only 1500 -> 900 (the game doubles it for player 1), so the amount is worked out from player 1's loss. Test: both 1500 -> 300.
+Installed in coop1 21:12 (owner: si), no backup: pad menu fix + C01A stairs blast for player 2.
+
+### 2026-12-23 21:15, release v0.2.1 (owner: "si subela")
+- Public repo commit 42fd848; release v0.2.1 (latest), setup built from the public repo, SHA-256 491382c486eb6800897ee44720c450651e31a14f1beff88c141e2bf4a91045fb, 369152 bytes (GitHub digest matches).
+- Setup tests on fake Steam folders, run against that exact setup: game 13 checks, copy 11 checks, 0 failed.
+- Contains the pad menu fix and the C01A stairs blast for player 2; the tutorial fix stays off (owner build only).

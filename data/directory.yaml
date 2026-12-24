@@ -2172,7 +2172,7 @@
   project: Freedom Fighters Split Screen
   url: https://github.com/lumirgahe-wm/freedom-fighters-splitscreen
   other_urls:
-  - https://github.com/lumirgahe-wm/freedom-fighters-splitscreen/releases/tag/v0.2.0
+  - https://github.com/lumirgahe-wm/freedom-fighters-splitscreen/releases/tag/v0.2.1
   kind: mod
   status: alpha
   coop_scope:
@@ -2192,7 +2192,7 @@
     jackedhawk-117/freedom-fighters-re.
   sources:
   - https://github.com/lumirgahe-wm/freedom-fighters-splitscreen
-  - https://github.com/lumirgahe-wm/freedom-fighters-splitscreen/releases/tag/v0.2.0
+  - https://github.com/lumirgahe-wm/freedom-fighters-splitscreen/releases/tag/v0.2.1
   - https://github.com/jackedhawk-117/freedom-fighters-re
   checked: '2026-12-23'
   made_with_coop_anything: true

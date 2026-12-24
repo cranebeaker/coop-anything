@@ -12,7 +12,7 @@
 
 Two players can play the whole campaign on one PC, split screen (player 1 on top, player 2 below), with a
 gamepad or keyboard and mouse each. The owner played it from the first map to the credits over several sessions
-and builds. Release v0.2.0 ships as a setup program. It works only with the Steam build above. Rare crashes while
+and builds. Release v0.2.1 ships as a setup program. It works only with the Steam build above. Rare crashes while
 drawing two views are caught and skipped, but their cause is not known.
 
 ## Existing work
@@ -47,6 +47,8 @@ The mod is a proxy `eax.dll` (the game's own is kept as `eax_orig.dll`). Main pa
 - **Level scripts fixed for two heroes**: damage boxes, the C01A stairs (blow up only when both players are down),
   the C01A tutorial waits (the owner is testing this one; it is off in the release), sewer fighters in C08,
   player 2 in Chris' cutscenes and the base map menus.
+- **C01A stairs blast**: the tutorial takes health from player 1 only (`ZFFCareTaker_C01A` calls `0x0058b9c0` at `0x005b9eda`, found with a hardware write watch on his health). The mod gives player 2 the same share of his own health. Test: both 1500 -> 300.
+- **Pause from player 1's pad** with player 2 on the keyboard: when player 2 was out, the Esc the pad sends reached nobody. Player 1 gets the keyboard actions for 400 ms after his menu button. Tested with player 2 alive and out.
 - **Crash guards**: a draw-list piece that crashed with two views (C04 maps) is skipped; a velocity guard stops a
   runaway that flung player 2 out of C08E.
 - **Options**: pause-menu page for friendly fire and "machine gun keeps the binoculars' zoom"; main-menu page to pick
@@ -66,7 +68,7 @@ The mod is a proxy `eax.dll` (the game's own is kept as `eax_orig.dll`). Main pa
   switch items, read state back from the mod's log) and take screenshots. They run in a copy of the install with
   the saves redirected. The tools are local and not yet in the mod's repo.
 - Setup tests: 24 checks on fake Steam folders (install, update, uninstall, wrong exe, non-Steam copy), all passing
-  on 2026-12-23. A player-style run of setup 0.2.0 (install, update, start the game, uninstall) passed the same day.
+  on 2026-12-23. A player-style run of setup 0.2.0 (install, update, start the game, uninstall) passed the same day; the 24 checks passed again on the v0.2.1 setup.
 - Human play: the owner played the campaign to the credits (C09A, 2026-12-20) across several builds, with real
   pads. This is why the level is `community-reports` and not `automated`: there is no suite that plays the
   campaign on its own.
@@ -74,7 +76,7 @@ The mod is a proxy `eax.dll` (the game's own is kept as `eax_orig.dll`). Main pa
 ## How to play
 
 Download the setup from the
-[v0.2.0 release](https://github.com/lumirgahe-wm/freedom-fighters-splitscreen/releases/tag/v0.2.0), run it, pick the
+[v0.2.1 release](https://github.com/lumirgahe-wm/freedom-fighters-splitscreen/releases/tag/v0.2.1), run it, pick the
 game folder, flag and language. Start the game as usual and choose 2 PLAYERS / SPLIT SCREEN in the main menu. Guides:
 [English](https://github.com/lumirgahe-wm/freedom-fighters-splitscreen/blob/main/docs/GUIDE.md),
 [Spanish](https://github.com/lumirgahe-wm/freedom-fighters-splitscreen/blob/main/docs/GUIA.md).
