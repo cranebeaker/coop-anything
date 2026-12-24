@@ -2,12 +2,10 @@ LIBRARY kernel32.dll
 EXPORTS
     CloseHandle
     CreateFileA
-    CreateThread
     DeleteFileA
     DisableThreadLibraryCalls
     ExitProcess
     FlushInstructionCache
-    GetCurrentProcessId
     GetEnvironmentVariableA
     GetLastError
     GetLocalTime
@@ -26,10 +24,8 @@ EXPORTS
     MoveFileExA
     ReadFile
     SetEnvironmentVariableA
-    SetFilePointer
     Sleep
     VirtualAlloc
-    VirtualFree
     VirtualProtect
     VirtualQuery
     WriteFile

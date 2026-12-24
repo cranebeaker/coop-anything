@@ -1,7 +1,6 @@
-// Outlast 2 co-op: dinput8.dll proxy. Hooks UObject::ProcessEvent and, up to 20 times a
-// second, logs the local hero's transform. It changes game code in that hook and to turn Steam
-// cloud saves off. It changes game state only when co-op is on (COOP_ROLE, coop_game.h) or
-// a test run asks for it.
+// Outlast 2 co-op: dinput8.dll proxy. Runs co-op from a hook on UObject::ProcessEvent, adds
+// CO-OP to the main menu (ol_menu.h), hooks what reviving, enemies and quitting need, and turns
+// Steam cloud saves off. It changes game state only when co-op is on or a test run asks for it.
 // Every address and offset is for one exe (SHA-256 F7993204...54107), see NOTES.md 9 to 14.
 #include "win_min.h"
 #include "coop_game.h"
@@ -409,13 +408,12 @@ static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
     BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
     void* cls = *(void**)(hero + UOBJECT_CLASS_OFF);
     void** table = PuppetTable(*(void* const**)hero, cls);
-    if (!Readable(controller, CONTROLLER_HERO_OFF + 8)) return NULL;       /* hero just made: try again later */
     if (!table) {
         log_write("[PUPPET ERROR] unexpected class layout; not spawning");
         return NULL;
     }
     if (!Readable(controller, CONTROLLER_HERO_OFF + 8) || *(BYTE**)(controller + CONTROLLER_HERO_OFF) != hero)
-        return NULL;                                         /* mid-respawn: try again later */
+        return NULL;                                         /* hero just made or mid-respawn: try again later */
     BYTE* effects = *(BYTE**)(controller + CONTROLLER_EFFECTS_OFF);
     int hasEffects = Readable(effects, EFFECTS_MODE_OFF + 4);
     BYTE mode = hasEffects ? effects[EFFECTS_MODE_OFF] : 0;
@@ -726,7 +724,6 @@ static const CoopGameCalls kCoopCalls = { NULL, GameNow, GameLog, GameReadHero, 
 
 typedef void (__fastcall *fn_ProcessEvent)(void* pObject, void* pFunction, void* pParms, void* pResult);
 static fn_ProcessEvent g_originalProcessEvent = NULL;
-static void TakeScreenshot(BYTE* hero);
 #include "ol_menu.h"
 
 // 0 = the engine is mid-way through its frame; call again.
@@ -1057,12 +1054,11 @@ static fn_EngineExit g_originalEngineExit = NULL;
 
 static void Hook_EngineExit(void* unused)
 {
-    _InterlockedExchange(&g_reporting, 1);                   /* removing puppets runs script: no tick in between */
+    _InterlockedExchange(&g_reporting, 1);                   /* and it stays 1: no more ticks while the world is taken apart */
     if (g_game.relay.started) {
         coop_game_stop(&g_game);
         log_write("[COOP] left, the game is closing");
     }
-    _InterlockedExchange(&g_reporting, 0);
     g_originalEngineExit(unused);
 }
 
