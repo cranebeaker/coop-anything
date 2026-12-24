@@ -49,7 +49,8 @@ static void str_cat(char* dst, const char* src, size_t max_len)
 }
 
 // ================= Log lines: every append is bounded, so a long name only truncates =====
-typedef struct { int n; char s[256]; } Line;
+#define LINE_MAX 256
+typedef struct { int n; char s[LINE_MAX]; } Line;
 
 static void put_char(Line* l, char c)
 {
@@ -130,6 +131,7 @@ static void log_hex(const char* prefix, uintptr_t v)
 #define ACTOR_ROTATION_OFF    0x0094       /* int pitch, yaw, roll; 65536 = 360 degrees */
 #define ACTOR_PHYSICS_OFF     0x00C8
 #define ACTOR_VELOCITY_OFF    0x0194       /* float x, y, z */
+#define PAWN_CONTROLLER_OFF   0x026C       /* not 8-aligned */
 #define PAWN_HEALTH_OFF       0x0384
 
 typedef struct { void** Data; int Num; int Max; } CoopTArray;
@@ -190,8 +192,8 @@ static int StrEq(const char* a, const char* b)
     return *a == *b;
 }
 
-// First actor whose class is exactly className, over every loaded level.
-static BYTE* FindActorByClass(const BYTE* world, const char* className, int* levelCount, int* actorCount)
+// First actor other than `skip` whose class is exactly className, over every loaded level.
+static BYTE* FindActorByClass(const BYTE* world, const char* className, const BYTE* skip, int* levelCount, int* actorCount)
 {
     char name[128];
     CoopTArray levels, actors;
@@ -205,7 +207,7 @@ static BYTE* FindActorByClass(const BYTE* world, const char* className, int* lev
         *actorCount += actors.Num;
         for (int ai = 0; ai < actors.Num; ai++) {
             BYTE* actor = (BYTE*)actors.Data[ai];
-            if (!Readable(actor, UOBJECT_CLASS_OFF + 8)) continue;
+            if (actor == skip || !Readable(actor, UOBJECT_CLASS_OFF + 8)) continue;
             if (ObjName(*(void**)(actor + UOBJECT_CLASS_OFF), name, sizeof(name)) && StrEq(name, className))
                 return actor;
         }
@@ -213,10 +215,9 @@ static BYTE* FindActorByClass(const BYTE* world, const char* className, int* lev
     return NULL;
 }
 
-// Logs a line only when it differs from the previous one.
-static void log_changed(Line* l)
+// Logs a line only when it differs from `last` (LINE_MAX bytes, updated here).
+static void log_changed(Line* l, char* last)
 {
-    static char last[sizeof(l->s)];
     l->s[l->n] = '\0';
     if (StrEq(l->s, last)) return;
     memcpy(last, l->s, (size_t)l->n + 1);
@@ -246,63 +247,214 @@ static void CapFrameRate(void)
     log_line(&l);
 }
 
-// Test runs only (COOP_TEST_HOP): once the hero has stood still for 5 s, throw it up and
-// sideways, so the log shows whether location and velocity agree.
+// ================= Engine calls (game thread only) =======================================
+// Same arguments as the engine's own script functions pass (Actor.Spawn at 0x6A6DA0,
+// SetLocation at 0x4DDCC0, ConsoleCommand at 0x4DD620).
+typedef struct { float x, y, z; } FVec;
+typedef struct { int pitch, yaw, roll; } FRot;
+typedef struct { const WORD* Data; int Num; int Max; } FStr;       /* Num counts the final 0 */
+typedef BYTE* (*fn_SpawnActor)(BYTE* world, void* cls, uintptr_t name, const FVec* loc, const FRot* rot,
+                               void* actorTemplate, int noCollisionFail, int remoteOwned, void* owner,
+                               void* instigator, int noFail);
+typedef int (*fn_FarMoveActor)(BYTE* world, BYTE* actor, const FVec* dest, int test, int noCheck, int attached);
+typedef FStr* (*fn_ConsoleCommand)(BYTE* self, FStr* result, const FStr* command, int writeToLog);
+#define SPAWN_ACTOR_RVA       0x00569510
+#define FAR_MOVE_ACTOR_RVA    0x0056B540
+#define CONSOLE_COMMAND_VTBL  0x0270
+
+static BYTE* World(void) { return *(BYTE**)(g_moduleBase + GWORLD_RVA); }
+
+#define CONTROLLER_HERO_OFF   0x0C38       /* OLPlayerController's own hero */
+#define USTRUCT_SUPER_OFF     0x80
+#define USTRUCT_SIZE_OFF      0x90         /* PropertiesSize */
+#define DEFAULT_OBJECT_RVA    0x00056020   /* UClass::GetDefaultObject(force) */
+#define OLPAWN_VTBL_RVA       0x01BAF080
+#define UOBJECT_VTBL_SLOTS    77
+#define OLPAWN_VTBL_SLOTS     411
+#define OLHERO_VTBL_SLOTS     491
+typedef BYTE* (*fn_GetDefaultObject)(void* cls, int force);
+
+// OLHero's native code reads its player controller in 106 functions without checking that it
+// has one. A puppet therefore gets a function table of its own: OLHero's, with everything
+// between UObject and OLPawn taken from OLPawn. It keeps the hero's data, mesh and clean-up,
+// and behaves like a character nobody plays.
+static void** PuppetTable(void* const* heroTable, void* heroClass)
+{
+    static void* table[OLHERO_VTBL_SLOTS];
+    void* const* pawnTable = (void* const*)(g_moduleBase + OLPAWN_VTBL_RVA);
+    BYTE* pawnClass = *(BYTE**)((BYTE*)heroClass + USTRUCT_SUPER_OFF);
+    char name[32];
+    if (table[0]) return table;
+    if (!ObjName(pawnClass, name, sizeof(name)) || !StrEq(name, "OLPawn")) return NULL;
+    BYTE* pawnDefault = ((fn_GetDefaultObject)(g_moduleBase + DEFAULT_OBJECT_RVA))(pawnClass, 0);
+    if (!Readable(pawnDefault, 8) || *(void* const**)pawnDefault != pawnTable) return NULL;
+    for (int i = 0; i < OLHERO_VTBL_SLOTS; i++)
+        table[i] = i >= UOBJECT_VTBL_SLOTS && i < OLPAWN_VTBL_SLOTS ? pawnTable[i] : heroTable[i];
+    return table;
+}
+
+// Spawns a hero that no player controls. A new OLHero makes itself the local controller's
+// hero during start-up, which would hand it the camera, so that link is put back.
+static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
+{
+    BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
+    void* cls = *(void**)(hero + UOBJECT_CLASS_OFF);
+    void** table = PuppetTable(*(void* const**)hero, cls);
+    if (!table || !Readable(controller, CONTROLLER_HERO_OFF + 8)) {
+        log_write("[PUPPET ERROR] unexpected class layout or no controller; not spawning");
+        return NULL;
+    }
+    BYTE* puppet = ((fn_SpawnActor)(g_moduleBase + SPAWN_ACTOR_RVA))(World(), cls, 0,
+                       loc, rot, NULL, 1, 0, NULL, NULL, 0);
+    *(BYTE**)(controller + CONTROLLER_HERO_OFF) = hero;
+    if (puppet) *(void***)puppet = table;
+    return puppet;
+}
+
+// Logs every actor field that points at `target`: what else a spawn has repointed.
+static void LogReferences(const BYTE* target)
+{
+    CoopTArray levels, actors;
+    char cls[64];
+    if (!ReadArray(World() + UWORLD_LEVELS_OFF, 4096, &levels)) return;
+    for (int li = 0; li < levels.Num; li++) {
+        if (!Readable(levels.Data[li], ULEVEL_ACTORS_OFF + sizeof(CoopTArray))) continue;
+        if (!ReadArray((BYTE*)levels.Data[li] + ULEVEL_ACTORS_OFF, 100000, &actors)) continue;
+        for (int ai = 0; ai < actors.Num; ai++) {
+            const BYTE* a = (const BYTE*)actors.Data[ai];
+            if (a == target || !Readable(a, UOBJECT_CLASS_OFF + 8)) continue;
+            const BYTE* c = *(const BYTE**)(a + UOBJECT_CLASS_OFF);
+            if (!Readable(c, USTRUCT_SIZE_OFF + 4)) continue;
+            int size = *(const int*)(c + USTRUCT_SIZE_OFF);
+            if (size <= 0 || !Readable(a, (uintptr_t)size)) continue;
+            for (int o = 0; o + 8 <= size; o += 4) {
+                if (*(const BYTE* const*)(a + o) != target) continue;
+                Line l;
+                l.n = 0;
+                put(&l, "[TEST] still points at the puppet: ");
+                put(&l, ObjName(c, cls, sizeof(cls)) ? cls : "?");
+                put(&l, "+0x"); put_hex(&l, (uintptr_t)o, 4);
+                log_line(&l);
+            }
+        }
+    }
+}
+
+static int MovePuppet(BYTE* puppet, const FVec* loc, const FRot* rot)
+{
+    *(FRot*)(puppet + ACTOR_ROTATION_OFF) = *rot;            /* the move below updates the body from it */
+    return ((fn_FarMoveActor)(g_moduleBase + FAR_MOVE_ACTOR_RVA))(World(), puppet, loc, 0, 1, 0);
+}
+
+// ================= In-game tests, chosen by the launcher (COOP_TEST) =====================
+// Start once the hero has stood still for 5 s.
+//   hop     throws the hero up and sideways, so the log shows whether location and velocity agree
+//   puppet  spawns a second OLHero in front of the hero, slides it about, takes a screenshot
 #define PHYS_WALKING 1
 #define PHYS_FALLING 2
-static void TestHop(BYTE* hero)
+static BYTE* g_puppet = NULL;
+
+static void TestStep(BYTE* hero)
 {
-    static int state = 0;                                    /* 0 = not read, 1 = armed, -1 = done or off */
-    static DWORD standingSince = 0;
-    char v[4];
+    static char test[8];
+    static int state = 0;                                    /* 0 = not read, 1 = armed, 2 = running, -1 = off */
+    static DWORD since = 0;
+    static FVec home;
+    static int shot = 0;
+    Line l;
     DWORD now = GetTickCount();
-    if (!state) state = GetEnvironmentVariableA("COOP_TEST_HOP", v, sizeof(v)) ? 1 : -1;
+    if (!state) state = GetEnvironmentVariableA("COOP_TEST", test, sizeof(test)) ? 1 : -1;
     if (state < 0) return;
-    if (hero[ACTOR_PHYSICS_OFF] != PHYS_WALKING) { standingSince = 0; return; }
-    if (!standingSince) standingSince = now;
-    if (now - standingSince < 5000) return;
-    float* vel = (float*)(hero + ACTOR_VELOCITY_OFF);
-    vel[0] = 150.0f; vel[1] = 0.0f; vel[2] = 700.0f;
-    hero[ACTOR_PHYSICS_OFF] = PHYS_FALLING;
-    state = -1;
+    l.n = 0;
+
+    if (state == 1) {
+        if (hero[ACTOR_PHYSICS_OFF] != PHYS_WALKING) { since = 0; return; }
+        if (!since) since = now;
+        if (now - since < 5000) return;
+        since = now;
+        state = 2;
+        if (StrEq(test, "hop")) {
+            float* vel = (float*)(hero + ACTOR_VELOCITY_OFF);
+            vel[0] = 150.0f; vel[1] = 0.0f; vel[2] = 700.0f;
+            hero[ACTOR_PHYSICS_OFF] = PHYS_FALLING;
+            put(&l, "[TEST] hop: velocity set to 150,0,700 ms="); put_int(&l, (int)(now & 0xFFFFF));
+            log_line(&l);
+            state = -1;
+            return;
+        }
+        log_write("[TEST] spawning a second OLHero");
+        home = *(FVec*)(hero + ACTOR_LOCATION_OFF);
+        home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
+        g_puppet = SpawnPuppet(hero, &home, (FRot*)(hero + ACTOR_ROTATION_OFF));
+        put(&l, "[TEST] spawn returned 0x"); put_hex(&l, (uintptr_t)g_puppet, 16);
+        log_line(&l);
+        if (g_puppet) LogReferences(g_puppet);
+        else state = -1;
+        return;
+    }
+
+    /* 0..100..0 units sideways over 4 s, turning to face along the slide */
+    int phase = (int)((now - since) % 4000);
+    float slide = (float)(phase < 2000 ? phase : 4000 - phase) * 0.05f;
+    FVec to = home;
+    FRot rot = { 0, phase < 2000 ? 16384 : -16384, 0 };
+    to.y += slide;
+    g_puppet[ACTOR_PHYSICS_OFF] = 0;                         /* PHYS_None: we place it, gravity must not */
+    MovePuppet(g_puppet, &to, &rot);
+    if (shot < 3 && now - since > 1500u + 1500u * (unsigned)shot) {
+        static const WORD kShot[] = { 's','h','o','t',0 };
+        FStr cmd = { kShot, 5, 5 }, result = { NULL, 0, 0 };
+        BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
+        shot++;
+        if (Readable(controller, 8)) {
+            (*(fn_ConsoleCommand*)(*(BYTE**)controller + CONSOLE_COMMAND_VTBL))(controller, &result, &cmd, 0);
+            log_write("[TEST] screenshot requested");        /* the result string leaks; tests only */
+        }
+    }
+}
+
+static void LogPawn(const char* tag, const BYTE* pawn, char* last)
+{
     Line l;
     l.n = 0;
-    put(&l, "[TEST] hop: velocity set to 150,0,700 ms="); put_int(&l, (int)(now & 0xFFFFF));
-    log_line(&l);
+    const float* loc = (const float*)(pawn + ACTOR_LOCATION_OFF);
+    const int*   rot = (const int*)(pawn + ACTOR_ROTATION_OFF);
+    const float* vel = (const float*)(pawn + ACTOR_VELOCITY_OFF);
+    put(&l, tag); put(&l, " 0x"); put_hex(&l, (uintptr_t)pawn, 16);
+    put(&l, " loc=");           for (int k = 0; k < 3; k++) { if (k) put_char(&l, ','); put_int(&l, (int)loc[k]); }
+    put(&l, " pitch,yaw,roll="); for (int k = 0; k < 3; k++) { if (k) put_char(&l, ','); put_int(&l, rot[k]); }
+    put(&l, " vel=");           for (int k = 0; k < 3; k++) { if (k) put_char(&l, ','); put_int(&l, (int)vel[k]); }
+    put(&l, " physics=");       put_int(&l, pawn[ACTOR_PHYSICS_OFF]);
+    put(&l, " health=");        put_int(&l, *(const int*)(pawn + PAWN_HEALTH_OFF));
+    log_changed(&l, last);
 }
 
 // Logs where the hero is right now. The hero is looked up every time and never cached: a
 // level change or respawn frees it, and a stale pointer would read reused memory.
+// shortcut: g_puppet is cached; look it up too before anything but a test uses it.
 static void ReportHero(void)
 {
+    static char lastHero[LINE_MAX], lastPuppet[LINE_MAX];
     Line l;
     int levels, actors;
     l.n = 0;
-    const BYTE* world = *(const BYTE**)(g_moduleBase + GWORLD_RVA);
+    const BYTE* world = World();
     if (!Readable(world, UWORLD_LEVELS_OFF + sizeof(CoopTArray))) {
         put(&l, "[WORLD] no world loaded");
-        log_changed(&l);
+        log_changed(&l, lastHero);
         return;
     }
-    BYTE* hero = FindActorByClass(world, "OLHero", &levels, &actors);
+    BYTE* hero = FindActorByClass(world, "OLHero", g_puppet, &levels, &actors);
     if (!hero || !Readable(hero, PAWN_HEALTH_OFF + 4)) {
         put(&l, hero ? "[WORLD] OLHero found but not readable" : "[WORLD] no OLHero");
         put(&l, ", levels=");  put_int(&l, levels);
         put(&l, " actors=");   put_int(&l, actors);
-        log_changed(&l);
+        log_changed(&l, lastHero);
         return;
     }
-    const float* loc = (const float*)(hero + ACTOR_LOCATION_OFF);
-    const int*   rot = (const int*)(hero + ACTOR_ROTATION_OFF);
-    const float* vel = (const float*)(hero + ACTOR_VELOCITY_OFF);
-    put(&l, "[HERO] 0x"); put_hex(&l, (uintptr_t)hero, 16);
-    put(&l, " loc=");           for (int k = 0; k < 3; k++) { if (k) put_char(&l, ','); put_int(&l, (int)loc[k]); }
-    put(&l, " pitch,yaw,roll="); for (int k = 0; k < 3; k++) { if (k) put_char(&l, ','); put_int(&l, rot[k]); }
-    put(&l, " vel=");           for (int k = 0; k < 3; k++) { if (k) put_char(&l, ','); put_int(&l, (int)vel[k]); }
-    put(&l, " physics=");       put_int(&l, hero[ACTOR_PHYSICS_OFF]);
-    put(&l, " health=");        put_int(&l, *(const int*)(hero + PAWN_HEALTH_OFF));
-    log_changed(&l);
-    TestHop(hero);
+    LogPawn("[HERO]", hero, lastHero);
+    TestStep(hero);
+    if (g_puppet) LogPawn("[PUPPET]", g_puppet, lastPuppet);
 }
 
 // ================= UObject::ProcessEvent hook ============================================
@@ -348,21 +500,52 @@ static void __fastcall Hook_ProcessEvent(void* pObject, void* pFunction, void* p
     g_originalProcessEvent(pObject, pFunction, pParms, pResult);
 }
 
-// The AActor override (0x39D870) tail-jumps here, so one hook covers actors too. All 17
-// bytes are checked: the first, wrong target had passed a 5-byte check.
-#define PROCESSEVENT_RVA 0x76FB0
-static const BYTE kProcessEventPrologue[17] = {
-    0x40,0x55, 0x41,0x54, 0x41,0x55, 0x41,0x56, 0x41,0x57,   /* push rbp, r12, r13, r14, r15 */
-    0x48,0x81,0xEC,0xC0,0x00,0x00,0x00                       /* sub rsp, 0C0h */
-};
-#define STOLEN ((int)sizeof(kProcessEventPrologue))          /* whole instructions, none RIP-relative */
-
+// ================= Inline hooks ==========================================================
 static void WriteAbsoluteJump(BYTE* at, const void* to)
 {
     at[0] = 0xFF; at[1] = 0x25;                              /* jmp [rip+0], then the address */
     at[2] = at[3] = at[4] = at[5] = 0x00;
     *(uintptr_t*)(at + 6) = (uintptr_t)to;
 }
+
+// First half: checks the function and copies its start. `prologue` is its first `size` bytes
+// (14 or more, whole instructions, none RIP-relative); all are checked, because the first,
+// wrong ProcessEvent target had passed a 5-byte check. Returns the address that calls the
+// original, or NULL.
+static void* PrepareHook(DWORD rva, const BYTE* prologue, int size)
+{
+    BYTE* target = g_moduleBase + rva;
+    DWORD oldProtect = 0;
+    int same = ReadableBytes(target) >= (uintptr_t)size;
+    for (int i = 0; same && i < size; i++) same = target[i] == prologue[i];
+    if (!same) { log_hex("[HOOK ERROR] wrong build, not hooking RVA ", rva); return NULL; }
+
+    BYTE* trampoline = (BYTE*)VirtualAlloc(NULL, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!trampoline) { log_write("[HOOK ERROR] VirtualAlloc failed."); return NULL; }
+    memcpy(trampoline, target, (size_t)size);
+    WriteAbsoluteJump(trampoline + size, target + size);
+    return VirtualProtect(target, (size_t)size, PAGE_EXECUTE_READWRITE, &oldProtect) ? trampoline : NULL;
+}
+
+// Second half: redirects it to `detour`, once the caller has stored the trampoline its detour will use.
+// shortcut: other threads are not suspended while the bytes change. The hooked code first
+// runs about 5 s after this; suspend them if a hook is ever installed later.
+static void ActivateHook(DWORD rva, int size, const void* detour)
+{
+    BYTE* target = g_moduleBase + rva;
+    DWORD oldProtect = 0;
+    WriteAbsoluteJump(target, detour);
+    for (int i = 14; i < size; i++) target[i] = 0x90;
+    VirtualProtect(target, (size_t)size, PAGE_EXECUTE_READ, &oldProtect);
+    FlushInstructionCache((HANDLE)(long long)-1, target, (size_t)size);
+}
+
+// The AActor override (0x39D870) tail-jumps here, so one hook covers actors too.
+#define PROCESSEVENT_RVA 0x76FB0
+static const BYTE kProcessEventPrologue[17] = {
+    0x40,0x55, 0x41,0x54, 0x41,0x55, 0x41,0x56, 0x41,0x57,   /* push rbp, r12, r13, r14, r15 */
+    0x48,0x81,0xEC,0xC0,0x00,0x00,0x00                       /* sub rsp, 0C0h */
+};
 
 // ================= Keep saves away from the player's own =================================
 // The game saves through SteamRemoteStorage when this pointer is set and to local
@@ -407,38 +590,11 @@ static void DisableCloudSaves(void)
     log_write("[SAVES] cloud saves off, using local files");
 }
 
-static void InstallProcessEventHook(void)
+static void InstallHooks(void)
 {
-    BYTE* target = g_moduleBase + PROCESSEVENT_RVA;
-    DWORD oldProtect = 0;
-
-    if (ReadableBytes(target) < (uintptr_t)STOLEN) {
-        log_write("[HOOK ERROR] target not readable - wrong build. Not hooking.");
-        return;
-    }
-    for (int i = 0; i < STOLEN; i++) {
-        if (target[i] != kProcessEventPrologue[i]) {
-            log_write("[HOOK ERROR] prologue mismatch - wrong build. Not hooking.");
-            return;
-        }
-    }
-
-    BYTE* trampoline = (BYTE*)VirtualAlloc(NULL, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-    if (!trampoline) { log_write("[HOOK ERROR] VirtualAlloc failed."); return; }
-    memcpy(trampoline, target, STOLEN);
-    WriteAbsoluteJump(trampoline + STOLEN, target + STOLEN);
-    g_originalProcessEvent = (fn_ProcessEvent)trampoline;
-
-    /* shortcut: other threads are not suspended while 17 bytes change. The first call comes
-       about 5 s after this runs; suspend them if the hook is ever installed later. */
-    if (!VirtualProtect(target, STOLEN, PAGE_EXECUTE_READWRITE, &oldProtect)) {
-        log_write("[HOOK ERROR] VirtualProtect failed.");
-        return;
-    }
-    WriteAbsoluteJump(target, (const void*)&Hook_ProcessEvent);
-    for (int i = 14; i < STOLEN; i++) target[i] = 0x90;
-    VirtualProtect(target, STOLEN, oldProtect, &oldProtect);
-    FlushInstructionCache((HANDLE)(long long)-1, target, STOLEN);
+    g_originalProcessEvent = (fn_ProcessEvent)PrepareHook(PROCESSEVENT_RVA, kProcessEventPrologue, sizeof(kProcessEventPrologue));
+    if (!g_originalProcessEvent) return;
+    ActivateHook(PROCESSEVENT_RVA, sizeof(kProcessEventPrologue), (const void*)&Hook_ProcessEvent);
     log_write("[HOOK] UObject::ProcessEvent hooked");
 }
 
@@ -449,7 +605,7 @@ static DWORD WINAPI ModWorkerThread(LPVOID param)
     g_moduleBase = (BYTE*)GetModuleHandleA(NULL);
     log_hex("[INIT] module base ", (uintptr_t)g_moduleBase);
     DisableCloudSaves();
-    InstallProcessEventHook();
+    InstallHooks();
     return 0;
 }
 

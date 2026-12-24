@@ -12,7 +12,7 @@
 
 Outlast 2 does not currently have a playable co-op mod; it is documented here as an active gap. While the game shipped strictly as single-player, its binary retains Unreal Engine 3 replication structures and native network driver classes (`UNetDriver`, `TcpNetDriver`).
 
-A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (RVA `0x76FB0`) and intercepts live calls in an isolated copy of the game. The engine's name table, object table and reflection data have been read in the running process, which gives the memory offsets of the player's position, rotation, velocity and health. It boots straight into a level, finds the player object (`OLHero`), and reads position and speed that match real movement. In a test it also moved the player by writing the speed. There is no second player yet, and the networking code is not connected to the game.
+A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (RVA `0x76FB0`) and intercepts live calls in an isolated copy of the game. The engine's name table, object table and reflection data have been read in the running process, which gives the memory offsets of the player's position, rotation, velocity and health. It boots straight into a level, finds the player object (`OLHero`), and reads position and speed that match real movement. In a test it also moved the player by writing the speed. It can also spawn a second, visible Blake and move him around, without a head or animation so far (NOTES §16). The networking code is not connected to the game yet.
 
 ## Existing work
 
@@ -46,6 +46,7 @@ In the game (isolated copy):
 - Reflection: `GNames[0] == "None"`, and all 157 `Actor` properties fit the class size (NOTES §13).
 - Main menu, 75 s: `OLHero` found and read every 2 s, no crash (NOTES §14).
 - Crash site level: loads by command line; position and velocity match a test hop (151 against 149 units/s, NOTES §14.0).
+- Second body: a spawned `OLHero` is visible, follows commanded positions and survived the 18 s left in the run (NOTES §16).
 - Saves: Steam cloud saves are turned off in the DLL; the profile is written inside the copy (NOTES §15.2). No `.sav` seen yet.
 - Not tested: player input, reaching a checkpoint, two clients.
 
@@ -66,6 +67,6 @@ Not yet playable. Official co-op gameplay in the Outlast universe is available i
 
 ## Next steps
 
-1. Reach a checkpoint and confirm its save stays inside the copy.
-2. Feed input to the test copy and check looking around.
-3. Find a way to spawn a second body, then connect the networking code.
+1. Animate the second body and show its head.
+2. Connect it to the networking code and run two copies.
+3. Test level changes, death, enemies and saving with it present.

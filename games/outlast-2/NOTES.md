@@ -758,7 +758,7 @@ wake-up scene, so it probably means "held by a scripted scene".
 ### 14.0 Position and velocity checked against real movement (OBSERVED, 2026-12-24)
 
 In `Crash_Persistent#CP_Crash_CrashSiteToChopper` the player drops in, lands and stands
-(`physics=1`, walking). `run_test_client.ps1 -Hop` then writes `Velocity` = 150,0,700 and `Physics`
+(`physics=1`, walking). `run_test_client.ps1 -Test hop` then writes `Velocity` = 150,0,700 and `Physics`
 = 2 (falling) once:
 
 | ms after hop | x | z | vel x | vel z | physics |
@@ -846,7 +846,56 @@ An "isolated" copy is not isolated by default. Static findings:
 
 ### 15.3 Next steps
 
-1. Reach a checkpoint and confirm a `.sav` appears in the copy's `OLGame\SaveData`.
-2. Find a way to feed input on the hidden desktop, and check pitch while looking around.
-3. Find a way to spawn a second body.
-4. Resolve `BoolProperty` bit positions (§13.5), then connect the §7 sync stack.
+See §16.4.
+
+---
+
+## 16. A second player body (2026-12-24)
+
+`run_test_client.ps1 -Test puppet -Map 'Crash_Persistent#CP_Crash_CrashSiteToChopper'` spawns a
+second `OLHero`, slides it from side to side and takes screenshots. OBSERVED: it is visible, follows
+the commanded position, and the game ran on for the remaining 18 s of the run without a crash.
+
+### 16.1 Engine calls (read from the script natives, all used live)
+
+| Function | RVA | Arguments |
+|---|---|---|
+| `UWorld::SpawnActor` | `0x569510` | world, class, FName, &location, &rotation, template, noCollisionFail, remoteOwned, owner, instigator, noFail |
+| `UWorld::FarMoveActor` | `0x56B540` | world, actor, &destination, test, noCheck, attached |
+| `UClass::GetDefaultObject` | `0x56020` | class, force |
+| `AActor::ConsoleCommand` | vtable `+0x270` | this, &result, &command, writeToLog |
+
+`UWorld::DestroyActor` is `0x56A1E0` (world, actor, netForce); found, not used yet. Script natives are
+listed in the exe as name and function pairs (`AActorexecSpawn` and so on), which is the quickest way
+to find engine functions here. The console command `shot` writes to `OLGame\Screenshots\Win64Console`
+and works on the invisible desktop.
+
+### 16.2 What a second hero breaks, and the fix
+
+1. **It takes over the camera.** A new `OLHero` writes itself into the player controller's hero link
+   (`OLPlayerController+0xC38`) during start-up, and the camera update crashes at `0xECF3F2`. The link
+   is put back right after the spawn.
+2. **It has no player controller.** `OLHero` keeps one at `+0x6680`, and 106 native functions use it
+   unchecked (first crashes: `0xE847E7` in the per-frame update, `0xEE28B3` on a footstep). Patching
+   them one by one is not workable. Instead the puppet gets its own function table: `OLHero`'s
+   (`0x1BCFCB0`, 491 slots) with slots 77 to 410 taken from its parent `OLPawn` (`0x1BAF080`, 411
+   slots). It keeps the hero's data and mesh and behaves like a character nobody plays. At runtime the
+   parent class name and its default object's table are checked before this is used.
+
+After the spawn the only actor field still pointing at the puppet is the world's pawn list
+(`WorldInfo+0x6F4`), which is normal.
+
+### 16.3 Known gaps
+
+- **No head**: the first-person body hides it.
+- **No animation**: it slides in a standing pose. The hero's animation is driven by the update the
+  puppet no longer runs.
+- Its physics is set to none, so it does not fall or collide on its own.
+- Untested: level changes, dying, enemies reacting to it, saving with it present, removing it.
+
+### 16.4 Next steps
+
+1. Animate the puppet (walk, run, crouch) from speed and state; show the head.
+2. Connect it to the networking code (§7): one process sends its hero, the other shows a puppet.
+3. Look the puppet up each time instead of caching it, and remove it with `DestroyActor`.
+4. Reach a checkpoint and confirm the `.sav` lands in the copy's `OLGame\SaveData`.

@@ -14,7 +14,7 @@ param(
   [int]$Height = 480,
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
-  [switch]$Hop,             # make the player jump once, to check the movement readings
+  [ValidateSet('', 'hop', 'puppet')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
   [switch]$KeepRunning
 )
 $ErrorActionPreference = 'Stop'
@@ -52,13 +52,14 @@ if (-not (Test-Path $exe)) { throw "test install not found: $exe" }
 
 # A running copy locks the DLL and the log.
 if (Get-Process Outlast2 -ErrorAction SilentlyContinue) { throw 'Outlast 2 is already running; close it first.' }
-if (Test-Path $log) { Remove-Item $log }
+$gameLog = Join-Path $dir '..\..\OLGame\Logs\Launch.log'
+$log, $gameLog | Where-Object { Test-Path $_ } | Remove-Item
 
 # The map must come first: UE3 reads the first argument as the map to load.
 $gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash')
 $failure = $null
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30
-$env:COOP_TEST_HOP = if ($Hop) { '1' } else { $null }
+$env:COOP_TEST = $Test
 $p = Get-Process -Id ([Win]::StartHidden($exe, ($gameArgs -join ' '), $dir))
 try {
   $null = $p.Handle   # without this, ExitCode is empty after an early exit
@@ -74,6 +75,8 @@ try {
 } finally {
   if (-not $p.HasExited -and ($failure -or -not $KeepRunning)) { Stop-Process -Id $p.Id -Force; [void]$p.WaitForExit(10000) }
 }
+# After a crash the process can linger with its error handler, so ask the game's own log.
+if ((Test-Path $gameLog) -and (Select-String -Path $gameLog -Pattern 'Critical error' -Quiet)) { $failure = 'game crashed, see OLGame\Logs\Launch.log' }
 if (Test-Path $log) { Write-Output '--- hook log ---'; Get-Content $log }
 elseif (-not $failure) { $failure = 'the hook wrote no log' }
 if ($failure) { Write-Output "FAILED: $failure"; exit 1 }
