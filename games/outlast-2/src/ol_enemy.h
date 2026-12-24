@@ -175,8 +175,13 @@ done:                                                        /* also without a w
         int earlier = 0;
         for (int k = 0; k < ENEMY_MAX; k++)
             earlier += g_enemies[k].listed && g_enemies[k].base == e->base && g_enemies[k].number < e->number;
-        e->id = (e->base ^ (unsigned)earlier) * 16777619u;
-        if (!e->id) e->id = 1;
+        int used;
+        do {                                                 /* one that is gone is not counted, so a living one may have this id */
+            e->id = (e->base ^ (unsigned)earlier++) * 16777619u;
+            if (!e->id) e->id = 1;
+            used = 0;
+            for (int k = 0; k < ENEMY_MAX; k++) used |= k != i && g_enemies[k].listed && g_enemies[k].id == e->id;
+        } while (used);
     }
 }
 
