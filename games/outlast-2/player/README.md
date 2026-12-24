@@ -15,28 +15,43 @@ There is no download yet: someone has to build `dinput8.dll` first (last section
 - **When you join a friend**, the game keeps those saves apart, in `OLGame\SaveCoop`, so the friend's progress never
   overwrites yours. The host plays on their own save.
 
-## Install
+## Install (once, both players)
 
 1. Unzip everything into one folder.
-2. Double-click `Outlast2-Coop-Setup.bat`. If Windows says it protected your PC, choose **More info**,
-   then **Run anyway**.
-3. One player chooses **Host**, the other **Join**. The host's setup shows the address to give the friend.
-4. Start Outlast 2 from Steam. If Windows Firewall asks about it, tick the network you use and
-   choose **Allow access**. A VPN often counts as a public network.
-5. The host loads a game first, then the friend. The other player appears once both are in the level.
+2. Double-click `Outlast2-Coop-Setup.bat` and choose **Install**. If Windows says it protected your PC, choose
+   **More info**, then **Run anyway**.
+3. Not in the same house? Both also need the same VPN, for example Radmin VPN or Tailscale. Install it yourselves and
+   join the same network. On the same home network you need nothing more.
 
-To switch between host and join, or when an address changes, run the setup again. To remove the mod, run it
-and choose **Remove the mod**.
+The setup installs no VPN and changes no firewall or router settings. To remove the mod, run it again and choose
+**Remove the mod**.
 
-## Playing over the internet
+## Play
 
-On the same home network you need nothing more. Otherwise both players need to be on the same VPN, for
-example Tailscale or Radmin VPN. Pick one, install it yourselves, connect both PCs, then run the setup and
-choose the VPN's address. The setup installs no VPN and changes no firewall or router settings.
+Connect the VPN on both PCs, then start Outlast 2 from Steam.
 
-The host can choose a password in the setup. Pick a long one that you use nowhere else: it is stored
-as plain text in `outlast2_coop.ini`. It keeps strangers out, but it does not encrypt the game's traffic, so
-still use a VPN or a network you trust, and do not forward UDP port 27777 on your router.
+**Host:**
+
+1. In the main menu choose **CO-OP**, then **Host a Game**.
+2. Choose the address your friend can reach: the VPN's, or your home network's if you are in the same house.
+3. Choose **Copy Invite** and paste it to your friend in a chat.
+4. Choose **Start Hosting**, then **Continue** or **New Game** as usual.
+
+**Friend**, once the host is in the game:
+
+1. Copy the invite from the chat.
+2. In the main menu choose **CO-OP**, then **Join a Friend**.
+3. Choose **Paste Invite**, then **Join**. You are taken to the host.
+
+If Windows Firewall asks about the game, tick the network you use and choose **Allow access**. A VPN often counts as a
+public network.
+
+Co-op is off again each time the game starts, so choose **CO-OP** every time you want to play together. The address and
+password are remembered.
+
+The invite contains your address and password, so send it only to your friend. Do not use a password you use anywhere
+else: it is stored as plain text in `outlast2_coop.ini`. It keeps strangers out, but it does not encrypt the game's
+traffic, so still use a VPN or a network you trust, and do not forward UDP port 27777 on your router.
 
 ## What to expect
 
@@ -55,16 +70,19 @@ still use a VPN or a network you trust, and do not forward UDP port 27777 on you
 
 ## If you don't see each other
 
-Open `outlast2_coop.log` in the game folder, under `Binaries\Win64`, and look at the last `[COOP]` lines:
+No **CO-OP** in the main menu? The mod is not loaded. Close the game, run the setup and choose **Install** again. If that
+does not help, see the antivirus section below.
+
+Otherwise open `outlast2_coop.log` in the game folder, under `Binaries\Win64`, and look at the last `[COOP]` lines:
 
 | Line | What to do |
 |---|---|
-| `joining`, then nothing | Wrong address, host not in the game yet, VPN off, or firewall. In Windows' "Allow an app through firewall", allow Outlast2 on the host's PC. |
-| `the host has another version of the mod` | You and the host need the same download. Get the newest one, then run the setup on both PCs. |
-| `wrong password` | The password is not the same on both PCs. Run the setup again. |
-| `cannot listen` | The host's address changed, or another program uses the port. Run the setup again. |
-| `outlast2_coop.ini ...` | The settings file is damaged. Run the setup again. |
-| no `[COOP]` line | The mod has no settings, or no level has loaded. Run the setup again. |
+| `joining`, then nothing | Old or wrong invite, host not in the game yet, VPN off, or firewall. In Windows' "Allow an app through firewall", allow Outlast2 on the host's PC. |
+| `the host has another version of the mod` | You and the host need the same download. Get the newest one, then run the setup and choose **Install** on both PCs. |
+| `wrong password` | The password is not the same on both PCs. The host copies a new invite, the friend pastes it. |
+| `cannot listen` | The host's address changed (is the VPN on?), or another program uses the port. Restart the game, choose the address again in **Host a Game** and send a new invite. |
+| `outlast2_coop.ini ...` | The settings file is damaged. Close the game, delete `outlast2_coop.ini` in the same folder, and set up co-op in the menu again. |
+| no `[COOP]` line | Co-op was not started, or no level has loaded. Choose **CO-OP** in the main menu again. |
 
 If the game does not start at all with the mod installed, look for `ERROR` in that log, then remove the mod.
 
@@ -84,5 +102,5 @@ set OUT_DIR=%CD%\player
 src\build.bat
 ```
 
-Then zip the four files in `player`. Tests on fake game folders:
+Then zip these files from `player`: `dinput8.dll`, `Outlast2-Coop-Setup.bat`, `setup.ps1`, `START-HERE.txt` and `README.md`. Tests on fake game folders:
 `powershell -ExecutionPolicy Bypass -File tests\setup_test.ps1 -Dll player\dinput8.dll`

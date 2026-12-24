@@ -1,0 +1,33 @@
+OUTLAST 2 CO-OP - EARLY TEST VERSION
+
+It has only been tested with two copies on one PC. Expect problems.
+Back up any save you care about first.
+
+BOTH PLAYERS, ONCE
+ 1. Have Outlast 2 from Steam on Windows, fully updated.
+ 2. Not in the same house? Install the same VPN (Radmin VPN or Tailscale)
+    on both PCs and join the same network.
+ 3. Unzip everything into one folder.
+ 4. Double-click Outlast2-Coop-Setup.bat and choose 1 (Install).
+
+HOST (first)
+ 5. Start the game. Main menu > CO-OP > Host a Game.
+ 6. Choose the address: your VPN (or home network, if in the same house).
+ 7. Copy Invite, and send it to your friend in a chat.
+ 8. Start Hosting, then Continue or New Game.
+
+FRIEND (once the host is in the game)
+ 9. Copy the invite. Main menu > CO-OP > Join a Friend.
+10. Paste Invite, then Join. You are taken to the host.
+
+Do steps 5 to 10 each time you play. Address and password are remembered.
+If Windows asks about the firewall: allow it, for the network you use.
+If your antivirus blocks dinput8.dll: do not turn the antivirus off, see README.md.
+
+REVIVE: stand next to your friend and hold use or crouch for 4 seconds.
+You have 30 seconds.
+
+TO REMOVE: run the setup again and choose 2.
+
+SOMETHING BROKE? Both send this file from the game folder, plus what happened:
+  Binaries\Win64\outlast2_coop.log

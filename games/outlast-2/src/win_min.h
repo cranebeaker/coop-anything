@@ -112,6 +112,26 @@ __declspec(dllimport) BOOL WINAPI SetEnvironmentVariableA(LPCSTR lpName, LPCSTR 
 __declspec(dllimport) HANDLE WINAPI GetStdHandle(DWORD nStdHandle);
 __declspec(dllimport) void WINAPI ExitProcess(UINT uExitCode);
 
+__declspec(dllimport) HANDLE WINAPI GlobalAlloc(UINT uFlags, size_t dwBytes);
+__declspec(dllimport) HANDLE WINAPI GlobalFree(HANDLE hMem);
+__declspec(dllimport) LPVOID WINAPI GlobalLock(HANDLE hMem);
+__declspec(dllimport) BOOL WINAPI GlobalUnlock(HANDLE hMem);
+__declspec(dllimport) size_t WINAPI GlobalSize(HANDLE hMem);
+__declspec(dllimport) BOOL WINAPI OpenClipboard(HANDLE hWndNewOwner);
+__declspec(dllimport) BOOL WINAPI CloseClipboard(void);
+__declspec(dllimport) BOOL WINAPI EmptyClipboard(void);
+__declspec(dllimport) HANDLE WINAPI SetClipboardData(UINT uFormat, HANDLE hMem);
+__declspec(dllimport) HANDLE WINAPI GetClipboardData(UINT uFormat);
+__declspec(dllimport) HANDLE WINAPI GetActiveWindow(void);
+__declspec(dllimport) BOOL WINAPI PostMessageA(HANDLE hWnd, UINT Msg, unsigned long long wParam, long long lParam);
+#define WM_KEYDOWN 0x0100
+#define WM_KEYUP 0x0101
+#define VK_BACK 0x08
+#define VK_RETURN 0x0D
+#define VK_ESCAPE 0x1B
+#define VK_DOWN 0x28
+#define GMEM_MOVEABLE 0x0002
+#define CF_TEXT 1
 #define STD_OUTPUT_HANDLE ((DWORD)-11)
 #define STD_ERROR_HANDLE  ((DWORD)-12)
 

@@ -40,4 +40,11 @@ int coop_net_recv(unsigned long long sock, void* buf, int cap, CoopNetAddress* f
 // Reports the bound local port (host byte order). Returns 0 on success.
 int coop_net_local_port(unsigned long long sock, unsigned short* out_port);
 
+// This PC's IPv4 addresses as text, VPNs (26.*, 100.64.* to 100.127.*) first, without 127.* and
+// 169.254.*. Returns the count, 0 on failure. Works before coop_net_init.
+int coop_net_local_addresses(char out[][16], int cap);
+
+// The choosing and sorting part of it. list: 4 bytes per address, NULL at the end.
+int coop_net_pick_addresses(const unsigned char* const* list, char out[][16], int cap);
+
 #endif // COOP_NET_H

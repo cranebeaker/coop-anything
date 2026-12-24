@@ -1,9 +1,11 @@
 <#
-  Tests player\setup.ps1 through its .bat, on fake game folders only. Needs a built DLL:
+  Tests player\setup.ps1 through its .bat, on fake game folders only. Needs a DLL, or any
+  file over 1000 bytes with the text 'Outlast 2 Co-op Proxy DLL' in it:
   powershell -NoProfile -ExecutionPolicy Bypass -File tests\setup_test.ps1 -Dll <path>\dinput8.dll
 #>
-param([Parameter(Mandatory)][string]$Dll, [string]$Work = $env:TEMP)
+param([Parameter(Mandatory)][string]$Dll, [string]$Work = $env:TEMP, [string]$Script = '')   # Script: another setup.ps1 to test
 $ErrorActionPreference = 'Stop'
+if (-not $Script) { $Script = Join-Path $PSScriptRoot '..\player\setup.ps1' }
 $root = Join-Path $Work ('coop setup [test] & (x) ' + [guid]::NewGuid().ToString('N').Substring(0, 8))   # awkward on purpose
 $pkg = Join-Path $root 'down loads [1]'
 $script:bad = 0
@@ -22,13 +24,18 @@ function New-Game([string]$Name, [string]$Exe = 'fake exe') {
 function Get-State([string]$Game) {
   (Get-ChildItem -LiteralPath $Game -Recurse -File | Sort-Object FullName | ForEach-Object { $_.FullName + '=' + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join "`n"
 }
+# The questions, answered through standard input.
+function Answer([string]$Text, [string[]]$Arguments) {
+  $script:out = ($Text | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" @Arguments | Out-String); $script:code = $LASTEXITCODE
+}
 function Setup([string[]]$Arguments) {
   $script:out = (& "$pkg\Outlast2-Coop-Setup.bat" @Arguments 2>&1 | Out-String); $script:code = $LASTEXITCODE
 }
 
 try {
   [void][IO.Directory]::CreateDirectory($pkg)
-  foreach ($f in 'setup.ps1', 'Outlast2-Coop-Setup.bat') { [IO.File]::Copy((Join-Path $PSScriptRoot "..\player\$f"), "$pkg\$f") }
+  [IO.File]::Copy((Resolve-Path -LiteralPath $Script).ProviderPath, "$pkg\setup.ps1")
+  [IO.File]::Copy((Join-Path $PSScriptRoot '..\player\Outlast2-Coop-Setup.bat'), "$pkg\Outlast2-Coop-Setup.bat")
   [IO.File]::Copy((Resolve-Path -LiteralPath $Dll).ProviderPath, "$pkg\dinput8.dll")
   $game = New-Game 'My Games [old]\Outlast 2'
   $env:COOP_SETUP_TEST_HASH = (Get-FileHash -LiteralPath "$game\Binaries\Win64\Outlast2.exe").Hash
@@ -91,20 +98,56 @@ try {
   Setup '-Action', 'install', '-SteamDir', $steam, '-Role', 'host', '-Address', '1.2.3.4'
   Check 'finds the game in a second Steam library' ($code -eq 0 -and (Test-Path -LiteralPath "$found\Binaries\Win64\dinput8.dll"))
 
-  # The questions, answered through standard input.
-  $out = ("2`ny`n100.64.0.9`nS3cret#=`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String); $code = $LASTEXITCODE
-  Check 'menu: join a friend' ($code -eq 0 -and $out -match 'You will join:  100\.64\.0\.9' -and [IO.File]::ReadAllText("$bin\outlast2_coop.ini") -match 'role=client[\s\S]*\r\npassword=S3cret#=\r\n$')
-  $out = ("3`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String)
-  Check 'menu: remove' ((Get-State $game) -eq $clean)
-  $out = ("1`nn`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String)
+  # Hosting and joining are in the game's menu: an install asks nothing about them.
+  $ini = "$bin\outlast2_coop.ini"
+  Answer "1`ny`n" '-GameDir', $game
+  Check 'menu: install copies the DLL, writes no settings' ($code -eq 0 -and $out -match 'INSTALLED' -and (Test-Path -LiteralPath "$bin\dinput8.dll") -and -not (Test-Path -LiteralPath $ini))
+  Check 'menu: install points to CO-OP in the game' ($out -match 'CO-OP in the main menu' -and $out -match 'HOST A GAME' -and $out -match 'JOIN A FRIEND')
+  Check 'menu: install asks for no address or password' ($out -notmatch 'Which network|Type the|password|Run (the|this) setup again')
+  Answer "2`n" '-GameDir', $game
+  Check 'menu: remove' ($code -eq 0 -and $out -match 'REMOVED' -and (Get-State $game) -eq $clean)
+  Answer "1`nn`n" '-GameDir', $game
   Check 'menu: answering no changes nothing' ($out -match 'Nothing changed' -and (Get-State $game) -eq $clean)
-  $out = ("1`ny`n1`n`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String); $code = $LASTEXITCODE
-  Check 'menu: host picks a listed address' ($code -eq 0 -and $out -match 'Tell your friend this address:  \d+\.\d+\.\d+\.\d+' -and [IO.File]::ReadAllText("$bin\outlast2_coop.ini") -match 'role=host' -and [IO.File]::ReadAllText("$bin\outlast2_coop.ini") -notmatch 'password' -and $out -match 'no password')
+  Answer "3`n" '-GameDir', $game
+  Check 'menu: quit changes nothing' ($code -eq 0 -and $out -match 'Nothing changed' -and (Get-State $game) -eq $clean)
+
+  Setup '-Action', 'install', '-GameDir', $game
+  Check 'install without a role: same, no settings' ($code -eq 0 -and $out -match 'CO-OP in the main menu' -and (Test-Path -LiteralPath "$bin\dinput8.dll") -and -not (Test-Path -LiteralPath $ini))
+  $state = Get-State $game
+  Setup '-Action', 'install', '-GameDir', $game, '-Address', '1.2.3.4'
+  Check 'address without a role refused, nothing changed' ($code -eq 1 -and $out -match 'without a role' -and (Get-State $game) -eq $state)
+
+  $values = "address=100.64.0.9`r`nport=5000`r`npassword=role=host`$1#`r`n"
+  foreach ($role in 'host', 'client') {
+    Write-Text $ini "# Outlast 2 co-op. Run the setup again to change this.`r`nrole=$role`r`n$values"
+    Setup '-Action', 'install', '-GameDir', $game
+    Check "old role=$role turned off, the rest kept" ($code -eq 0 -and [IO.File]::ReadAllText($ini) -ceq "# Outlast 2 co-op. To change this: CO-OP in the main menu of the game.`r`nrole=off`r`n$values")
+  }
+  Write-Text $ini "$values  role = client  "   # by hand: spaces, last line without an end
+  Answer "1`ny`n" '-GameDir', $game
+  Check 'menu: old role written by hand turned off' ($code -eq 0 -and [IO.File]::ReadAllText($ini) -ceq "$values  role = off  ")
+  $state = Get-State $game
+  Setup '-Action', 'install', '-GameDir', $game
+  Check 'role already off: settings untouched' ($code -eq 0 -and (Get-State $game) -eq $state)
+  Write-Text $ini "role=host`r`n$values"
+  $state = Get-State $game
+  $lock = [IO.File]::Open("$bin\dinput8.dll", 'Open', 'Read', 'Read')
+  Setup '-Action', 'install', '-GameDir', $game
+  $lock.Close()
+  Check 'install without a role while the game runs: refused, nothing changed' ($code -eq 1 -and $out -match 'Close Outlast 2' -and (Get-State $game) -eq $state)
+  $lock = [IO.File]::Open($ini, 'Open', 'Read', 'None')
+  Setup '-Action', 'install', '-GameDir', $game
+  $lock.Close()
+  Check 'old settings cannot be read: says so, nothing changed' ($code -eq 1 -and $out -match 'NOT DONE: cannot read' -and (Get-State $game) -eq $state)
 
   $game = New-Game 'half'; $bin = "$game\Binaries\Win64"
   [void][IO.Directory]::CreateDirectory("$bin\outlast2_coop.ini")   # a folder there, so the settings cannot be written
   Setup '-Action', 'install', '-GameDir', $game, '-Role', 'host', '-Address', '1.2.3.4'
   Check 'settings cannot be written: no DLL left behind' ($code -eq 1 -and $out -match 'NOT DONE' -and -not (Test-Path -LiteralPath "$bin\dinput8.dll"))
+  [IO.Directory]::Delete("$bin\outlast2_coop.ini")
+  Write-Text "$bin\outlast2_coop.ini" 'role=host'; Set-ItemProperty -LiteralPath "$bin\outlast2_coop.ini" IsReadOnly $true
+  Setup '-Action', 'install', '-GameDir', $game
+  Check 'old role cannot be turned off: no DLL left behind' ($code -eq 1 -and $out -match 'NOT DONE' -and -not (Test-Path -LiteralPath "$bin\dinput8.dll"))
 
   $held = [IO.File]::Open("$pkg\dinput8.dll", 'Open', 'Read', 'None')   # unreadable, as when an antivirus blocks it
   $game = New-Game 'blocked'; $state = Get-State $game

@@ -7,6 +7,8 @@
 #include "coop_game.h"
 #include "coop_config.h"
 #include "coop_revive.h"
+#include "coop_net.h"
+#include "coop_auth.h"
 
 long _InterlockedIncrement(long volatile*);
 long _InterlockedExchange(long volatile*, long);
@@ -719,22 +721,29 @@ static int GameApply(void* user, const CoopWorldEvent* ev, int catch_up)
     return 1;
 }
 
+static const CoopGameCalls kCoopCalls = { NULL, GameNow, GameLog, GameReadHero, GameSpawnPuppet, GameMovePuppet, GameRemovePuppet,
+                                          GameApply, GameReadEnemies, GameEnemies, GameMessage };
+
+typedef void (__fastcall *fn_ProcessEvent)(void* pObject, void* pFunction, void* pParms, void* pResult);
+static fn_ProcessEvent g_originalProcessEvent = NULL;
+static void TakeScreenshot(BYTE* hero);
+#include "ol_menu.h"
+
 // 0 = the engine is mid-way through its frame; call again.
 static int CoopTick(void)
 {
-    static const CoopGameCalls calls = { NULL, GameNow, GameLog, GameReadHero, GameSpawnPuppet, GameMovePuppet, GameRemovePuppet,
-                                         GameApply, GameReadEnemies, GameEnemies, GameMessage };
     static int asked = 0;
     const BYTE* world = World();
     if (Readable(world, UWORLD_TICK_GROUP_OFF + 4) && WorldIsBusy(world)) return 0;
     if (!asked) {
         asked = 1;
-        coop_game_start_from_env(&g_game, &calls);
+        coop_game_start_from_env(&g_game, &kCoopCalls);
     }
     if (g_game.relay.started && g_game.relay.is_host) EnemiesHostTick();
     coop_game_tick(&g_game);
     EnemiesGuestTick();
     ReviveTick();
+    MenuTick();
     WldTick();   /* last: it can start a map load */
     return 1;
 }
@@ -753,6 +762,8 @@ static int CoopTick(void)
 //   wdeath  two copies: each player dies once while the other changes doors and flags
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 //   anims   a second OLHero goes through every state a player can be in, see ol_anim.h
+//   menu    at the main menu: walks through the CO-OP pages with real key presses
+//   menupair  two copies started without a role: one hosts and one joins through the CO-OP pages, then the other way round
 //   life    two copies: the client destroys its puppet, dies, reloads and changes map; the host watches
 //   revive  the hero goes down, is revived, and dies when nobody comes; alone or with two copies, see ol_revive.h
 //   revlag, revgone  two copies with a line that gets cut while someone is down, see ol_revive.h
@@ -791,6 +802,8 @@ static void TestStep(BYTE* hero)
     if (state < 0 || WorldIsBusy(World())) return;
     if (StrEq(test, "mainmenu")) { WldMainMenuTest(hero); return; }   /* starts in the menu, not once the hero stands */
     l.n = 0;
+    if (StrEq(test, "menu")) { MenuTest(hero); return; }
+    if (StrEq(test, "menupair")) { MenuPairTest(hero); return; }
 
     if (state == 1) {
         if (hero[ACTOR_PHYSICS_OFF] != PHYS_WALKING) { since = 0; return; }
@@ -941,8 +954,6 @@ static void ReportHero(void)
 // ================= UObject::ProcessEvent hook ============================================
 #define REPORT_INTERVAL_MS 50
 
-typedef void (__fastcall *fn_ProcessEvent)(void* pObject, void* pFunction, void* pParms, void* pResult);
-static fn_ProcessEvent g_originalProcessEvent = NULL;
 static volatile long g_calls = 0;
 static volatile long g_reporting = 0;
 static DWORD g_lastReport = 0, g_lastTick = 0;
@@ -980,6 +991,7 @@ static void __fastcall Hook_ProcessEvent(void* pObject, void* pFunction, void* p
         if (g_layoutOk && now != g_lastTick && CoopTick()) g_lastTick = now;
         _InterlockedExchange(&g_reporting, 0);
     }
+    if (MenuEvent(pObject, pFunction, (BYTE*)pParms)) return;
     g_originalProcessEvent(pObject, pFunction, pParms, pResult);
 }
 
@@ -1171,12 +1183,6 @@ static int UseSaveFolder(int guest)
     return 0;
 }
 
-static int SeparateGuestSaves(void)                          /* the settings file says client: before the game reads any save */
-{
-    char role[8];
-    return !GetEnvironmentVariableA("COOP_ROLE", role, sizeof(role)) || !StrEq(role, "client") || UseSaveFolder(1);
-}
-
 // Test runs only: about a second after start-up the game replaces -ResX/-ResY with the size
 // stored in the player profile, or with the desktop size when the monitor does not list it.
 static const CodePatch kWindowSizePatches[3] = {
@@ -1289,7 +1295,9 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         log_hex("[INIT] module base ", (uintptr_t)g_moduleBase);
         const char* error = coop_config_load(g_configPath);
         if (error) log_write(error);
-        if (!DisableCloudSaves() || !SeparateGuestSaves()) return FALSE;   /* Windows then refuses to start the game */
+        char role[8];
+        int guest = GetEnvironmentVariableA("COOP_ROLE", role, sizeof(role)) && StrEq(role, "client");
+        if (!DisableCloudSaves() || !UseSaveFolder(guest)) return FALSE;   /* Windows then refuses to start the game */
         if (!LeaveInputAlone()) return FALSE;
         KeepTestWindowSize();
         InstallHooks();

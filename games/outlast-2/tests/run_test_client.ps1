@@ -14,7 +14,7 @@ param(
   [int]$Height = 480,
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
-  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'revive', 'hunted', 'revlag', 'revgone', 'world', 'wdeath', 'wwipe', 'wback', 'saves', 'mainmenu', 'enemy', 'enemymap')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
+  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'revive', 'hunted', 'revlag', 'revgone', 'world', 'wdeath', 'wwipe', 'wback', 'saves', 'mainmenu', 'enemy', 'enemymap', 'menu', 'menupair')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
   [switch]$KeepRunning,
   [switch]$Pair,            # run a host and a client together, from two install folders
   [string]$SecondInstall = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance2'),
@@ -92,18 +92,21 @@ if ($Pair -and $copies[0].dir -eq $copies[1].dir) { throw 'the two copies need s
 # A running copy locks the DLL and the log.
 if (Get-Process Outlast2 -ErrorAction SilentlyContinue) { throw 'Outlast 2 is already running; close it first.' }
 if ($Pair) { Copy-Item (Join-Path $copies[0].dir 'dinput8.dll') $copies[1].dir -Force }   # the build deploys to the first only
+if ($Test -in 'menu', 'menupair') { $copies | ForEach-Object { Join-Path $_.dir 'outlast2_coop.ini' } | Where-Object { Test-Path $_ } | Remove-Item }   # the last run's, it would replace the settings below
 $copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } | Remove-Item
 
 # The map must come first: UE3 reads the first argument as the map to load.
 $gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash', '-FORCELOGFLUSH')   # the last one: the game's log is complete even when stopped
-$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; life = 'life passed'; enemy = 'enemy done: ignored first=1 chased=1 hits=[1-9]\d* .* drifted=0 hits by the copy=0 blocked=[1-9]\d* bad states refused=2 of 2 hidden while not listed=1 repeated moves=2 of 2|enemy pair (host|client) done'; enemymap = 'enemy map (host|client) done'; anims = 'anims: (all steps shown|two copies)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$'; revlag = 'revive done, failures=0$'; revgone = 'revive done, failures=0$'; world = 'world passed'; wdeath = 'wdeath passed'; wwipe = 'wwipe passed'; wback = 'wback passed'; saves = 'saves done'; mainmenu = 'mainmenu passed' }   # log line that proves each -Test
+$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; life = 'life passed'; enemy = 'enemy done: ignored first=1 chased=1 hits=[1-9]\d* .* drifted=0 hits by the copy=0 blocked=[1-9]\d* bad states refused=2 of 2 hidden while not listed=1 repeated moves=2 of 2|enemy pair (host|client) done'; enemymap = 'enemy map (host|client) done'; anims = 'anims: (all steps shown|two copies)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$'; revlag = 'revive done, failures=0$'; revgone = 'revive done, failures=0$'; world = 'world passed'; wdeath = 'wdeath passed'; wwipe = 'wwipe passed'; wback = 'wback passed'; saves = 'saves done'; mainmenu = 'mainmenu passed'; menu = 'menu done'; menupair = 'menupair passed' }   # log line that proves each -Test
 $failures = @()
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test
 $lockedBefore = [Win]::MouseLocked()   # by the owner's own game
 try {
   foreach ($c in $copies) {
-    $env:COOP_ROLE = $c.role
+    $env:COOP_ROLE = if ($Test -ne 'menupair') { $c.role } else { '' }   # there the CO-OP menu gives it
+    $env:COOP_TEST_SIDE = $c.role
+    $env:COOP_PASSWORD = if ($Test -eq 'menupair') { 'menupair1' } else { '' }
     $env:COOP_ADDRESS = if ($Pair) { '127.0.0.1' } else { '' }
     $env:COOP_PORT = if ($Pair) { if ($c.role -eq 'client') { "$ClientPort" } else { "$Port" } } else { '' }
     $c.p = Get-Process -Id ([Win]::StartHidden($c.exe, ($gameArgs -join ' '), $c.dir))
@@ -112,6 +115,7 @@ try {
   }
   $end = (Get-Date).AddSeconds($Seconds)
   while (-not $failures -and (Get-Date) -lt $end) {
+    if ($Test -in 'menu', 'mainmenu', 'menupair' -and -not @($copies | Where-Object { -not ((Test-Path $_.log) -and (Select-String $testPassed[$Test] $_.log -Quiet)) })) { break }   # nothing left to see
     Start-Sleep -Milliseconds 100
     if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse(); $failures += 'the mouse was locked; freed it and stopped' }
     $front = [Win]::ForegroundPid()
@@ -139,7 +143,7 @@ try {
     if ($lines -match 'ERROR\]') { $failures += "$($c.name): the hook reported an error" }
     if ($Pair -and -not ($lines -match 'puppet spawned')) { $failures += "$($c.name): never saw the other player" }
     $ownDoing = [int]@{ 'life client' = 1; 'world client' = 2; 'enemy host' = 1; 'wback client' = 2; 'saves ' = 2; 'saves host' = 2; 'saves client' = 2 }["$Test $($c.role)"]   # puppets these tests destroy themselves
-    if (($Test -ne 'revgone' -and $lines -match 'lost the host') -or $lines -match 'session is full' -or @($lines -match 'destroyed by the game').Count -gt $ownDoing) { $failures += "$($c.name): the connection or the puppet broke" }
+    if (($Test -notin 'revgone', 'menupair' -and $lines -match 'lost the host') -or $lines -match 'session is full' -or @($lines -match 'destroyed by the game').Count -gt $ownDoing) { $failures += "$($c.name): the connection or the puppet broke" }
     if ($Test -and -not ($lines -match $testPassed[$Test])) { $failures += "$($c.name): the $Test test did not run or did not work" }
   }
   $ok = -not $failures
@@ -152,6 +156,6 @@ try {
     }
   }
   if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse() }
-  'COOP_TEST_RUN', 'COOP_TEST', 'COOP_ROLE', 'COOP_ADDRESS', 'COOP_PORT' | ForEach-Object { Set-Item "env:$_" $null }
+  'COOP_TEST_RUN', 'COOP_TEST', 'COOP_ROLE', 'COOP_ADDRESS', 'COOP_PORT', 'COOP_PASSWORD', 'COOP_TEST_SIDE' | ForEach-Object { Set-Item "env:$_" $null }
 }
 if ($failures) { $failures | ForEach-Object { Write-Output "FAILED: $_" }; exit 1 }
