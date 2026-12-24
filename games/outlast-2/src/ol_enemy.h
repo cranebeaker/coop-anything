@@ -393,7 +393,9 @@ static const BYTE* FindSequence(const BYTE* pawn, unsigned int hash)
     CoopTArray sets, seqs;
     if (!hash || !Readable(mesh, MESH_ANIMSETS_OFF + sizeof(CoopTArray)) || !ReadArray(mesh + MESH_ANIMSETS_OFF, 256, &sets)) return NULL;
     const BYTE* hint = NULL;
-    for (int i = 0; i < 16; i++) if (known[i].mesh == mesh && known[i].hash == hash) hint = known[i].seq;
+    int at = next;
+    for (int i = 0; i < 16; i++) if (known[i].mesh == mesh && known[i].hash == hash) { hint = known[i].seq; at = i; }
+again:
     for (int s = sets.Num - 1; s >= 0; s--) {                /* the engine searches from the last set back */
         const BYTE* set = (const BYTE*)sets.Data[s];
         if (!Readable(set, ANIMSET_SEQS_OFF + sizeof(CoopTArray)) || !ReadArray(set + ANIMSET_SEQS_OFF, 8192, &seqs)) continue;
@@ -402,10 +404,14 @@ static const BYTE* FindSequence(const BYTE* pawn, unsigned int hash)
             if (hint && seq != hint) continue;
             if (!Readable(seq, ANIMSEQ_LENGTH_OFF + 4) ||
                 HashName(2166136261u, *(const int*)(seq + ANIMSEQ_NAME_OFF), *(const int*)(seq + ANIMSEQ_NAME_OFF + 4)) != hash) continue;
-            if (!hint) { known[next].mesh = mesh; known[next].hash = hash; known[next].seq = seq; next = (next + 1) & 15; }
+            if (!hint) {
+                known[at].mesh = mesh; known[at].hash = hash; known[at].seq = seq;
+                if (at == next) next = (next + 1) & 15;
+            }
             return seq;
         }
     }
+    if (hint) { hint = NULL; goto again; }                   /* other sets now, or another mesh at the old address */
     return NULL;
 }
 
