@@ -19,7 +19,7 @@
 // slot. Fine on a private VPN; add a token before exposing a host to the internet.
 
 #define COOP_MAGIC          0x4F4C // 'OL'
-#define COOP_PROTO_VERSION  2
+#define COOP_PROTO_VERSION  3
 #define COOP_MAX_PLAYERS    8      // the host plus 7 clients
 #define COOP_HOST_SLOT      0      // clients get 1..7
 #define COOP_SLOT_NONE      0xFF
@@ -65,6 +65,18 @@ typedef struct CoopJoinAck {
     unsigned char  reserved[3];
 } CoopJoinAck;
 
+// What the body is doing, 4 bytes. The game side checks every value before use.
+typedef struct CoopPose {
+    unsigned int mode   : 6; // the game's ELocomotionMode: 0 walk, 1 fall, 16 crawl, 28 swim...
+    unsigned int style  : 3; // 0 normal, 1 wading, 2 limping, 3 hobbling, 4 child
+    unsigned int crawl  : 2; // 0 free, 1 in a tunnel, 2 and 3 looking back
+    unsigned int turn   : 2; // turning on the spot while crawling: 0 no, 1 and 2 each way
+    unsigned int hobble : 4; // how badly, 0-15
+    unsigned int anim   : 9; // whole-body move being played (vault, climb...), 0 = none
+    unsigned int loop   : 1; // that move repeats
+    signed int   lean   : 5; // -15 left .. 15 right
+} CoopPose;
+
 typedef struct CoopPlayerState {
     CoopPacketHeader hdr;
     unsigned char  slot;    // player id, always set by the host
@@ -75,6 +87,7 @@ typedef struct CoopPlayerState {
     float          vel[3];  // velocity, for interpolation/physics prediction
     float          yaw;     // rotation, degrees
     float          pitch;   // head / camera pitch, degrees
+    CoopPose       pose;
 } CoopPlayerState;
 
 typedef struct CoopWorldEvent {
