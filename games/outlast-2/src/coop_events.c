@@ -24,6 +24,7 @@ void coop_feed_add(CoopFeed* f, const CoopWorldEvent* ev, unsigned char origin, 
     e->order = ++f->head;
     e->seen = seen;
     e->origin = origin;
+    e->to = COOP_SLOT_ALL;
     e->ev = *ev;
     if (i == COOP_FEED_TABLE) {
         f->table_full++;
@@ -31,6 +32,16 @@ void coop_feed_add(CoopFeed* f, const CoopWorldEvent* ev, unsigned char origin, 
     }
     f->table[i] = *e;
     if (i == f->table_count) f->table_count++;
+}
+
+void coop_feed_add_message(CoopFeed* f, const CoopMessage* msg)
+{
+    CoopFeedEntry* e = &f->log[f->head % COOP_FEED_LOG];
+    e->order = ++f->head;
+    e->seen = 0;
+    e->origin = COOP_ORIGIN_NONE;
+    e->to = msg->to;
+    e->msg = *msg;
 }
 
 void coop_feed_update_peer(const CoopFeed* f, CoopFeedPeer* p)
@@ -55,7 +66,7 @@ const CoopFeedEntry* coop_feed_next(const CoopFeed* f, const CoopFeedPeer* p, in
     *catch_up = 0;
     while (*at < f->head) {
         const CoopFeedEntry* e = &f->log[(*at)++ % COOP_FEED_LOG];
-        if (e->origin != slot) return e;
+        if (e->origin != slot && (e->to == COOP_SLOT_ALL || e->to == slot)) return e;
     }
     return 0;
 }

@@ -325,7 +325,7 @@ static void LifeTest(BYTE* hero, DWORD elapsed)
     } else if (step == 8 && here && LevelId() == oldLevel && elapsed - at > 2000) {
         LifeCheck("the host's puppet is back after a full map load", 1);
         if (!g_lifeFailures) log_write("[TEST] life passed");
-    } else if (step == 9 && elapsed - at > 1000) {           /* long enough for the host to see it back */
+    } else if (step == 9 && elapsed - at > 6000) {           /* not during the loading movie: the game itself crashes then */
         FStr cmd = Wide("exit", wide, 64), result = { NULL, 0, 0 };
         log_write("[LIFE] quitting");
         VTBL_CALL(fn_ConsoleCommand, controller, CONSOLE_COMMAND_VTBL)(controller, &result, &cmd, 0);

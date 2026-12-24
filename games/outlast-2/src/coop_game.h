@@ -13,6 +13,10 @@
 // World events (doors, story flags, checkpoints): the game reports a change with
 // coop_game_send_event, and every other player's game gets it once, in order, through `apply`.
 
+//
+// Enemies: the host's game lists its own through `read_enemies`; the clients' games get them,
+// interpolated, through `enemies`. Hits on a client: coop_game_send_message and `message`.
+
 #include "coop_protocol.h"
 #include "coop_relay.h"
 #include "coop_interp.h"
@@ -35,17 +39,29 @@ typedef struct CoopGameCalls {
     // not sent again), or 0 to be asked again in about 100 ms with the same event. Until then
     // nothing after it arrives. NULL = world events are ignored.
     int          (*apply)(void* user, const CoopWorldEvent* ev, int catch_up);
+    // Host, COOP_ENEMY_RATE times a second: writes every enemy (out is cleared, set `target` too)
+    // and returns how many. One left out disappears for the others; values out of range leave it
+    // out. NULL = the host shares no enemies.
+    int          (*read_enemies)(void* user, CoopEnemy* out, int cap);
+    // Client, every tick: every enemy there is, where it is now. Not called while the host is in
+    // another level or silent.
+    void         (*enemies)(void* user, const CoopEnemy* list, int count);
+    // Client: a message for this player. Once, in order.
+    void         (*message)(void* user, const CoopMessage* msg);
 } CoopGameCalls;
 
 typedef struct CoopGame {
     CoopGameCalls calls;
     CoopRelay     relay;
     CoopInterp    interp;
+    CoopEnemies   enemies;
     void*         puppets[COOP_MAX_PLAYERS];
     unsigned int  spawn_failed_ms[COOP_MAX_PLAYERS];
     int           spawn_failed[COOP_MAX_PLAYERS];
     unsigned int  last_send_ms;
-    unsigned int  level;       // where the local hero is alive, 0 = nowhere
+    unsigned int  last_enemy_ms;
+    unsigned int  level;       // of the local hero, also while it is dead: enemies stay in step
+    int           alive;       // 0 = the local hero is dead or missing: no puppets
     int           applying;
     int           logged_slot; // client: last connection state logged
     int           logged_answer;
@@ -73,6 +89,11 @@ void coop_game_tick(CoopGame* g);
 // Returns 1 when queued, 0 when invalid, not started, or a client that never got through.
 // Ignored (0) while `apply` runs, so a change being applied is not sent back.
 int coop_game_send_event(CoopGame* g, const CoopWorldEvent* ev);
+
+// Host: sends a moment to one client (msg->to = slot) or to all (COOP_SLOT_ALL). Reliable and in
+// order, but only for those connected now. Clear the unused fields. Returns 1 when queued, 0
+// when invalid, not the host, or that client is not connected.
+int coop_game_send_message(CoopGame* g, const CoopMessage* msg);
 
 // Removes every puppet, tells the others and closes the socket. Call it when the game quits. Can be started again afterwards.
 void coop_game_stop(CoopGame* g);

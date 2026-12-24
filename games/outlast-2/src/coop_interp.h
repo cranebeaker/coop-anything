@@ -39,6 +39,7 @@
 typedef struct CoopInterpSnapshot {
     unsigned int    recv_ms;
     CoopPlayerState state;
+    CoopEnemy       enemy; // enemies only: the fields that are not blended
 } CoopInterpSnapshot;
 
 typedef struct CoopInterpPlayer {
@@ -52,6 +53,25 @@ typedef struct CoopInterp {
     CoopInterpPlayer players[COOP_MAX_PLAYERS];
     unsigned int     delay_ms;
 } CoopInterp;
+
+// The host's enemies, by id, played back with the rules above.
+typedef struct CoopEnemies {
+    CoopInterpPlayer track[COOP_ENEMY_MAX]; // id = buf[0].enemy.id
+    int              active;      // a list came
+    unsigned int     recv_ms;     // the newest
+    unsigned int     level;
+    unsigned int     list, parts; // newest list, and which of its parts came (bits)
+} CoopEnemies;
+
+void coop_enemies_reset(CoopEnemies* es);
+
+// Buffers one part of a list. Enemies missing from a list whose parts have all come are
+// forgotten. Returns 0 when the part belongs to an older list.
+int coop_enemies_push(CoopEnemies* es, const CoopEnemyPacket* pkt, unsigned int recv_ms);
+
+// Writes every enemy to draw now into out[COOP_ENEMY_MAX]. Returns how many, or -1 when the host
+// has sent no list for this level lately.
+int coop_enemies_sample(const CoopEnemies* es, unsigned int level, unsigned int now_ms, CoopEnemy* out);
 
 void coop_interp_init(CoopInterp* it, unsigned int delay_ms);
 

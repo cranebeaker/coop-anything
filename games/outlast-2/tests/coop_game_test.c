@@ -391,6 +391,7 @@ static void test_levels_and_death(void)
     run_ms(500, 1);
     CHECK(g_client_fake.live == 0 && g_host_fake.live == 1);
     CHECK(g_host_fake.drawn.flags & COOP_FLAG_DEAD);
+    CHECK(g_client.level == 8);   // still in the level: its enemies go on
     g_client_fake.hero.flags = 0;
     run_ms(500, 1);
     CHECK(g_client_fake.live == 1 && g_host_fake.live == 1);
