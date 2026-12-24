@@ -71,6 +71,8 @@ animation checker.
   time scale to 0. `create_timer(s, true, false, true)` (`ignore_time_scale`) fixed it in the
   next two runs. Give bot waits a clock that the game can't stop, and a hard timeout that fails
   the test.
+- **Test the build you just made.** In Dumpster Diving Simulator a failed build left the previous DLL in place; it was
+  installed and passed. Delete the output before building, and compare the hash of the installed file with the one you ship.
 - **A crash at exit is still a crash.** Unreal Engine 1 games show a "Critical Error"
   box and never flush their log when they crash, so "no error in the log" proves nothing.
   The launcher must check whether each game window closes when asked, and read the

@@ -16338,3 +16338,30 @@
   - https://github.com/vicking20/cudcampaign
   - https://github.com/github/dmca/blob/master/2026/11/2026-11-12-activision-publishing.md
   checked: '2026-12-10'
+- game: Dumpster Diving Simulator
+  year: 2026
+  engine: Unity
+  project: Dumpster Co-op
+  url: https://github.com/Xerionty/dumpster-coop
+  other_urls:
+  - https://github.com/Xerionty/dumpster-coop/releases/tag/v1.0.0
+  kind: mod
+  status: playable
+  coop_scope:
+    players_visible: 'yes'
+    story: 'yes'
+    enemies: unknown
+    world_state: partial
+    items: shared
+  players: 2-4
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: BepInEx 5 plugin for the full Steam game (app 3875750), version 1.2.8 only; it switches itself off on any other build. MIT. Shared wallet, dumpsters, items, vehicles, quests, office jobs, marketplace, storage auctions, flea market stall, streaming and sleeping. Townspeople and traffic are not the same for everyone yet. Windows only. Scripted tests with up to four real game copies on one PC, also with a simulated slow connection; hand play over Steam was on early builds only. Details in games/dumpster-diving-simulator.
+  sources:
+  - https://github.com/Xerionty/dumpster-coop
+  - https://github.com/Xerionty/dumpster-coop/releases/tag/v1.0.0
+  - https://store.steampowered.com/app/3875750/Dumpster_Diving_Simulator/
+  checked: '2026-12-25'
+  made_with_coop_anything: true

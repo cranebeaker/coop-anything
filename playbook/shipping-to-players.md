@@ -42,6 +42,21 @@ PowerShell script behind `.cmd` wrappers and now ships one `MDK2-Coop-Setup.exe`
 - Ask for admin rights up front. Try, and if the folder is protected, offer to restart elevated.
 - Hide what it did. Keep a log, show a summary, and point to it in every error message.
 
+## An update button inside a Unity mod
+
+Learned on Dumpster Diving Simulator ([games/dumpster-diving-simulator](../games/dumpster-diving-simulator/README.md)).
+Friends need the same version, so an update that takes one click saves a lot of "it says different version".
+
+- **Keep it separate from the hooks.** After a game update the mod switches itself off, and that is when players
+  need the button most. Let the updater use nothing of the game.
+- **A loaded DLL can be moved, not replaced (Windows).** Move the old one aside under a name the loader ignores
+  (not `.dll`), put the new one in its place, move it back if that fails, and delete the old one at the next start.
+- **`JsonUtility` skipped a list of the mod's own classes without an error** (seen with BepInEx 5, Unity 6000.0). The
+  version was found, the download address was not. Newtonsoft.Json, shipped with this game, read it.
+- **Test what must be refused:** a wrong hash, a zip with another version, an older release. `file:///` addresses do
+  that without a server. After the release, let a copy marked as an older version update itself for real.
+- The hash GitHub gives with a release file catches a damaged download, not a compromised account.
+
 ## Make it usable by someone who never opened a terminal
 
 - Windows: a `.bat` the player double-clicks. A `.bat` can carry its PowerShell body after a `<# : ... #>` header,
