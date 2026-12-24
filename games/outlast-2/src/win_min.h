@@ -26,6 +26,7 @@ typedef unsigned __int64 size_t;
 #define INVALID_HANDLE_VALUE ((HANDLE)(long long)-1)
 #define GENERIC_READ    (0x80000000L)
 #define GENERIC_WRITE   (0x40000000L)
+#define FILE_APPEND_DATA 0x0004
 #define FILE_SHARE_READ 0x00000001
 #define FILE_SHARE_WRITE 0x00000002
 #define CREATE_ALWAYS   2
@@ -34,6 +35,8 @@ typedef unsigned __int64 size_t;
 #define FILE_END        2
 
 #define PAGE_EXECUTE_READWRITE 0x40
+#define PAGE_ANY_READ 0xEE  /* READONLY, READWRITE, WRITECOPY and their EXECUTE forms */
+#define PAGE_GUARD  0x100
 #define MEM_COMMIT  0x1000
 #define MEM_RESERVE 0x2000
 #define MEM_RELEASE 0x8000
@@ -51,6 +54,18 @@ typedef struct _SYSTEMTIME {
     WORD wSecond;
     WORD wMilliseconds;
 } SYSTEMTIME, *LPSYSTEMTIME;
+
+typedef struct _MEMORY_BASIC_INFORMATION {
+    void*  BaseAddress;
+    void*  AllocationBase;
+    DWORD  AllocationProtect;
+    DWORD  __alignment1;
+    size_t RegionSize;
+    DWORD  State;
+    DWORD  Protect;
+    DWORD  Type;
+    DWORD  __alignment2;
+} MEMORY_BASIC_INFORMATION;
 
 typedef struct _GUID {
     unsigned long  Data1;
@@ -83,6 +98,9 @@ __declspec(dllimport) void WINAPI GetLocalTime(LPSYSTEMTIME lpSystemTime);
 __declspec(dllimport) BOOL WINAPI VirtualProtect(LPVOID lpAddress, size_t dwSize, DWORD flNewProtect, DWORD* lpflOldProtect);
 __declspec(dllimport) LPVOID WINAPI VirtualAlloc(LPVOID lpAddress, size_t dwSize, DWORD flAllocationType, DWORD flProtect);
 __declspec(dllimport) BOOL WINAPI VirtualFree(LPVOID lpAddress, size_t dwSize, DWORD dwFreeType);
+__declspec(dllimport) size_t WINAPI VirtualQuery(LPCVOID lpAddress, MEMORY_BASIC_INFORMATION* lpBuffer, size_t dwLength);
+__declspec(dllimport) BOOL WINAPI FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, size_t dwSize);
+__declspec(dllimport) DWORD WINAPI GetTickCount(void);
 __declspec(dllimport) HANDLE WINAPI GetStdHandle(DWORD nStdHandle);
 __declspec(dllimport) void WINAPI ExitProcess(UINT uExitCode);
 

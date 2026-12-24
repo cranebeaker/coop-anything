@@ -6,64 +6,10 @@
 // Freestanding (no CRT): built with /NODEFAULTLIB like the proxy DLL.
 // Build + run: games/outlast-2/tests/run.bat
 
-#include "win_min.h"
+#include "test_util.h"
 #include "coop_protocol.h"
 #include "coop_interp.h"
 
-static int g_failures = 0;
-
-static unsigned long long str_len(const char* s)
-{
-    unsigned long long n = 0;
-    while (s[n]) n++;
-    return n;
-}
-
-static void out_str(const char* s)
-{
-    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
-    DWORD written = 0;
-    if (h && h != INVALID_HANDLE_VALUE)
-        WriteFile(h, s, (DWORD)str_len(s), &written, NULL);
-}
-
-static void out_uint(unsigned long v)
-{
-    char buf[24];
-    int i = 0;
-    if (v == 0) {
-        out_str("0");
-        return;
-    }
-    while (v > 0 && i < 23) {
-        buf[i++] = (char)('0' + (v % 10));
-        v /= 10;
-    }
-    char out[24];
-    int j = 0;
-    while (i > 0) out[j++] = buf[--i];
-    out[j] = '\0';
-    out_str(out);
-}
-
-static void check_fail(int line)
-{
-    out_str("FAIL line ");
-    out_uint((unsigned long)line);
-    out_str("\n");
-    g_failures++;
-}
-
-#define CHECK(cond)                        \
-    do {                                   \
-        if (!(cond)) check_fail(__LINE__); \
-    } while (0)
-
-static void zero_bytes(void* dst, unsigned long long n)
-{
-    unsigned char* d = (unsigned char*)dst;
-    while (n--) *d++ = 0;
-}
 
 static float abs_f(float v)
 {
@@ -80,7 +26,7 @@ static CoopPlayerState make_state(unsigned char slot, unsigned int seq, float x,
                                   float vx, unsigned char flags, float yaw, float pitch)
 {
     CoopPlayerState st;
-    zero_bytes(&st, sizeof(st));
+    memset(&st, 0, sizeof(st));
     st.hdr.magic = COOP_MAGIC;
     st.hdr.version = COOP_PROTO_VERSION;
     st.hdr.type = COOP_PKT_PLAYER_STATE;
@@ -150,7 +96,7 @@ static void test_reorder_reject(void)
     // A late packet never rewinds the puppet.
     CoopPlayerState out;
     CHECK(coop_interp_sample(&it, 0, 80, &out) == 1);
-    CHECK(out.pos[0] >= 10.0f);
+    CHECK(out.pos[0] == 30.0f);
 }
 
 // ================= 3. loss gaps + extrapolation limit =================
@@ -181,7 +127,7 @@ static void test_gap_and_extrapolation(void)
     CHECK(coop_interp_sample(&ex, 0, 200, &out) == 1);
     CHECK(near_f(out.pos[0], 1.5f, 0.001f)); // 10 * 0.15 s, not 10 * 0.2 s
 
-    CHECK(coop_interp_sample(&ex, 0, 5000, &out) == 1);
+    CHECK(coop_interp_sample(&ex, 0, 1000, &out) == 1);
     CHECK(near_f(out.pos[0], 1.5f, 0.001f)); // holds once the cap is reached
 }
 
@@ -258,7 +204,7 @@ static void test_fake_network(void)
         coop_interp_push(&it, &st[j], recv_ms);
     }
     // Duplicates of the last packet must be rejected.
-    CHECK(coop_interp_push(&it, &st[n - 1], recv_base + 9999) == 0);
+    CHECK(coop_interp_push(&it, &st[n - 1], recv_base + 2000) == 0);
 
     // Sample at 25 Hz like the render loop would, after the buffer fills.
     CoopPlayerState out;
@@ -285,35 +231,76 @@ static void test_fake_network(void)
     // Removing a player stops its output.
     coop_interp_remove(&it, 0);
     CHECK(coop_interp_sample(&it, 0, 2300, &out) == 0);
-    CHECK(coop_interp_active_count(&it) == 0);
+}
+
+// ================= 7. silence, slot reuse, clock wrap, fast senders =================
+
+static void test_silence_and_slot_reuse(void)
+{
+    static CoopInterp it;
+    CoopPlayerState out;
+    coop_interp_init(&it, 0);
+    CoopPlayerState a = make_state(3, 900, 10.0f, 0.0f, 0, 0.0f, 0.0f);
+    CHECK(coop_interp_push(&it, &a, 1000) == 1);
+    CHECK(coop_interp_sample(&it, 3, 1000 + COOP_INTERP_SILENCE_MS - 1, &out) == 1);
+    CHECK(coop_interp_sample(&it, 3, 1000 + COOP_INTERP_SILENCE_MS, &out) == 0);
+
+    // A new player in the slot starts at seq 1 and must not blend from the old position.
+    CoopPlayerState b = make_state(3, 1, 70.0f, 0.0f, 0, 0.0f, 0.0f);
+    CHECK(coop_interp_push(&it, &b, 1000 + COOP_INTERP_SILENCE_MS) == 1);
+    CHECK(it.players[3].count == 1);
+
+    CoopPlayerState bad = make_state(COOP_MAX_PLAYERS, 1, 0.0f, 0.0f, 0, 0.0f, 0.0f);
+    CHECK(coop_interp_push(&it, &bad, 0) == 0);
+}
+
+// Runs a sender at gap_ms from start_ms / start_seq; every sample must follow the motion.
+static void check_smooth(unsigned int start_ms, unsigned int start_seq, unsigned int gap_ms)
+{
+    static CoopInterp it;
+    CoopPlayerState out;
+    coop_interp_init(&it, COOP_INTERP_DELAY_MS);
+    for (unsigned int i = 0; i < 200; i++) {
+        unsigned int ms = i * gap_ms;
+        CoopPlayerState s = make_state(0, start_seq + i, (float)ms, 0.0f, 0, 0.0f, 0.0f);
+        CHECK(coop_interp_push(&it, &s, start_ms + ms) == 1);
+        if (ms < 2 * COOP_INTERP_DELAY_MS) continue;
+        CHECK(coop_interp_sample(&it, 0, start_ms + ms, &out) == 1);
+        // 1 unit per ms, played 100 ms late; coalescing may shift it by under one gap.
+        CHECK(near_f(out.pos[0], (float)(ms - COOP_INTERP_DELAY_MS), (float)COOP_INTERP_MIN_GAP_MS));
+    }
+}
+
+static void test_clock_seq_and_rate(void)
+{
+    check_smooth(0, 1, 40);
+    check_smooth(0xFFFFF000u, 0xFFFFFFC0u, 40); // clock and seq both wrap mid-run
+    check_smooth(5000, 1, 8);                   // 125 Hz sender
+}
+
+static void test_huge_angles_terminate(void)
+{
+    static CoopInterp it;
+    CoopPlayerState out;
+    coop_interp_init(&it, 0);
+    CoopPlayerState a = make_state(0, 1, 0.0f, 0.0f, 0, 999999.0f, 1.0e30f);
+    CoopPlayerState b = make_state(0, 2, 0.0f, 0.0f, 0, -999999.0f, -1.0e30f);
+    coop_interp_push(&it, &a, 0);
+    coop_interp_push(&it, &b, 100);
+    CHECK(coop_interp_sample(&it, 0, 50, &out) == 1); // must return, not spin
+    CHECK(out.yaw >= -180.0f && out.yaw <= 180.0f);
 }
 
 void test_entry(void)
 {
-    out_str("running: lerp + playback delay...\n");
-    test_lerp_and_delay();
-
-    out_str("running: stale/reordered/duplicate rejection...\n");
-    test_reorder_reject();
-
-    out_str("running: loss gaps + extrapolation limit...\n");
-    test_gap_and_extrapolation();
-
-    out_str("running: teleport snapping...\n");
-    test_teleport_snap();
-
-    out_str("running: shortest-arc angles...\n");
-    test_angle_wrap();
-
-    out_str("running: scripted lossy/reordered network...\n");
-    test_fake_network();
-
-    if (g_failures == 0) {
-        out_str("PASS: outlast-2 coop interpolation tests (6 groups)\n");
-        ExitProcess(0);
-    }
-    out_str("FAILED: ");
-    out_uint((unsigned long)g_failures);
-    out_str(" check(s)\n");
-    ExitProcess(1);
+    RUN(test_lerp_and_delay);
+    RUN(test_reorder_reject);
+    RUN(test_gap_and_extrapolation);
+    RUN(test_teleport_snap);
+    RUN(test_angle_wrap);
+    RUN(test_fake_network);
+    RUN(test_silence_and_slot_reuse);
+    RUN(test_clock_seq_and_rate);
+    RUN(test_huge_angles_terminate);
+    finish("outlast-2 coop interpolation tests");
 }

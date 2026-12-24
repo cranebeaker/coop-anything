@@ -2,12 +2,13 @@ LIBRARY ws2_32.dll
 EXPORTS
     WSAStartup
     WSACleanup
+    WSAGetLastError
     bind
     closesocket
     getsockname
     htons
+    ioctlsocket
     ntohs
     recvfrom
     sendto
-    setsockopt
     socket

@@ -4,14 +4,13 @@
 // ================= Minimal winsock declarations (no CRT/SDK headers) =================
 
 typedef unsigned long long COOP_SOCKET;
-typedef const char* COOP_SOCKADDR_PTR;
 
 #define COOP_AF_INET      2
 #define COOP_SOCK_DGRAM   2
 #define COOP_IPPROTO_UDP  17
-#define COOP_SOL_SOCKET   0xFFFF
-#define COOP_SO_RCVTIMEO  0x1006
-#define COOP_INVALID_SOCK ((COOP_SOCKET)(~0ULL))
+#define COOP_FIONBIO      ((long)0x8004667E)
+#define COOP_WSAEMSGSIZE  10040 // datagram larger than the buffer
+#define COOP_WSAECONNRESET 10054 // an earlier send hit a closed port
 #define COOP_WSA_VERSION  0x0202 // MAKEWORD(2, 2)
 
 struct coop_sockaddr_in {
@@ -29,7 +28,8 @@ __declspec(dllimport) int getsockname(COOP_SOCKET s, void* name, int* namelen);
 __declspec(dllimport) int sendto(COOP_SOCKET s, const char* buf, int len, int flags, const void* to, int tolen);
 __declspec(dllimport) int recvfrom(COOP_SOCKET s, char* buf, int len, int flags, void* from, int* fromlen);
 __declspec(dllimport) int closesocket(COOP_SOCKET s);
-__declspec(dllimport) int setsockopt(COOP_SOCKET s, int level, int optname, const char* optval, int optlen);
+__declspec(dllimport) int ioctlsocket(COOP_SOCKET s, long cmd, unsigned long* argp);
+__declspec(dllimport) int WSAGetLastError(void);
 __declspec(dllimport) unsigned short htons(unsigned short hostshort);
 __declspec(dllimport) unsigned short ntohs(unsigned short netshort);
 
@@ -59,16 +59,13 @@ void coop_net_shutdown(void)
 unsigned long long coop_net_open(unsigned short bind_port)
 {
     COOP_SOCKET s = socket(COOP_AF_INET, COOP_SOCK_DGRAM, COOP_IPPROTO_UDP);
-    if (s == COOP_INVALID_SOCK)
+    if (s == COOP_NET_INVALID_SOCKET)
         return COOP_NET_INVALID_SOCKET;
 
-    struct coop_sockaddr_in sa;
-    sa.sin_family = COOP_AF_INET;
-    sa.sin_port = htons(bind_port);
-    sa.sin_addr = 0; // INADDR_ANY
-    for (int i = 0; i < 8; i++) sa.sin_zero[i] = 0;
-
-    if (bind(s, &sa, (int)sizeof(sa)) != 0) {
+    CoopNetAddress any = { 0, bind_port };
+    struct coop_sockaddr_in sa = make_addr(&any);
+    unsigned long nonblocking = 1; // a blocking receive would stall the game thread
+    if (ioctlsocket(s, COOP_FIONBIO, &nonblocking) != 0 || bind(s, &sa, (int)sizeof(sa)) != 0) {
         closesocket(s);
         return COOP_NET_INVALID_SOCKET;
     }
@@ -89,24 +86,18 @@ int coop_net_send(unsigned long long sock, const void* data, int len, const Coop
     return sendto((COOP_SOCKET)sock, (const char*)data, len, 0, &sa, (int)sizeof(sa));
 }
 
-int coop_net_recv(unsigned long long sock, void* buf, int cap, CoopNetAddress* from, int timeout_ms)
+int coop_net_recv(unsigned long long sock, void* buf, int cap, CoopNetAddress* from)
 {
     if (!buf || cap <= 0)
-        return -1;
-
-    if (timeout_ms > 0) {
-        // Windows expects a DWORD timeout in milliseconds for SO_RCVTIMEO
-        // (unlike POSIX struct timeval).
-        unsigned long timeout = (unsigned long)timeout_ms;
-        setsockopt((COOP_SOCKET)sock, COOP_SOL_SOCKET, COOP_SO_RCVTIMEO,
-                   (const char*)&timeout, (int)sizeof(timeout));
-    }
+        return COOP_NET_EMPTY;
 
     struct coop_sockaddr_in sa;
     int sa_len = (int)sizeof(sa);
     int n = recvfrom((COOP_SOCKET)sock, (char*)buf, cap, 0, &sa, &sa_len);
-    if (n < 0)
-        return -1;
+    if (n < 0) {
+        int err = WSAGetLastError();
+        return err == COOP_WSAEMSGSIZE || err == COOP_WSAECONNRESET ? COOP_NET_SKIPPED : COOP_NET_EMPTY;
+    }
 
     if (from) {
         from->ip = sa.sin_addr;

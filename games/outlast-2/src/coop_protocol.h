@@ -11,21 +11,27 @@
 //           20-30 Hz (unreliable UDP) and receives host-relayed state for others.
 //
 // Packet framing: single UDP socket, little-endian, fixed-size structs below.
-// Sequence numbers allow interpolation on the receiver side; reliable channels
-// retransmit until acknowledged (WORLD_EVENT, LEVEL_BARRIER, ENEMY_STATE).
+// Sequence numbers order player states on the receiver side.
+//
+// shortcut: nothing is retransmitted yet, so a lost WORLD_EVENT, LEVEL_BARRIER or
+// ENEMY_STATE is gone. Add acks and resends before syncing doors, items or story.
+// shortcut: JOIN carries no room password, so anyone who can reach the port can take a
+// slot. Fine on a private VPN; add a token before exposing a host to the internet.
 
 #define COOP_MAGIC          0x4F4C // 'OL'
-#define COOP_PROTO_VERSION  1
-#define COOP_MAX_PLAYERS    8
+#define COOP_PROTO_VERSION  2
+#define COOP_MAX_PLAYERS    8      // the host plus 7 clients
+#define COOP_HOST_SLOT      0      // clients get 1..7
+#define COOP_SLOT_NONE      0xFF
 #define COOP_TICK_RATE      25     // Hz, player state broadcast
 
 // Packet types
-#define COOP_PKT_PLAYER_STATE  0x01 // unreliable, 20-30 Hz, client -> host -> others
-#define COOP_PKT_WORLD_EVENT   0x02 // reliable, host <-> clients (doors, items, story)
-#define COOP_PKT_LEVEL_BARRIER 0x03 // reliable, host -> clients + ack (streaming load)
-#define COOP_PKT_ENEMY_STATE   0x04 // reliable, host -> clients (AI state, chase target)
-#define COOP_PKT_JOIN          0x05 // reliable, client -> host (room join / late join)
-#define COOP_PKT_HEARTBEAT     0x06 // unreliable, 1 Hz keep-alive
+#define COOP_PKT_PLAYER_STATE  0x01 // COOP_TICK_RATE, client -> host -> other clients
+#define COOP_PKT_WORLD_EVENT   0x02 // client -> host as a request; host -> clients as fact
+#define COOP_PKT_LEVEL_BARRIER 0x03 // host -> clients, client -> host "ready"
+#define COOP_PKT_ENEMY_STATE   0x04 // host -> clients only (AI state, chase target)
+#define COOP_PKT_JOIN          0x05 // client -> host, repeated every second (keep-alive)
+#define COOP_PKT_JOIN_ACK      0x06 // host -> client: your slot, or COOP_SLOT_NONE = full
 
 // Player movement / state flags (u8 flags byte)
 #define COOP_FLAG_CROUCH     0x01
@@ -53,9 +59,15 @@ typedef struct CoopPacketHeader {
     unsigned int   seq;     // monotonic per sender
 } CoopPacketHeader;
 
+typedef struct CoopJoinAck {
+    CoopPacketHeader hdr;
+    unsigned char  slot;    // COOP_SLOT_NONE when the session is full
+    unsigned char  reserved[3];
+} CoopJoinAck;
+
 typedef struct CoopPlayerState {
     CoopPacketHeader hdr;
-    unsigned char  slot;    // 0-7 remote player id (host assigns on JOIN)
+    unsigned char  slot;    // player id, always set by the host
     unsigned char  flags;   // COOP_FLAG_*
     unsigned char  misc;    // COOP_MISC_*
     unsigned char  stamina; // 0-100
@@ -101,14 +113,21 @@ static __inline unsigned int coop_packet_size(unsigned char type)
     case COOP_PKT_WORLD_EVENT:   return (unsigned int)sizeof(CoopWorldEvent);
     case COOP_PKT_LEVEL_BARRIER: return (unsigned int)sizeof(CoopLevelBarrier);
     case COOP_PKT_ENEMY_STATE:   return (unsigned int)sizeof(CoopEnemyState);
-    case COOP_PKT_JOIN:
-    case COOP_PKT_HEARTBEAT:     return (unsigned int)sizeof(CoopPacketHeader);
+    case COOP_PKT_JOIN_ACK:      return (unsigned int)sizeof(CoopJoinAck);
+    case COOP_PKT_JOIN:          return (unsigned int)sizeof(CoopPacketHeader);
     default:                     return 0;
     }
 }
 
+// Finite and of a believable size (the UE3 world is +/-262144 units). NaN fails too,
+// because it compares false with everything.
+static __inline int coop_float_ok(float v)
+{
+    return v > -1.0e6f && v < 1.0e6f;
+}
+
 // Returns 1 when buf holds a complete, well-formed packet: at least a header,
-// matching magic and version, a known type, and an exact length for that type.
+// matching magic and version, a known type, an exact length and sane floats.
 static __inline int coop_packet_validate(const void* buf, int len)
 {
     const CoopPacketHeader* hdr = (const CoopPacketHeader*)buf;
@@ -120,7 +139,17 @@ static __inline int coop_packet_validate(const void* buf, int len)
     expected = coop_packet_size(hdr->type);
     if (expected == 0)
         return 0;
-    return (unsigned int)len == expected;
+    if ((unsigned int)len != expected)
+        return 0;
+    if (hdr->type == COOP_PKT_PLAYER_STATE) {
+        const CoopPlayerState* st = (const CoopPlayerState*)buf;
+        for (int i = 0; i < 3; i++)
+            if (!coop_float_ok(st->pos[i]) || !coop_float_ok(st->vel[i])) return 0;
+        return coop_float_ok(st->yaw) && coop_float_ok(st->pitch);
+    }
+    if (hdr->type == COOP_PKT_WORLD_EVENT)
+        return coop_float_ok(((const CoopWorldEvent*)buf)->extra);
+    return 1;
 }
 
 #endif // COOP_PROTOCOL_H

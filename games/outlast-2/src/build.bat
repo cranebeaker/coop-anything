@@ -31,6 +31,6 @@ cl /nologo /O2 /LD /GS- /W3 ^
 if %ERRORLEVEL% EQU 0 (
     echo [BUILD SUCCESS] Successfully compiled and deployed dinput8.dll to %OUT_DIR%
 ) else (
-    echo [BUILD ERROR] Compilation failed with error %ERRORLEVEL%
+    echo [BUILD ERROR] Failed with error %ERRORLEVEL%. If the DLL cannot be written, the test game is still running.
     exit /b %ERRORLEVEL%
 )

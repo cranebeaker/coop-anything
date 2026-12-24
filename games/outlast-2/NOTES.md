@@ -122,6 +122,10 @@ Target: Campaign co-op for Outlast 2
 
 ## 6. Runtime Hook Validation (2026-10-24, isolated install)
 
+> **Superseded by §8 and §9.** The hook target in this section is the wrong function. Kept as a
+> record. The `local/` scripts it names are gone, and the vendored `minhook/` folder, the unused
+> `main.cpp` and the probe and spawn scaffolding were removed on 2026-12-24 (see git history).
+
 ### 6.1 Test setup
 - Isolated install under test: `local/installs/instance1` (Outlast 2 build 2601375, exe SHA-256 `F7993204...54107`).
 - Proxy DLL source: `games/outlast-2/src/dinput8proxy.c` (+ `win_min.h`, `dinput8proxy.def`, vendored `minhook/`), built by `games/outlast-2/src/build.bat` into the isolated install's `Binaries\Win64\dinput8.dll`.
@@ -187,9 +191,8 @@ OpenOL (Outlast 1) host-authoritative puppet model. Packet definitions live in
 - **Client autonomous:** local pawn physics, camera, stamina; broadcasts own state at
   20–30 Hz (`COOP_TICK_RATE = 25 Hz`) over unreliable UDP; receives relayed state for
   remote puppets and host-authored world state.
-- **Reliable channels:** `WORLD_EVENT`, `LEVEL_BARRIER`, `ENEMY_STATE`, `JOIN` are
-  retransmitted until acknowledged; player state and heartbeat are fire-and-forget with
-  sequence numbers for interpolation.
+- **Reliable channels: designed, not built.** `WORLD_EVENT`, `LEVEL_BARRIER` and `ENEMY_STATE`
+  need retransmission until acknowledged; today a lost one is gone. Only `JOIN` repeats (§7.10).
 
 ### 7.2 Puppet state schema (`CoopPlayerState`)
 
@@ -211,8 +214,8 @@ Interpolation: hold 100–150 ms of buffered state, interpolate pos/vel, snap ro
 - Header: `magic ('OL' 0x4F4C)` + `version` + `type` + `seq` (all little-endian, packed).
 - Types: `0x01 PLAYER_STATE` (unreliable, 25 Hz), `0x02 WORLD_EVENT` (reliable),
   `0x03 LEVEL_BARRIER` (host → clients, ack; level streaming gate), `0x04 ENEMY_STATE`
-  (reliable, host → clients), `0x05 JOIN` (late-join room snapshot), `0x06 HEARTBEAT`
-  (1 Hz).
+  (reliable, host → clients), `0x05 JOIN` (repeated at 1 Hz, doubles as keep-alive),
+  `0x06 JOIN_ACK` (slot or "full"). Protocol version 2 since §7.10.
 - Transport: single UDP socket to relay (OpenOL-Relay pattern) or direct Steam
   P2P/Spacewar relay (per `playbook/networking-steam-spacewar.md`).
 
@@ -323,12 +326,39 @@ Interpolation: hold 100–150 ms of buffered state, interpolate pos/vel, snap ro
   interpolation linked in installs cleanly - prologue verified, jump applied, process
   alive (~33 s CPU / 95 threads over the run), no crash.
 
+### 7.10 Review and fixes (2026-12-24)
+
+A review reproduced these bugs in §7.6 to §7.9. All are fixed, each with a test that fails when
+the fix is removed:
+
+- **One packet could hang the game.** A yaw of infinity made `wrap180` loop forever. The
+  validator now rejects NaN, infinite and absurd floats, and `wrap180` no longer loops.
+- **Frozen puppets for late joiners.** Snapshots carried the host's own seq, so live states
+  looked old. They now keep the sender's seq.
+- **Frozen puppets after a slot was reused.** A player silent for 2 s is forgotten, which also
+  removes the puppet of someone who left.
+- **Silent join failures.** The client repeats `JOIN` every second and the host answers with
+  `JOIN_ACK`, which covers a lost join, a full session, being dropped, and a dead host.
+- **Bad datagrams blocked good ones.** An oversized packet or a "port closed" notice counted as
+  "queue empty". After a long host hitch that dropped live players.
+- **Receiving stalled the game thread** for 1 to 2 ms per frame. The socket is non-blocking now.
+- **Clients could send host-only packets, and strangers could write to clients.** Both dropped.
+- **The host's own player shared slot 0 with the first client.** Slot 0 is now the host's, so a
+  session is the host plus 7 clients.
+- Also: clock wraparound, senders above 80 Hz, reordered states on the host, restart after stop.
+
+Still open: no resend for world events, level barriers or enemy state; no room password (fine on
+a private VPN, not on the open internet); never run over a real network or inside the game.
+
+`tests/run.bat` now builds with `/O2` like the DLL. Result: **PASS, 32 groups** (protocol 4, UDP 4,
+session 5, relay 10, interpolation 9).
 
 ---
 
 ## 8. Hook target was wrong: RVA 0x4DA80 is not `UObject::ProcessEvent` (2026-12-23)
 
 Static evidence from the pinned exe (SHA-256 `F7993204...54107`), no live run needed.
+Files under `local/` are git-ignored and not in this repo.
 Scripts: `local/peprobe.py`, `local/findpe.py` (stdlib-only PE walkers; parse section
 table, `.pdata` bounds, absolute 64-bit pointers in `.rdata`, and `E8 rel32` call sites).
 
@@ -352,7 +382,7 @@ jump applies, and the first-call log never fires across windows up to 420 s.
 This supersedes the interpretation in §6.3 (the hook was not waiting on gameplay phase)
 and the first two "next steps" in §6.4 (longer windows cannot help).
 
-### 8.3 Candidate for the real `ProcessEvent` (NOT yet confirmed)
+### 8.3 Candidate for the real `ProcessEvent` (wrong, see §9)
 
 `0xC4750`: appears **2015 times** in `.rdata` (once per `UObject`-derived vtable),
 consistently at slot 75 of a 98-slot vtable family, 2378 bytes, `/GS` cookie, and
@@ -365,7 +395,7 @@ of exactly 2015 means this slot is never overridden, so slot 75 may be a differe
 non-overridden virtual. Vtable run detection in `local/vtables.py` could not separate
 adjacent vtables in packed `.rdata`, so the per-slot override check is unfinished.
 
-### 8.4 Recommended change of approach
+### 8.4 Recommended change of approach (not needed after §9)
 
 Rather than keep guessing a UnrealScript dispatch address, take a hook point that is
 trivially resolvable at runtime: **`IDXGISwapChain::Present`** (the game is 64-bit
@@ -374,13 +404,13 @@ pattern scan, it fires once per presented frame, and it gives the per-frame hear
 the sync stack in §7 actually needs. Resolve `GObjects`/`GNames` from inside that
 heartbeat instead of from a first `ProcessEvent` capture.
 
-### 8.5 Environment note
+### 8.5 Environment note (fixed in §12)
 
-`games/outlast-2/src/build.bat` hard-codes `E:\Apps\Visual Studio IDE\...\vcvarsall.bat`,
-a path from the machine the earlier work was done on. It should locate the toolchain via
+`games/outlast-2/src/build.bat` hard-codes the `vcvarsall.bat` path of the machine the
+earlier work was done on. It should locate the toolchain via
 `vswhere` instead of a fixed path.
 
-### 8.6 Status
+### 8.6 Status (toolchain since installed, §12)
 
 - Isolated test install created: `local/installs/instance1` (1468 files, 24.96 GB,
   exe SHA-256 re-verified after copy). Owner's install untouched.
@@ -399,7 +429,7 @@ Vtable segmentation by pointer runs (§8.3) could not separate adjacent vtables 
 `.rdata`. Replacing it with an authoritative method - scan `.text` for RIP-relative
 `lea reg,[rip+disp]` whose target holds a `.text` pointer and is followed within 20 bytes
 by a `mov [reg],reg` store, i.e. the vtable-pointer store in each constructor - yields
-5082 real vtable bases with no merging. The `UObject` family is **2015 vtables sharing
+about 5,080 real vtable bases with no merging. The `UObject` family is **2015 vtables sharing
 slots 0..76**, so `UObject` has exactly 77 virtuals.
 
 Slot 68 (`call qword ptr [rax+0x220]`) across those 2015 vtables:
@@ -409,12 +439,14 @@ Slot 68 (`call qword ptr [rax+0x220]`) across those 2015 vtables:
 | `0x76FB0` | 1687 | `UObject::ProcessEvent` |
 | `0x39D870` | 328 | `AActor::ProcessEvent` (the override) |
 
-1687 + 328 = 2015, the dominant+minority override split that `AActor` is expected to
-produce, and the only clean one of that shape in slots 0..76. `0x39D870` is a ~0x56-byte
-leaf with no `.pdata` entry that checks world/netdriver and `RF_PendingKill`
-(`bt rax,9`), then **tail-jumps to `0x76FB0`** - verified: `E9` at `+0x4F` targets
-`0x76FB0`. So hooking `0x76FB0` covers actors too; calls the actor filter rejects simply
-never arrive.
+1687 + 328 = 2015, the split an `AActor` override produces. Slots 53, 58, 71, 72 and 76 show
+the same split, so it only narrows the choice; slot 68 is identified by its body and by the
+override's tail jump. `0x39D870` is a ~0x56-byte leaf with no `.pdata` entry. It forwards only
+if the world's first actor has bit `0x100` set at `+0x4A0`, or the actor has ObjectFlags bit 9
+set, and the global at `0x02080BE8` is zero. That matches UE3's `(bBegunPlay ||
+RF_ClassDefaultObject) && !GIsGarbageCollecting` (names derived). It then **tail-jumps to
+`0x76FB0`** (`E9` at `+0x4F`). So hooking `0x76FB0` covers actors too, except actor events
+before play begins, which never arrive.
 
 Body corroboration at `0x76FB0` (1009 bytes per `.pdata`, `/GS`): tests
 `FunctionFlags & 0x400` (FUNC_Native) at `[r*+0xD8]`, reads PropertiesSize at `[rdi+0x90]`,
@@ -437,9 +469,8 @@ verifies all 17 prologue bytes instead of 5: the old wrong target passed a 5-byt
 [HOOK] ProcessEvent tick count: 0x0000000000041EB0
 ```
 
-First interception **5 s** after hook install; **269,488 calls in ~72 s** (~3,700/s);
-process alive and stable throughout (126 s CPU, 133 threads), no crash. Repeated across
-three runs. Compare §6: zero calls in 420 s on the wrong address.
+First interception **5 s** after hook install; at least 270,000 calls in ~72 s, and 1,010,000
+in 98 s in a later run booted with a map name; no crash. Compare §6: zero calls in 420 s on the wrong address.
 
 Prologue stolen is 17 bytes (five pushes + `sub rsp,0C0h`), all position-independent, so
 it relocates into the trampoline unchanged; 10 bytes would not fit the 14-byte jump, and
@@ -464,11 +495,10 @@ headers in the zero-on-disk `.bss` tail of `.data`, 0x48 apart.
 | `GNames` | `TArray<FNameEntry*>` | `0x021E2D80` | `+0x8` | `+0xC` |
 | `GObjects` | `TArray<UObject*>` | `0x021E2DC8` | `+0x8` | `+0xC` |
 
-**GNames is a flat `TArray`, not chunked**: all 338 referencing instructions do one
-pointer load and one `*8` index, with no second indirection and no `>>16`/`&0xFFFF`
-chunk split anywhere in the image.
+**GNames is a flat `TArray`, not chunked**: none of the ~170 referencing instructions shows a
+second indirection or a `>>16`/`&0xFFFF` chunk split.
 
-Live readings on a menu/intro session:
+Live readings during engine startup, at the first `ProcessEvent` call:
 
 ```
 [GLOBALS] GNames.Num   : 0xF365    (62309)      GNames.Max   : 0x12268  (74856)
@@ -486,7 +516,7 @@ Other offsets read off this exe's code: `UObject::Class +0x58`, `ObjectFlags +0x
 `UFunction::FunctionFlags +0xD8`, `PropertiesSize +0x90`. **This build only** - all of
 these are read from code, not from a header.
 
-### 10.1 Still unknown: `UObject`'s own FName offset
+### 10.1 `UObject`'s own FName offset (resolved in §13: `+0x50`)
 
 A brute-force probe (try each 4-byte slot in `+0x20..+0x80` as a name index, keep the
 ones that resolve to printable names) returns **too many hits to be conclusive** - with
@@ -496,7 +526,7 @@ cross-object test over many `GObjects` entries - the right offset is the one tha
 distinct sensible names for most objects - which is now easy because `GObjects` is
 confirmed. Not guessed, left open.
 
-### 10.2 Secondary lead
+### 10.2 Secondary lead (confirmed statically in §14)
 
 `0x0219C390` is GWorld-shaped (object read at `+0x88`/`+0x200`/`+0x188`); unverified, and
 probably the next thing to confirm for actor enumeration.
@@ -545,22 +575,23 @@ in `local/report-olhero.md`.
 
 Naming facts that matter when searching this game's script:
 
-- Night vision is spelled **`NV`** (`NVLight*`, `NVGlitch*`); **no** property contains
-  "NightVision", though `OLPlayerController.ToggleNightVision()` exists as a function.
+- Night vision is spelled **`NV`** (`NVLight*`, `NVGlitch*`); no property
+  declared on `OLHero`, `OLPawn` or `OLPlayerController` contains "NightVision" (other classes
+  do, e.g. `OLUberPostProcessEffect.NightVisionSettings`), though `OLPlayerController.ToggleNightVision()` exists as a function.
 - Swimming is **`Swimming`**, never "Dive".
 - Sync-relevant state is inherited: `Location`/`Rotation`/`Velocity` (StructProperty) and
   `Physics`/`Role`/`RemoteRole` (ByteProperty) on `Actor`, `Health`/`HealthMax` on
   `Pawn`, `PreciseHealth` on `OLHero`.
 - Outlast 2's own mechanics are all present and named: `CamcorderState`/`CamcorderMode`,
-  `CurrentBatterySetEnergy`, `bMicrophoneActive`, 19 stamina properties, crawling,
+  `CurrentBatterySetEnergy`, `bMicrophoneActive`, 23 stamina properties, crawling,
   sliding, bandages/bleeding, lockers/`DeathGrip`.
 
 ### 11.1 Limits of this extraction
 
-- **No memory offsets, struct sizes, BoolProperty bit positions, ArrayProperty inner
-  types or StructProperty/ObjectProperty target classes.** Those live in each export's
-  serialized object data, which the reader does not decode. A hook layer must obtain
-  offsets another way - at runtime via `GObjects`, per §10.
+- **No memory offsets, struct sizes or BoolProperty masks.** They are not serialized: a
+  byte-exact parse of all 1140 property exports in `Core.upk` leaves no room for an offset.
+  They must be read at runtime. ArrayDim, 64-bit PropertyFlags and array/struct/object target
+  types are serialized, but the reader does not decode them.
 - **Declaration order is unknown**: the cooker sorts the export table (by property class,
   then alphabetically), so row order is not `UClass.Children` order.
 - The export-entry layout is inferred, not documented. It is self-consistent (the table
@@ -581,7 +612,7 @@ their own directory, since `cl` writes `.obj` into the current directory.
 Verified on Build Tools for Visual Studio 2022: all 24 check groups pass and the DLL
 builds and deploys.
 
-### 12.1 Next steps
+### 12.1 Next steps (items 1 and 3 done in §13, item 2 statically in §14; current list: §15.3)
 
 1. Determine `UObject`'s FName offset by cross-object testing over `GObjects` (§10.1),
    then log the class name of every `ProcessEvent` call to find the hero's own tick path.
@@ -595,8 +626,7 @@ builds and deploys.
 ## 13. Reflection layout resolved; player property offsets readable (2026-12-24)
 
 §10.1 is closed. The engine's own reflection data is now walkable at runtime, which is the
-only route to property offsets (§11.1 proved the packages do not carry them, and §13.4
-shows why package order could never substitute).
+only route to property offsets (§11.1: they are not serialized in the packages).
 
 ### 13.1 Offsets (OBSERVED, this build only)
 
@@ -615,7 +645,7 @@ shows why package order could never substitute).
 | UProperty | PropertyFlags | +0x78 | **u64** | static; ProcessEvent tests CPF_Parm here |
 | UProperty | **Offset** | **+0x94** | i32 **signed** | static; verified live, see 13.3 |
 | UFunction | FunctionFlags | +0xD8 | u32 | §9 |
-| UFunction | Func (native ptr) | +0xF8 | ptr | static: `call qword ptr [rdi+0xf8]` at 0x7729F |
+| UFunction | Func (native ptr) | +0xF8 | ptr | static: `call qword ptr [rdi+0xf8]` at 0x772A2 |
 
 The single strongest static site is **0x50D37**:
 `8b 43 74 / 0f af 43 70 / 03 83 94 00 00 00 / 41 89 85 90 00 00 00`
@@ -628,12 +658,18 @@ Walking `Children`/`Next` from the class object:
 
 - class `Object` -> 401 members, named `ProfNodeEvent`, `GetStringFromGuid`, `CreateGuid`,
   `GetEngineVersion` ... i.e. the real Core.Object body.
-- class `OLHero` -> 1805 members, named `NativeTouch`, `IsInMainMenu`,
+- class `OLHero` -> 1805 members in one run, matching the package count (1629 properties +
+  106 functions + 44 structs + 26 enums), but a later run stopped at 555. The walker ended
+  silently at the first node it could not read; cause unknown. Treat a missing property as
+  "walk truncated" unless the count is 1805. Members are named `NativeTouch`, `IsInMainMenu`,
   `UpdateDifficultyBasedValues`, `MakeFootstepNoise`, `FellOutOfWorld` ...
 - `Actor` yields exactly **157** properties, matching the count read independently from
   the cooked packages (§11).
 
-### 13.3 Player property offsets (OBSERVED, live)
+### 13.3 Player property offsets (OBSERVED in the live reflection data)
+
+Read from the `UProperty` objects, not from an actor: **no hero has been located yet**, so none
+of these has been checked against a moving player.
 
 | Class::Property | Type | Offset |
 |---|---|---|
@@ -653,7 +689,7 @@ Walking `Children`/`Next` from the class object:
 | OLHero::bMicrophoneActive | BoolProperty | +0x68D0 |
 | OLHero::PreciseHealth | FloatProperty | +0x7F58 |
 
-Structural checks that make these trustworthy rather than merely plausible:
+Structural checks (the fit check covers `Actor` only and does not test for overlap):
 
 - `Location` +0x88 -> `Rotation` +0x94 is exactly **12 bytes**, the size of an `FVector`.
 - `Physics`/`RemoteRole`/`Role` land on **consecutive bytes**, as byte properties should.
@@ -667,8 +703,7 @@ since bools pack into bitfields and bytes take one byte each.
 
 ### 13.4 Two false positives worth recording
 
-Both were caught by a structural test, not by intuition, and both would have corrupted
-player state silently:
+Both were caught by a structural test (logs of those runs were not kept):
 
 1. **A blind "distinct and in range" search is not sufficient.** Scoring candidate offset
    fields by "resolves for every property, values distinct" selected **+0x40**, which is a
@@ -692,7 +727,8 @@ player state silently:
 
 ## 14. GWorld and actor enumeration (2026-12-24)
 
-Confirmed statically; the walk is implemented in `dinput8proxy.c` and runs read-only.
+Confirmed statically. The walk is implemented in `dinput8proxy.c` and only reads, but it has
+never run past a null `GWorld`, so the `Levels` and `Actors` offsets are not confirmed live.
 
 ```
 GWorld                  = *(UWorld**)(base + 0x0219C390)
@@ -708,8 +744,10 @@ outer loop over `Levels`, inner `mov rax,[r14+0x68]` / `cmp esi,[r14+0x70]`. Eve
 address was validated against `.pdata`; 77 of the 3588 references fell outside any function
 body and were discarded as displacement-byte decodes.
 
-Live result so far: `GWorld` is **null in the main menu** ("no map loaded yet"), which is
-expected and is why no `OLHero` has been located yet.
+Live result so far: `GWorld` was null the only time it was read, inside the first
+`ProcessEvent` call about 5 s into engine startup. **That says nothing about the menu**, which
+runs inside the map `Intro_Persistent`, so `GWorld` is probably set there. The hook now looks
+again every 2 s; that build has not been run.
 
 ### 14.1 Rules for walking it
 
@@ -735,25 +773,43 @@ displacement histogram cannot separate `Owner` from `Base` from `Outer`. They ar
 
 ---
 
-## 15. Test runs that do not disturb the owner (2026-12-24)
+## 15. Test runs beside the owner's own use of the PC (2026-12-24)
 
-`local/run_test_client.ps1` launches the isolated install `-windowed -ResX=640 -ResY=480
--nosound -nosplash`, parks the window on a chosen monitor with `SW_SHOWNOACTIVATE` and
-`HWND_BOTTOM`/`SWP_NOACTIVATE`, waits, stops the process and prints the hook log. It never
-takes focus and never enters exclusive fullscreen, so the owner can keep playing another
-game on the primary screen while probe runs happen. Verified: window parked on the
-secondary display, process alive with no focus steal.
+`tests/run_test_client.ps1` runs the isolated copy windowed at 640x480 on a non-primary monitor,
+stops it and prints the hook log. A running game locks `dinput8.dll`, so builds and runs cannot
+overlap.
 
-Throughput note: runs are **serialised**. A running game file-locks `dinput8.dll`, so
-build and test cannot overlap, and that - not analysis - is the limiting factor on
-iteration speed.
+### 15.1 Focus and load
 
-### 15.1 Next steps
+- **Not yet measured:** whether a run takes focus. An earlier version of this section claimed it
+  never does; nothing had checked. The script now samples the foreground window twice a second
+  and stops the game if it takes focus. That version has not been run with the game.
+- **A second copy does steal focus** (static): at `0xF9B90` the exe looks for an existing game
+  window at startup and brings it to the front. The script refuses to start in that case. Running
+  two clients on one PC needs this call neutralised in the DLL.
+- A run used about 2.6 CPU cores. The script lowers the priority. An ini frame cap will not work:
+  `0xF99A80` only ever raises it. A real cap means writing `[GEngine]+0x804` from the DLL (GEngine
+  pointer at `0x219B4A8`; static, untested).
+- `Engine\Config\BaseEngine.ini` has `bPauseOnLossOfFocus=TRUE`, so an unfocused level may sit
+  paused. Override it in the test copy before concluding that a run hangs.
 
-1. Reach gameplay. Every remaining question (hero pointer, live pawn state, BoolProperty
-   bit positions) needs a loaded map, and `GWorld` is null in the menu. This needs menu
-   input automation - see `playbook/bots-and-playbooks.md`.
-2. With a hero actor: read `Location`/`Rotation`/`Velocity` at §13.3's offsets and confirm
-   they track real movement before anything writes to them.
-3. Resolve `BoolProperty` bit positions (§13.5) before syncing any boolean mechanic.
-4. Only then wire the §7 sync stack to real pawn state.
+### 15.2 Saves and config
+
+An "isolated" copy is not isolated by default. Static findings:
+
+- Config goes to `<Documents>\My Games\Outlast2`, shared with any other copy under the same
+  Windows user. `-NOHOMEDIR` skips that; the script passes it. Earlier runs did not.
+- Saves (writer `0xF9C0A0`, loader `0xF9CEE0`) go through SteamRemoteStorage when the pointer at
+  `0x219E618` is set, and to local `SaveData\*.sav` only when it is null. `-NOHOMEDIR` does not
+  change that. Clearing the pointer from the hook should force local files; untested.
+- To check on the first run: generated `OL*.ini` files appear in the copy's `OLGame\Config`.
+
+### 15.3 Next steps
+
+1. Run to the main menu and read the log: focus, config location, `GWorld`.
+2. Keep saves inside the copy (§15.2), then boot a level: `-Map Crash_Persistent`, or
+   `Crash_Persistent#CP_Crash_CrashSiteWakeUp` to start at a checkpoint (the name is in the
+   package; the `#` form is standard UE3, untested here).
+3. Find `OLHero` and confirm `Location`/`Rotation`/`Velocity` follow real movement. `Rotation` is
+   pitch, yaw, roll as integers, 65536 = 360 degrees.
+4. Resolve `BoolProperty` bit positions (§13.5), then connect the §7 sync stack.

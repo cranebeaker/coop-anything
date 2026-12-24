@@ -1,64 +1,17 @@
 // Loopback test for the co-op UDP transport (no game needed).
 // Proves packet flow over UDP loopback: self send/receive, two-socket
-// client->host delivery with source address, and receive timeout.
+// client->host delivery with source address, non-blocking
+// receive, and recovery from bad datagrams.
 //
 // Freestanding (no CRT): built with /NODEFAULTLIB like the proxy DLL.
 // Build + run: games/outlast-2/tests/run.bat
 
-#include "win_min.h"
+#include "test_util.h"
 #include "coop_protocol.h"
 #include "coop_net.h"
 
 int _fltused = 0;
 
-static int g_failures = 0;
-
-static unsigned long long str_len(const char* s)
-{
-    unsigned long long n = 0;
-    while (s[n]) n++;
-    return n;
-}
-
-static void out_str(const char* s)
-{
-    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
-    DWORD written = 0;
-    if (h && h != INVALID_HANDLE_VALUE)
-        WriteFile(h, s, (DWORD)str_len(s), &written, NULL);
-}
-
-static void out_uint(unsigned long v)
-{
-    char buf[24];
-    int i = 0;
-    if (v == 0) {
-        out_str("0");
-        return;
-    }
-    while (v > 0 && i < 23) {
-        buf[i++] = (char)('0' + (v % 10));
-        v /= 10;
-    }
-    char out[24];
-    int j = 0;
-    while (i > 0) out[j++] = buf[--i];
-    out[j] = '\0';
-    out_str(out);
-}
-
-static void check_fail(int line)
-{
-    out_str("FAIL line ");
-    out_uint((unsigned long)line);
-    out_str("\n");
-    g_failures++;
-}
-
-#define CHECK(cond)                        \
-    do {                                   \
-        if (!(cond)) check_fail(__LINE__); \
-    } while (0)
 
 static int bytes_equal(const void* a, const void* b, unsigned long long n)
 {
@@ -92,6 +45,16 @@ static void fill_state(CoopPlayerState* s, unsigned int seq)
     s->pitch = 5.0f;
 }
 
+static int recv_wait(unsigned long long sock, void* buf, int cap, CoopNetAddress* from)
+{
+    int n = COOP_NET_EMPTY;
+    for (int i = 0; i < 200 && n == COOP_NET_EMPTY; i++) {
+        n = coop_net_recv(sock, buf, cap, from);
+        if (n == COOP_NET_EMPTY) Sleep(5);
+    }
+    return n;
+}
+
 static void test_self_roundtrip(void)
 {
     unsigned long long sock = coop_net_open(0);
@@ -114,7 +77,7 @@ static void test_self_roundtrip(void)
 
     unsigned char buf[128];
     CoopNetAddress from;
-    int n = coop_net_recv(sock, buf, (int)sizeof(buf), &from, 2000);
+    int n = recv_wait(sock, buf, (int)sizeof(buf), &from);
     CHECK(n == (int)sizeof(pkt));
     CHECK(bytes_equal(buf, &pkt, sizeof(pkt)));
     CHECK(from.port == port);
@@ -152,7 +115,7 @@ static void test_two_socket_delivery(void)
 
     unsigned char buf[128];
     CoopNetAddress from;
-    int n = coop_net_recv(rx, buf, (int)sizeof(buf), &from, 2000);
+    int n = recv_wait(rx, buf, (int)sizeof(buf), &from);
     CHECK(n == (int)sizeof(pkt));
     CHECK(bytes_equal(buf, &pkt, sizeof(pkt)));
     CHECK(from.port == tx_port); // source is the sender's bound port
@@ -162,42 +125,48 @@ static void test_two_socket_delivery(void)
     coop_net_close(tx);
 }
 
-static void test_recv_timeout(void)
+static void test_empty_returns_at_once(void)
 {
     unsigned long long sock = coop_net_open(0);
     CHECK(sock != COOP_NET_INVALID_SOCKET);
-    if (sock == COOP_NET_INVALID_SOCKET) return;
-
     unsigned char buf[64];
-    CoopNetAddress from;
-    int n = coop_net_recv(sock, buf, (int)sizeof(buf), &from, 150);
-    CHECK(n < 0); // nothing was sent: timeout expected
-
+    DWORD start = GetTickCount();
+    for (int i = 0; i < 500; i++)
+        CHECK(coop_net_recv(sock, buf, (int)sizeof(buf), NULL) == COOP_NET_EMPTY);
+    CHECK(GetTickCount() - start < 250); // a 1 ms wait per call would take 500 ms or more
     coop_net_close(sock);
+}
+
+// One bad datagram must not hide the good one behind it.
+static void test_bad_datagrams_are_skipped(void)
+{
+    unsigned long long rx = coop_net_open(0), tx = coop_net_open(0), dead = coop_net_open(0);
+    CoopNetAddress to = { LOOPBACK_IP, 0 }, gone = { LOOPBACK_IP, 0 };
+    CHECK(coop_net_local_port(rx, &to.port) == 0);
+    CHECK(coop_net_local_port(dead, &gone.port) == 0);
+    coop_net_close(dead);
+
+    unsigned char big[200], buf[128];
+    memset(big, 0, sizeof(big));
+    coop_net_send(rx, "x", 1, &gone);  // earns rx a "port closed" notice
+    Sleep(20);
+    CHECK(coop_net_send(tx, big, (int)sizeof(big), &to) == (int)sizeof(big));
+    CHECK(coop_net_send(tx, "ok", 2, &to) == 2);
+    Sleep(20);
+    CHECK(coop_net_recv(rx, buf, (int)sizeof(buf), NULL) == COOP_NET_SKIPPED);
+    CHECK(coop_net_recv(rx, buf, (int)sizeof(buf), NULL) == COOP_NET_SKIPPED);
+    CHECK(coop_net_recv(rx, buf, (int)sizeof(buf), NULL) == 2);
+    coop_net_close(rx);
+    coop_net_close(tx);
 }
 
 void test_entry(void)
 {
-    out_str("running: coop_net_init...\n");
     CHECK(coop_net_init() == 0);
-
-    out_str("running: self roundtrip...\n");
-    test_self_roundtrip();
-
-    out_str("running: two-socket delivery...\n");
-    test_two_socket_delivery();
-
-    out_str("running: recv timeout...\n");
-    test_recv_timeout();
-
+    RUN(test_self_roundtrip);
+    RUN(test_two_socket_delivery);
+    RUN(test_empty_returns_at_once);
+    RUN(test_bad_datagrams_are_skipped);
     coop_net_shutdown();
-
-    if (g_failures == 0) {
-        out_str("PASS: outlast-2 coop UDP loopback tests (3 groups)\n");
-        ExitProcess(0);
-    }
-    out_str("FAILED: ");
-    out_uint((unsigned long)g_failures);
-    out_str(" check(s)\n");
-    ExitProcess(1);
+    finish("outlast-2 coop UDP loopback tests");
 }

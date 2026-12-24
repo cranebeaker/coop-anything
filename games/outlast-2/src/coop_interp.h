@@ -16,6 +16,10 @@
 //   - before the oldest snapshot the oldest is held;
 //   - after the newest snapshot the last velocity is extrapolated for at most
 //     COOP_INTERP_MAX_EXTRAP_MS, then the puppet holds still;
+//   - a player silent for COOP_INTERP_SILENCE_MS is forgotten: its puppet disappears and
+//     the next state is accepted whatever its seq (new player in the slot, host restart);
+//   - states arriving faster than COOP_INTERP_MIN_GAP_MS replace the newest snapshot, so
+//     a fast sender cannot push the playback point out of the buffer;
 //   - a jump larger than COOP_INTERP_TELEPORT_DIST between two snapshots snaps
 //     to the newer one (streaming load, ladder, scripted move) instead of
 //     sliding the puppet across the level.
@@ -27,10 +31,11 @@
 #define COOP_INTERP_BUFFER        8     // snapshots kept per remote player
 #define COOP_INTERP_DELAY_MS      100   // jitter-buffer playback delay
 #define COOP_INTERP_MAX_EXTRAP_MS 150   // stop extrapolating after this
+#define COOP_INTERP_MIN_GAP_MS    15    // 8 snapshots must span more than the delay
+#define COOP_INTERP_SILENCE_MS    2000  // must stay below COOP_RELAY_TIMEOUT_MS
 #define COOP_INTERP_TELEPORT_DIST 800.0f // UE3 units (~8 m); larger = teleport
 
 typedef struct CoopInterpSnapshot {
-    unsigned int    seq;
     unsigned int    recv_ms;
     CoopPlayerState state;
 } CoopInterpSnapshot;
@@ -62,7 +67,5 @@ int coop_interp_sample(const CoopInterp* it, int slot, unsigned int now_ms, Coop
 
 // Forgets a player (disconnect / slot reuse).
 void coop_interp_remove(CoopInterp* it, int slot);
-
-int coop_interp_active_count(const CoopInterp* it);
 
 #endif // COOP_INTERP_H

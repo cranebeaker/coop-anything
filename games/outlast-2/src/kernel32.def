@@ -5,6 +5,7 @@ EXPORTS
     CreateThread
     DisableThreadLibraryCalls
     ExitProcess
+    FlushInstructionCache
     GetCurrentProcessId
     GetLocalTime
     GetModuleFileNameA
@@ -12,6 +13,7 @@ EXPORTS
     GetProcAddress
     GetStdHandle
     GetSystemDirectoryA
+    GetTickCount
     LoadLibraryA
     SetFilePointer
     Sleep
