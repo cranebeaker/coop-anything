@@ -432,6 +432,8 @@ static void handle_client_packet(CoopRelay* r, const void* data, int len,
     case COOP_PKT_LEAVE:
         if (((const CoopLeave*)data)->slot == COOP_HOST_SLOT) r->slot = -1; // keep asking: it may restart
         break;
+    default: // states: late ones from a host that is gone would make the next host's look old
+        if (r->slot < 0) return;
     }
     if (r->sink)
         r->sink(r->sink_user, data, len, from, -1);

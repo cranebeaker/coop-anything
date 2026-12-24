@@ -429,6 +429,8 @@ Fixed after a review, each with a test that fails without the fix:
 - **Hits** (`coop_game_send_message`, `message`), host to one client or all: resent until
   acknowledged, once, in order. They have their own queue, so a client that joins later, or was
   dropped, never gets old ones, and world events that wait do not hold them up.
+- Fixed on the way: a late packet from a host that had said goodbye froze everything from the next
+  host for 2 s. A client without a connection now ignores player and enemy states.
 - **Reviving** uses world event kind 4. The host refuses one about someone other than its sender.
 
 `tests/run.bat`: **PASS, 61 groups**; enemies and hits over 20 to 25% loss with reordering.

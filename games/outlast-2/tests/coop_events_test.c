@@ -531,15 +531,18 @@ static void test_enemies(void)
     coop_game_stop(&g_game[0]);
     run_ms(150);
     calls = g_world[1].seen_calls;
-    run_ms(500);
+    run_ms(300);
     CHECK(g_world[1].seen_calls == calls);
 
-    // Started again at once: its lists count from 1 again, but the client need not wait.
+    CHECK(g_game[1].enemies.active == 0); // nor does one of its lists that comes late
+
+    // Started again at once: its lists count from 1 again, but the client need not wait
+    // for the 2 s of silence (150 + 300 + 1400 ms here).
     CoopGameCalls c = h_calls;
     h->horde_count = 2;
     CHECK(coop_game_start(&g_game[0], &c, 1, LOOPBACK_IP, g_host_addr.port, "") == 0);
     g_game[0].level = 77;
-    run_ms(1100); // the client asks every second
+    run_ms(1400); // the client asks every second
     CHECK(g_world[1].seen_calls > calls && g_world[1].seen_count == 2);
     end();
 }
