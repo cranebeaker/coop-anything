@@ -163,8 +163,8 @@ if ($Role -eq 'host') {
 } elseif ($Role) { Write-Host "You will join:  $Address" }
 else {
   Write-Host 'Your friend needs to install it too. Then start Outlast 2 from Steam and choose CO-OP in the main menu:'
-  Write-Host '  HOST A GAME    then send your friend the invite'
-  Write-Host '  JOIN A FRIEND  with the invite your friend sent you'
+  Write-Host '  Host a Game    then send your friend the invite'
+  Write-Host '  Join a Friend  with the invite your friend sent you'
 }
 Write-Host 'The friend who joins is moved to the host''s checkpoint. If Windows asks about the firewall, allow it.'
 exit 0

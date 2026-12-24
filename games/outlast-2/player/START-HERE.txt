@@ -11,14 +11,14 @@ BOTH PLAYERS, ONCE
  4. Double-click Outlast2-Coop-Setup.bat and choose 1 (Install).
 
 HOST (first)
- 5. Start the game. Main menu > CO-OP > HOST A GAME.
+ 5. Start the game. Main menu > CO-OP > Host a Game.
  6. Choose the address: your VPN (or home network, if in the same house).
- 7. COPY INVITE, and send it to your friend in a chat.
- 8. START HOSTING, then Continue or New Game.
+ 7. Copy Invite, and send it to your friend in a chat.
+ 8. Start Hosting, then Continue or New Game.
 
 FRIEND (once the host is in the game)
- 9. Copy the invite. Main menu > CO-OP > JOIN A FRIEND.
-10. PASTE INVITE, then JOIN. You are taken to the host.
+ 9. Copy the invite. Main menu > CO-OP > Join a Friend.
+10. Paste Invite, then Join. You are taken to the host.
 
 Do steps 5 to 10 each time you play. Address and password are remembered.
 If Windows asks about the firewall: allow it, for the network you use.

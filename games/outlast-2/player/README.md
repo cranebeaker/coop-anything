@@ -32,16 +32,16 @@ Connect the VPN on both PCs, then start Outlast 2 from Steam.
 
 **Host:**
 
-1. In the main menu choose **CO-OP**, then **HOST A GAME**.
+1. In the main menu choose **CO-OP**, then **Host a Game**.
 2. Choose the address your friend can reach: the VPN's, or your home network's if you are in the same house.
-3. Choose **COPY INVITE** and paste it to your friend in a chat.
-4. Choose **START HOSTING**, then **Continue** or **New Game** as usual.
+3. Choose **Copy Invite** and paste it to your friend in a chat.
+4. Choose **Start Hosting**, then **Continue** or **New Game** as usual.
 
 **Friend**, once the host is in the game:
 
 1. Copy the invite from the chat.
-2. In the main menu choose **CO-OP**, then **JOIN A FRIEND**.
-3. Choose **PASTE INVITE**, then **JOIN**. You are taken to the host.
+2. In the main menu choose **CO-OP**, then **Join a Friend**.
+3. Choose **Paste Invite**, then **Join**. You are taken to the host.
 
 If Windows Firewall asks about the game, tick the network you use and choose **Allow access**. A VPN often counts as a
 public network.
@@ -80,7 +80,7 @@ Otherwise open `outlast2_coop.log` in the game folder, under `Binaries\Win64`, a
 | `joining`, then nothing | Old or wrong invite, host not in the game yet, VPN off, or firewall. In Windows' "Allow an app through firewall", allow Outlast2 on the host's PC. |
 | `the host has another version of the mod` | You and the host need the same download. Get the newest one, then run the setup and choose **Install** on both PCs. |
 | `wrong password` | The password is not the same on both PCs. The host copies a new invite, the friend pastes it. |
-| `cannot listen` | The host's address changed (is the VPN on?), or another program uses the port. Restart the game, choose the address again in **HOST A GAME** and send a new invite. |
+| `cannot listen` | The host's address changed (is the VPN on?), or another program uses the port. Restart the game, choose the address again in **Host a Game** and send a new invite. |
 | `outlast2_coop.ini ...` | The settings file is damaged. Close the game, delete `outlast2_coop.ini` in the same folder, and set up co-op in the menu again. |
 | no `[COOP]` line | Co-op was not started, or no level has loaded. Choose **CO-OP** in the main menu again. |
 
