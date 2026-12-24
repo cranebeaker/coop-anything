@@ -3,6 +3,7 @@ EXPORTS
     CloseHandle
     CreateFileA
     CreateThread
+    DeleteFileA
     DisableThreadLibraryCalls
     ExitProcess
     FlushInstructionCache
@@ -17,6 +18,7 @@ EXPORTS
     GetSystemDirectoryA
     GetTickCount
     LoadLibraryA
+    MoveFileExA
     ReadFile
     SetEnvironmentVariableA
     SetFilePointer

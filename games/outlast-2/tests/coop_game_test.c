@@ -327,6 +327,30 @@ static void test_password(void)
     }
 }
 
+static void test_make_password(void)
+{
+    static const char allowed[] = "abcdefghjkmnpqrstuvwxyz23456789"; // 31
+    static int seen[128];
+    char p[COOP_PASSWORD_MAX + 2];
+    int other = 0;
+    p[9] = 'x';
+    CHECK(coop_auth_make_password(p, 8) == 0 && p[8] == '\0' && p[9] == 'x');
+    CHECK(coop_auth_make_password(p, 0) == -1 && p[0] == '\0');
+    CHECK(coop_auth_make_password(p, COOP_PASSWORD_MAX + 1) == -1 && p[0] == '\0');
+
+    for (int i = 0; i < 5000; i++) {
+        CHECK(coop_auth_make_password(p, COOP_PASSWORD_MAX) == 0 && p[COOP_PASSWORD_MAX] == '\0');
+        for (int k = 0; k < COOP_PASSWORD_MAX; k++) seen[p[k] & 127]++;
+    }
+    // 10161 of each on average, give or take 100. Without the unbiased draw the first ones get 11074.
+    for (int i = 0; allowed[i]; i++) {
+        CHECK(seen[allowed[i]] > 9561 && seen[allowed[i]] < 10761);
+        seen[allowed[i]] = 0;
+    }
+    for (int i = 0; i < 128; i++) other += seen[i];
+    CHECK(other == 0);
+}
+
 // Someone on the network records everything a client sends, and tries to use it.
 static void test_password_on_the_wire(void)
 {
@@ -530,6 +554,7 @@ void test_entry(void)
     RUN(test_levels_and_death);
     RUN(test_never_shows_itself);
     RUN(test_password);
+    RUN(test_make_password);
     RUN(test_password_on_the_wire);
     RUN(test_other_version);
     RUN(test_environment);
