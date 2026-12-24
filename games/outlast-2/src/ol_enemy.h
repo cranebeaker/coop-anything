@@ -241,9 +241,9 @@ static void EnemiesPickTargets(BYTE* const* heroes, int count)
             if (!best || d < bestD) { best = alive[k]; bestD = d; }
             if (alive[k] == now) nowD = d;
         }
-        BYTE activity = bot[BOT_ACTIVITY_OFF];
-        if (nowD >= 0 && (best == now || bestD > nowD * ENEMY_SWITCH_RATIO || activity == 7 || activity >= 9 ||
-                          pawn[OLPAWN_SPECIAL_OFF])) continue;
+        int busy = bot[BOT_ACTIVITY_OFF] == 7 || bot[BOT_ACTIVITY_OFF] >= 9 || pawn[OLPAWN_SPECIAL_OFF];
+        if (now && now == heroes[0] && busy) continue;       /* also when it just died or went down: a killing scene still plays */
+        if (nowD >= 0 && (best == now || bestD > nowD * ENEMY_SWITCH_RATIO || busy)) continue;
         *(BYTE**)(bot + BOT_TARGET_OFF) = n ? best : heroes[0];   /* nobody left: as in the game, which has only this one */
     }
 }
