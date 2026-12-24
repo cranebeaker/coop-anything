@@ -20,6 +20,7 @@
 #define COOP_REVIVE_DISTANCE     150.0f
 #define COOP_REVIVE_SLACK        50.0f  // the down player sees the helper a little late
 #define COOP_REVIVE_REPEAT_MS    1000
+#define COOP_REVIVE_GRACE_MS    5000    // lag or a loading hitch: a friend out of sight this long still counts
 
 // CoopReviveStatus.state
 #define COOP_REVIVE_UP    0
@@ -45,9 +46,11 @@ typedef struct CoopReviveStatus {
 
 typedef struct CoopReviveInput {
     const void* hero;                   // identity of the living local hero, NULL = none or dead
+    int         dead;                   // hero = NULL because it died, not because a level loads
     float       pos[3];
     int         hold;                   // the button is held
-    struct { int present; float pos[3]; } peer[COOP_MAX_PLAYERS];   // present = connected, in the same level
+    // present = seen in this level right now; left = said goodbye, will not be back in a moment
+    struct { int present, left; float pos[3]; } peer[COOP_MAX_PLAYERS];
 } CoopReviveInput;
 
 typedef struct CoopRevive {
@@ -55,9 +58,10 @@ typedef struct CoopRevive {
     unsigned int     bleed_ms;
     CoopReviveStatus me;
     CoopReviveInput  in;                // latest
-    unsigned int     down_ms, help_ms, protect_ms, dead_ms, changed_ms, sent_ms;
+    unsigned int     down_ms, help_ms, protect_ms, dead_ms, changed_ms, sent_ms, hero_ms;
     int              being_helped, is_protected, unsent;
-    struct { int known; CoopReviveStatus status; unsigned int ms; } peer[COOP_MAX_PLAYERS];
+    // here = present, or was within the grace time: its last status and place still count
+    struct { int known, here; CoopReviveStatus status; unsigned int ms, seen_ms; } peer[COOP_MAX_PLAYERS];
 } CoopRevive;
 
 void coop_revive_init(CoopRevive* r);

@@ -26,6 +26,7 @@ static void on_packet(void* user, const void* packet, int len, const CoopNetAddr
         // Our own, from before our address changed and the host gave us a new slot.
         if (!g->relay.is_host && ((const CoopPlayerState*)packet)->slot == g->relay.slot) return;
         coop_interp_push(&g->interp, (const CoopPlayerState*)packet, g->relay.now_ms);
+        g->left[((const CoopPlayerState*)packet)->slot] = 0;
     } else if (((const CoopPacketHeader*)packet)->type == COOP_PKT_ENEMY_STATE) {
         coop_enemies_push(&g->enemies, (const CoopEnemyPacket*)packet, g->relay.now_ms);
     } else if (((const CoopPacketHeader*)packet)->type == COOP_PKT_LEAVE) {
@@ -33,7 +34,11 @@ static void on_packet(void* user, const void* packet, int len, const CoopNetAddr
         if (left == COOP_HOST_SLOT) { // the session is over
             coop_interp_reset(&g->interp);
             coop_enemies_reset(&g->enemies);
-        } else coop_interp_remove(&g->interp, left);
+            for (int i = 0; i < COOP_MAX_PLAYERS; i++) g->left[i] = 1;
+        } else {
+            coop_interp_remove(&g->interp, left);
+            g->left[left] = 1;
+        }
     }
 }
 
@@ -70,6 +75,7 @@ int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         g->puppets[i] = NULL;
         g->spawn_failed[i] = 0;
+        g->left[i] = 0;
     }
     g->last_send_ms = g->last_enemy_ms = calls->now_ms(calls->user);
     g->level = 0;

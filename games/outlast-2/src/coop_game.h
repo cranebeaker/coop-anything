@@ -58,6 +58,7 @@ typedef struct CoopGame {
     void*         puppets[COOP_MAX_PLAYERS];
     unsigned int  spawn_failed_ms[COOP_MAX_PLAYERS];
     int           spawn_failed[COOP_MAX_PLAYERS];
+    int           left[COOP_MAX_PLAYERS]; // said goodbye; 0 again once heard from. Silence is not leaving.
     unsigned int  last_send_ms;
     unsigned int  last_enemy_ms;
     unsigned int  level;       // of the local hero, also while it is dead: enemies stay in step

@@ -151,7 +151,9 @@ static uintptr_t Hook_HeroDamage(BYTE* hero, int amount, BYTE* attacker, const v
         if (IsFinalHit(hero, amount, params)) g_finalHit = hero;    /* stays so: the game may take a second to act on it */
         if (coop_revive_shielded(&g_revive) && g_finalHit != hero) return 0;
     }
-    return g_originalHeroDamage(hero, amount, attacker, params, dir);
+    uintptr_t result = g_originalHeroDamage(hero, amount, attacker, params, dir);
+    if (g_finalHit == hero && *(float*)(hero + HERO_PRECISE_HEALTH_OFF) > 0.0f) g_finalHit = NULL;   /* the game refused it, in a cutscene for one */
+    return result;
 }
 
 static const BYTE kHeroDeathPrologue[14] = {
@@ -227,7 +229,7 @@ static void ReviveTick(void)
     unsigned int now = GetTickCount();
     BYTE* hero = Hero();
     memset(&in, 0, sizeof(in));
-    if (hero && IsDead(hero)) hero = NULL;
+    if (hero && IsDead(hero)) { hero = NULL; in.dead = 1; }
     BYTE* pc = hero ? HeroController(hero) : NULL;
     if (pc) {
         in.hero = hero;
@@ -236,6 +238,7 @@ static void ReviveTick(void)
     }
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         BYTE* puppet = (BYTE*)g_game.puppets[i];
+        in.peer[i].left = g_game.left[i];
         if (!puppet || !ActorListed(World(), puppet) || !IsPuppet(puppet)) continue;
         in.peer[i].present = 1;
         memcpy(in.peer[i].pos, puppet + ACTOR_LOCATION_OFF, sizeof(in.peer[i].pos));
@@ -414,12 +417,131 @@ static void ReviveAloneTest(BYTE* hero, BYTE* body, const FVec* home, DWORD ms)
     case 13: if (!IsDead(hero) && t < 1000) break;
         ReviveCheck("a scripted kill stays a death", hero != first && IsDead(hero)); first = hero; next = 1; break;
     case 14: if ((hero == first || t < 8700) && t < 12000) break;    /* a new hero notices damage only after 1.1 s */
+        {
+            BYTE mode = hero[OLPAWN_LOCOMOTION_OFF];
+            hero[OLPAWN_LOCOMOTION_OFF] = 10;                /* in a bed: the game refuses all damage */
+            HitBy(hero, 6);
+            hero[OLPAWN_LOCOMOTION_OFF] = mode;
+            ReviveCheck("a scripted hit the game refused is forgotten", !g_finalHit && HealthOf(hero) > 1);
+        }
         Hurt(hero); next = 1; break;
     case 15: if (t < 500) break;
         ReviveCheck("down before the scripted kill", hero != first && g_revive.me.state == COOP_REVIVE_DOWN);
         HitBy(hero, 6); Hurt(hero); next = 1; break;
     case 16: if (!IsDead(hero) && t < 1000) break;
         ReviveCheck("a scripted kill also kills someone who is down", IsDead(hero));
+        ReviveDone(); next = 1; break;
+    }
+    if (next) { step++; at = ms; }
+}
+
+// Two copies with tools/chaos between them, which cuts the line when this log asks for it.
+// "revlag": the client is out of sight for a moment, first while the host waits, then in the
+// middle of a revive. "revgone": it is gone for good while the host is down; later the client
+// is down itself when its level changes.
+static void ReviveCutLine(int ms)
+{
+    Line l;
+    l.n = 0;
+    put(&l, "[TEST] cut the line for ms="); put_int(&l, ms);
+    log_line(&l);
+}
+
+static void ReviveLagTest(BYTE* hero, DWORD ms)
+{
+    static int step = 0, gap = 0;
+    static DWORD at = 0;
+    DWORD t = ms - at;
+    int host = g_game.relay.is_host, other = host ? 1 : 0, next = 0, state = g_revive.me.state;
+    BYTE* friend_ = (BYTE*)g_game.puppets[other];
+    BYTE* pc = HeroController(hero);
+    if (!pc) return;
+    if (!friend_ && step) gap = 1;
+    if (host) switch (step) {
+    case 0: if (!friend_ || !g_revive.peer[other].known || t < 4000) break;
+        Hurt(hero); ReviveCutLine(3500); next = 1; break;
+    case 1: if ((!gap || !friend_ || t < 2000) && t < 9000) break;
+        ReviveNote("friend back after ms", (int)t);
+        ReviveCheck("still down after the friend was out of sight", gap && friend_ && state == COOP_REVIVE_DOWN && !IsDead(hero)); next = 1; break;
+    case 2: if (state == COOP_REVIVE_DOWN && t < 9000) break;
+        ReviveCheck("and revived afterwards", state == COOP_REVIVE_UP && !IsDead(hero)); next = 1; break;
+    case 3: if (t < 3500) break;
+        Hurt(hero); next = 1; break;
+    case 4: if (!g_revive.being_helped && t < 5000) { break; }
+        ReviveCheck("being revived again", g_revive.being_helped); next = 1; break;
+    case 5: if (t < 1000) break;
+        ReviveCutLine(3500); gap = 0; next = 1; break;
+    case 6: if (state == COOP_REVIVE_DOWN && t < 9000) break;
+        ReviveNote("up or dead after ms", (int)t);
+        ReviveCheck("a revive goes on through a gap", gap && state == COOP_REVIVE_UP && !IsDead(hero)); next = 1; break;
+    case 7: if ((!friend_ || t < 1500) && t < 8000) break;
+        ReviveCheck("the friend is back", friend_ && !IsDead(hero)); ReviveDone(); next = 1; break;
+    } else switch (step) {
+    case 0: if (!coop_revive_peer_down(&g_revive, other) || !friend_) break;
+        MovePuppet(hero, (const FVec*)(friend_ + ACTOR_LOCATION_OFF), (const FRot*)(hero + ACTOR_ROTATION_OFF)); next = 1; break;
+    case 1: if (!gap || !friend_) break;
+        ReviveCheck("the host is still down", coop_revive_peer_down(&g_revive, other)); next = 1; break;
+    case 2: case 4:
+        pc[PC_USE_BUTTON_OFF] = 1;
+        if (coop_revive_peer_down(&g_revive, other) && t < 12000) break;
+        pc[PC_USE_BUTTON_OFF] = 0;
+        ReviveCheck("client sees the host up", g_revive.peer[other].status.state == COOP_REVIVE_UP);
+        if (step == 4) ReviveDone();
+        next = 1; break;
+    case 3: if (coop_revive_peer_down(&g_revive, other)) next = 1;
+        break;
+    }
+    if (next) { step++; at = ms; }
+}
+
+static void ReviveGoneTest(BYTE* hero, DWORD ms)
+{
+    static int step = 0;
+    static DWORD at = 0;
+    static BYTE* first;
+    DWORD t = ms - at;
+    int host = g_game.relay.is_host, other = host ? 1 : 0, next = 0, state = g_revive.me.state;
+    BYTE* friend_ = (BYTE*)g_game.puppets[other];
+    BYTE* pc = HeroController(hero);
+    if (!pc) return;
+    if (host) switch (step) {
+    case 0: if (!friend_ || !g_revive.peer[other].known || t < 4000) break;
+        first = hero; Hurt(hero); ReviveCutLine(9000); next = 1; break;
+    case 1: if (!IsDead(hero) && t < 12000) break;
+        ReviveNote("dead after ms", (int)t);
+        ReviveCheck("dies soon after the friend is lost, not at once", IsDead(hero) && t > 5500 && t < 9000); next = 1; break;
+    case 2: if (hero == first && t < 10000) break;
+        if (hero != first && state != COOP_REVIVE_UP && t < 10000) break;   /* this test runs before ReviveTick */
+        ReviveCheck("respawned without the friend", hero != first && state == COOP_REVIVE_UP && !g_held.hero); next = 1; break;
+    case 3: if ((!friend_ || t < 1000) && t < 9000) break;
+        ReviveCheck("the friend is back", friend_ && state == COOP_REVIVE_UP); next = 1; break;
+    case 4: if (!coop_revive_peer_down(&g_revive, other) && t < 9000) break;
+        ReviveCheck("host sees the client down", coop_revive_peer_down(&g_revive, other)); next = 1; break;
+    case 5: if (coop_revive_peer_down(&g_revive, other) && t < 9000) break;
+        ReviveCheck("and no longer after its level changed", !coop_revive_peer_down(&g_revive, other) && !IsDead(hero)); ReviveDone(); next = 1; break;
+    } else switch (step) {
+    case 0: if (coop_revive_peer_down(&g_revive, other)) next = 1;
+        break;
+    case 1: if (friend_ || t < 3000) break;
+        next = 1; break;
+    case 2: if (!friend_ || g_revive.peer[other].status.state != COOP_REVIVE_UP || !g_revive.peer[other].known || t < 1000) break;
+        next = 1; break;
+    case 3: if (t < 2500) break;
+        Hurt(hero); next = 1; break;
+    case 4: if (t < 1000) break; {
+        WORD wide[64];
+        FStr cmd = Wide("open Crash_Persistent#CP_BF_BurntForestStart", wide, 64), result = { NULL, 0, 0 };   /* as ol_world.h follows a friend */
+        ReviveCheck("client is down", state == COOP_REVIVE_DOWN && !IsDead(hero));
+        first = hero;
+        VTBL_CALL(fn_ConsoleCommand, pc, CONSOLE_COMMAND_VTBL)(pc, &result, &cmd, 0);
+        next = 1; break; }
+    case 5: if ((hero == first || t < 3000) && t < 12000) break;
+        ReviveNote("health on the new level", HealthOf(hero));
+        ReviveCheck("up on the new level", hero != first && !IsDead(hero) && state == COOP_REVIVE_UP && HealthOf(hero) > 1);
+        ReviveCheck("and free to move", !g_held.hero && !pc[PC_IGNORE_MOVE_OFF] && !(*(DWORD*)(hero + HERO_FLAGS_OFF) & (HERO_FORCED_CROUCH | HERO_GHOST)));
+        next = 1; break;
+    case 6: if (t < 9000) break;
+        ReviveCheck("still fine later", !IsDead(hero) && state == COOP_REVIVE_UP);
         ReviveDone(); next = 1; break;
     }
     if (next) { step++; at = ms; }

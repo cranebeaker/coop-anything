@@ -1112,7 +1112,7 @@ within about 150 units for 4 s. Nobody left standing = normal death at once. Tes
 
 OBSERVED: down instead of dead, crouched, letting go starts over, up after 4 s, walks again, dies when the time is up
 (3 s test timer), respawned; the same between two copies; a real enemy's hit puts the hero down and it is then left alone.
-Not checked in the game: the full 30 s, a disconnect or map change while down (rules tests only), running out of air.
+Not checked in the game: the full 30 s, running out of air.
 Known: bleeding goes on after a revive, and holding use near a door may also work the door.
 
 DERIVED (disassembly) unless marked.
@@ -1138,6 +1138,17 @@ DERIVED (disassembly) unless marked.
 - bIsGhost (hero+0x68CC, 0x100000) makes enemies ignore the hero.
 - One line of text: 0xF0E920 (hud, type 3, priority 0, FString*, seconds). OBSERVED on screen; it goes away by itself.
   OBSERVED: ShowSubtitle (0xF2E9D0) showed nothing; DERIVED: the HUD update overwrites it every frame.
+
+Lost connections while down:
+- A puppet goes after 2 s of silence. A friend out of sight still counts for 5 s (COOP_REVIVE_GRACE_MS) with their last
+  status and position, so a short gap neither kills a downed player nor stops a revive. A friend known to be dead or down
+  ends it at once, and so does a goodbye (LEAVE packet, `coop_game.left[]`). A crash sends no goodbye: 5 s after the puppet goes.
+- A hero that is missing because of a level load is not reported as dead (up to 5 s).
+- g_finalHit is cleared when the hero still has health after the hit (locomotion modes 8 and 10 refuse damage).
+- In-game tests: `revlag` and `revgone` need two copies with a relay that cuts the line when the host logs
+  "cut the line for ms=N": see tools/chaos.
+- OBSERVED (gone4.txt): both cases pass: a disconnect while down, and a level change while down
+  (`open Crash_Persistent#CP_BF_BurntForestStart`, the way ol_world.h does it).
 
 ### 16.12 Shared doors, story, checkpoints and keys (src/ol_world.h, 2026-12-24)
 

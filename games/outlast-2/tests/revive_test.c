@@ -13,7 +13,7 @@ typedef struct { int used, from, to; unsigned int due; CoopReviveStatus s; } Pac
 
 static CoopRevive c[3];
 static CoopReviveInput in[3];
-static int cut[3], got_up[3], died[3], went_down[3], n, loss, repeat, delay;
+static int cut[3], got_up[3], died[3], went_down[3], n, loss, repeat, delay, silent, loading;
 static unsigned int now, rng;
 static Packet pipe[PIPE];
 static int hero_id[3];
@@ -22,7 +22,7 @@ static unsigned int rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng <
 
 static void setup(int players, unsigned int start)
 {
-    n = players; now = start; rng = 12345; loss = repeat = delay = 0;
+    n = players; now = start; rng = 12345; loss = repeat = delay = silent = loading = 0;
     memset(in, 0, sizeof(in)); memset(pipe, 0, sizeof(pipe));
     for (int i = 0; i < 3; i++) {
         coop_revive_init(&c[i]);
@@ -32,6 +32,7 @@ static void setup(int players, unsigned int start)
     }
 }
 
+// silent = 1: a cut player says no goodbye. loading = 1: a missing hero did not die.
 static void post(int from, int to, const CoopReviveStatus* s)
 {
     for (int i = 0; i < PIPE; i++) if (!pipe[i].used) {
@@ -58,8 +59,10 @@ static void step(void)
         CoopReviveStatus s;
         for (int j = 0; j < n; j++) {
             in[i].peer[j].present = i != j && !cut[i] && !cut[j];
-            for (int k = 0; k < 3; k++) in[i].peer[j].pos[k] = in[j].pos[k];
+            in[i].peer[j].left = !silent && (cut[i] || cut[j]);
+            for (int k = 0; k < 3; k++) in[i].peer[j].pos[k] = in[i].peer[j].present ? in[j].pos[k] : 9999.0f;
         }
+        in[i].dead = !in[i].hero && !loading;
         int what = coop_revive_tick(&c[i], i, &in[i], now);
         got_up[i] += what == COOP_REVIVE_GOT_UP;
         if (what == COOP_REVIVE_DIE) { died[i]++; CHECK(coop_revive_lethal(&c[i], now) == COOP_LETHAL_DIE); in[i].hero = NULL; }
@@ -320,13 +323,66 @@ static void test_next_player_in_a_slot(void)
     setup(1, 1000); run(500);
     coop_revive_receive(&c[0], 1, &up, 0, now);
     CHECK(c[0].peer[1].known && hurt(0) == COOP_LETHAL_DIE);
+    // One who crashed says no goodbye: forgotten after a while.
+    setup(2, 1000); silent = 1; run(500); hurt(1); run(200); cut[1] = 1;
+    run(COOP_REVIVE_GRACE_MS - 200);
+    CHECK(coop_revive_peer_down(&c[0], 1));
+    run(400);
+    CHECK(!c[0].peer[1].known);
     // One side loses sight for a moment, the other notices nothing: known again within seconds.
     setup(2, 1000); run(10000);
-    in[0].peer[1].present = 0;
+    in[0].peer[1].present = 0; in[0].peer[1].left = 1;
     coop_revive_tick(&c[0], 0, &in[0], now);
     CHECK(!c[0].peer[1].known);
     run(3 * COOP_REVIVE_REPEAT_MS + 200);
     CHECK(c[0].peer[1].known && hurt(0) == COOP_LETHAL_DOWN);
+}
+
+static void test_friend_out_of_sight(void)
+{
+    // Nobody helps yet: still down after a gap, and can be revived afterwards.
+    setup(2, 1000); silent = 1; run(500); hurt(0); run(1000);
+    cut[1] = 1; run(COOP_REVIVE_GRACE_MS - 200);
+    CHECK(c[0].me.state == COOP_REVIVE_DOWN && !died[0]);
+    cut[1] = 0; in[1].hold = 1; run(4400);
+    CHECK(got_up[0] == 1 && !died[0]);
+    // The gap falls into a revive, at any moment of it: it never ends in a death.
+    for (unsigned int into = 100; into < COOP_REVIVE_HOLD_MS; into += 300) {
+        setup(2, 1000); silent = 1; run(500); hurt(0); in[1].hold = 1; run(into);
+        cut[1] = 1; run(4000); cut[1] = 0; run(5000);
+        CHECK(got_up[0] == 1 && !died[0]);
+    }
+    // the same just before the 30 s are over
+    setup(2, 1000); silent = 1; run(500); hurt(0); run(COOP_REVIVE_BLEED_MS - 4600); in[1].hold = 1; run(1000);
+    cut[1] = 1; run(2500); cut[1] = 0; run(2000);
+    CHECK(got_up[0] == 1 && !died[0]);
+    // A lethal hit during the gap, or just after it.
+    setup(2, 1000); silent = 1; run(10000); cut[1] = 1; run(2000);
+    CHECK(hurt(0) == COOP_LETHAL_DOWN);
+    setup(2, 1000); silent = 1; run(10000); cut[1] = 1; run(4000); cut[1] = 0; run(STEP);
+    CHECK(hurt(0) == COOP_LETHAL_DOWN);
+    // Not back in time: over, and no earlier. Also for a hit that comes later.
+    setup(2, 1000); silent = 1; run(500); hurt(0); cut[1] = 1; run(COOP_REVIVE_GRACE_MS - 100);
+    CHECK(!died[0]);
+    run(300);
+    CHECK(died[0] == 1);
+    setup(2, 1000); silent = 1; run(500); cut[1] = 1; run(COOP_REVIVE_GRACE_MS + 100);
+    CHECK(hurt(0) == COOP_LETHAL_DIE);
+    // A goodbye, a death or a fall ends it at once.
+    setup(2, 1000); run(500); hurt(0); run(200); cut[1] = 1; run(2 * STEP);
+    CHECK(died[0] == 1);
+    setup(2, 1000); silent = 1; run(500); hurt(0); run(200); in[1].hero = NULL; run(3 * STEP);
+    CHECK(died[0] == 1);
+    setup(2, 1000); silent = 1; run(500); hurt(0); run(200); hurt(1); run(3 * STEP);
+    CHECK(died[0] == 1);
+    // The friend's level loads for a second: not a death. For too long: it is.
+    setup(2, 1000); loading = 1; run(500); hurt(0); in[1].hold = 1; run(1000);
+    in[1].hero = NULL; run(1000);
+    CHECK(!died[0] && c[1].me.state == COOP_REVIVE_UP && c[1].me.target == COOP_SLOT_NONE);
+    in[1].hero = &hero_id[2]; run(4400);
+    CHECK(got_up[0] == 1);
+    setup(2, 1000); loading = 1; run(500); hurt(0); in[1].hero = NULL; run(COOP_REVIVE_GRACE_MS + 200);
+    CHECK(died[0] == 1);
 }
 
 static void test_bad_messages(void)
@@ -418,7 +474,7 @@ static void test_bad_network(void)
     int ups = 0, deaths = 0, downs = 0;
     for (unsigned int seed = 1; seed <= 60; seed++) {
         setup(3, seed * 977u); rng = seed * 2654435761u;
-        loss = 40; repeat = 1; delay = 900;
+        loss = 40; repeat = 1; delay = 900; silent = seed & 1;
         run(3000);
         for (int k = 0; k < 400; k++) {
             int i = rnd() % 3;
@@ -463,6 +519,7 @@ void test_entry(void)
     RUN(test_level_change_while_down);
     RUN(test_late_and_repeated_messages);
     RUN(test_next_player_in_a_slot);
+    RUN(test_friend_out_of_sight);
     RUN(test_bad_messages);
     RUN(test_clock_wrap);
     RUN(test_told_to_die_but_alive);

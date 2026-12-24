@@ -155,17 +155,18 @@ static void test_leave_and_return(void)
     CHECK(g_client_fake.removes == 1);
     run_ms(20, 0);
     CHECK(g_host_fake.live == 0 && g_host_fake.removes == 1);
+    CHECK(g_host.left[1]);
     CHECK(coop_relay_player_count(&g_host.relay) == 0);
 
     CHECK(start_client(port) == 0);
     run_ms(500, 1);
-    CHECK(g_host_fake.live == 1 && g_host_fake.spawns == 2);
+    CHECK(g_host_fake.live == 1 && g_host_fake.spawns == 2 && !g_host.left[1]);
 
     // A crash or a hang (level load) says nothing: silence removes the puppet.
     run_ms(COOP_INTERP_SILENCE_MS - 500, 0);
     CHECK(g_host_fake.live == 1);
     run_ms(1000, 0);
-    CHECK(g_host_fake.live == 0 && g_host_fake.removes == 2);
+    CHECK(g_host_fake.live == 0 && g_host_fake.removes == 2 && !g_host.left[1]);
     run_ms(COOP_RELAY_TIMEOUT_MS, 0);
     CHECK(coop_relay_player_count(&g_host.relay) == 0);
     run_ms(2500, 1); // it was a hang: the same session carries on

@@ -754,6 +754,7 @@ static int CoopTick(void)
 //   anims   a second OLHero goes through every state a player can be in, see ol_anim.h
 //   life    two copies: the client destroys its puppet, dies, reloads and changes map; the host watches
 //   revive  the hero goes down, is revived, and dies when nobody comes; alone or with two copies, see ol_revive.h
+//   revlag, revgone  two copies with a line that gets cut while someone is down, see ol_revive.h
 //   hunted  a real enemy attacks a weak hero whose friend is near; needs a map with an enemy
 #include "ol_life.h"
 #define PHYS_FALLING 2
@@ -811,7 +812,7 @@ static void TestStep(BYTE* hero)
         if (StrEq(test, "life")) { g_wldOff = 1; return; }  /* it wants the players in different chapters */
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
         if (StrEq(test, "anims") && AnimPair()) { log_write("[TEST] anims: two copies"); return; }
-        if ((StrEq(test, "revive") && AnimPair()) || StrEq(test, "hunted")) return;
+        if ((StrEq(test, "revive") && AnimPair()) || StrEq(test, "hunted") || StrEq(test, "revlag") || StrEq(test, "revgone")) return;
         log_write("[TEST] spawning a second OLHero");
         g_puppet = SpawnPuppet(hero, &home, (FRot*)(hero + ACTOR_ROTATION_OFF));
         put(&l, "[TEST] spawn returned 0x"); put_hex(&l, (uintptr_t)g_puppet, 16);
@@ -827,6 +828,8 @@ static void TestStep(BYTE* hero)
     if (StrEq(test, "enemymap")) { EnemyMapTest(hero, now - since); return; }
     if (StrEq(test, "anims") && AnimPair()) { AnimPairTest(hero, &home, now - since); return; }
     if (StrEq(test, "hunted")) { HuntedTest(hero, now - since); return; }
+    if (StrEq(test, "revlag")) { ReviveLagTest(hero, now - since); return; }
+    if (StrEq(test, "revgone")) { ReviveGoneTest(hero, now - since); return; }
     if (StrEq(test, "revive")) {
         if (AnimPair()) RevivePairTest(hero, now - since);
         else            ReviveAloneTest(hero, g_puppet, &home, now - since);
