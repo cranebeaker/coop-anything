@@ -214,7 +214,7 @@ Interpolation: hold 100–150 ms of buffered state, interpolate pos/vel, snap ro
 - Types: `0x01 PLAYER_STATE` (unreliable, 25 Hz), `0x02 WORLD_EVENT` (reliable, §7.12),
   `0x03 EVENT_ACK`, `0x04 ENEMY_STATE` (not used yet), `0x05 JOIN` (repeated at 1 Hz, doubles
   as keep-alive), `0x06 JOIN_ACK` (slot or "full"), `0x07 LEAVE`,
-  `0x04 ENEMY_STATE`, `0x08 MESSAGE` and `0x09 MESSAGE_ACK` (§7.14). Protocol version 5.
+  `0x04 ENEMY_STATE`, `0x08 MESSAGE` and `0x09 MESSAGE_ACK` (§7.14). Protocol version 6 (also raised when the rules change, so that different builds refuse each other).
 - Transport: single UDP socket to relay (OpenOL-Relay pattern) or direct Steam
   P2P/Spacewar relay (per `playbook/networking-steam-spacewar.md`).
 

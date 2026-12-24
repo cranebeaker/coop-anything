@@ -21,7 +21,7 @@
 #include "coop_auth.h"
 
 #define COOP_MAGIC          0x4F4C // 'OL'
-#define COOP_PROTO_VERSION  5
+#define COOP_PROTO_VERSION  6
 #define COOP_MAX_PLAYERS    8      // the host plus 7 clients
 #define COOP_HOST_SLOT      0      // clients get 1..7
 #define COOP_SLOT_NONE      0xFF
@@ -260,7 +260,7 @@ static __inline int coop_event_ok(const CoopWorldEvent* ev)
     switch (ev->kind) {
     case COOP_EVENT_DOOR:       return ev->id != 0 && ev->flags <= 7 && ev->value >= -1.0f && ev->value <= 1.0f;
     case COOP_EVENT_STORY:      return ev->id <= 255 && ev->flags <= 1;
-    case COOP_EVENT_CHECKPOINT: return ev->id <= 255 && ev->flags <= COOP_CHECKPOINT_BACK;
+    case COOP_EVENT_CHECKPOINT: return ev->id < 181 && ev->flags <= COOP_CHECKPOINT_BACK;
     case COOP_EVENT_ITEM:       return ev->id <= 255;
     case COOP_EVENT_REVIVE:     return ev->id < COOP_MAX_PLAYERS && (ev->flags & 0x0F) <= 2 &&
                                        (ev->flags >> 4 < COOP_MAX_PLAYERS || ev->flags >> 4 == 0x0F);
