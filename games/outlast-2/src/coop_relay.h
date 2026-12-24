@@ -19,7 +19,7 @@
 #include "coop_session.h"
 #include "coop_events.h"
 
-#define COOP_RELAY_MAX_PACKETS_PER_PUMP 32
+#define COOP_RELAY_MAX_PACKETS_PER_PUMP 128  // seven clients send about 250 a second: a backlog must go quickly
 #define COOP_RELAY_JOIN_INTERVAL_MS     1000
 #define COOP_RELAY_RESEND_MS            100  // unacknowledged world events
 #define COOP_RELAY_TIMEOUT_MS           5000 // 5 s of silence = gone, in both directions

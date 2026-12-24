@@ -96,6 +96,16 @@ static void test_validate(void)
     st->vel[2] = 5001.0f;    CHECK(!coop_packet_validate(raw, len));
     st->vel[2] = 0.0f;
 
+    // The receiver counts players by this number.
+    st->slot = 7;            CHECK(coop_packet_validate(raw, len));
+    st->slot = 8;            CHECK(!coop_packet_validate(raw, len));
+    st->slot = 0;
+    CoopLeave leave = { st->hdr, 7 };
+    leave.hdr.type = COOP_PKT_LEAVE;
+    CHECK(coop_packet_validate(&leave, (int)sizeof(leave)));
+    leave.slot = 255;
+    CHECK(!coop_packet_validate(&leave, (int)sizeof(leave)));
+
     CoopEventPacket pkt;
     memset(&pkt, 0, sizeof(pkt));
     pkt.hdr = st->hdr;

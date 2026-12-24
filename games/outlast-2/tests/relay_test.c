@@ -656,6 +656,33 @@ static void test_hitch_and_restart(void)
     net_stop(&t);
 }
 
+// The host's game loads for 3 s with seven friends playing on: a third of a second later (30 frames
+// a second) it must see where they are now, not where they were.
+static void test_full_backlog(void)
+{
+    static TestNet t;
+    static CoopRelay friends[COOP_MAX_PLAYERS];
+    CoopPlayerState st;
+    CHECK(net_start(&t) == 0);
+    for (int i = 1; i < COOP_MAX_PLAYERS; i++) {
+        coop_relay_init(&friends[i], 0);
+        CHECK(coop_relay_client_start(&friends[i], LOOPBACK_IP, t.host_port) == 0);
+        CHECK(coop_relay_join(&friends[i]) == 0);
+        pump_host(&t, 2, 1000);
+    }
+    CHECK(coop_relay_player_count(&t.host) == COOP_MAX_PLAYERS - 1);
+    for (int n = 1; n <= 3 * COOP_TICK_RATE; n++) {
+        fill_state(&st, 0, (float)n);
+        for (int i = 1; i < COOP_MAX_PLAYERS; i++) coop_relay_send_state(&friends[i], &st);
+    }
+    pump_host(&t, 10, 4000);
+    for (int i = 1; i < COOP_MAX_PLAYERS; i++) {
+        CHECK(t.host.session.players[i].state.pos[0] == (float)(3 * COOP_TICK_RATE));
+        coop_relay_stop(&friends[i]);
+    }
+    net_stop(&t);
+}
+
 void test_entry(void)
 {
     CHECK(coop_net_init() == 0);
@@ -675,6 +702,7 @@ void test_entry(void)
     RUN(test_authority);
     RUN(test_late_joiner_sees_motion);
     RUN(test_hitch_and_restart);
+    RUN(test_full_backlog);
     coop_net_shutdown();
     finish("outlast-2 coop relay tests");
 }

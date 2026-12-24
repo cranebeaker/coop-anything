@@ -22,7 +22,7 @@
 #include "coop_protocol.h"
 
 #define COOP_FEED_LOG    256
-#define COOP_FEED_TABLE  512  // distinct doors + story flags + 1 checkpoint
+#define COOP_FEED_TABLE  512  // the whole game has 204 doors, 82 story flags, 2 items, 8 players, 1 checkpoint
 #define COOP_ORIGIN_NONE 0xFF
 
 typedef struct CoopFeedEntry {

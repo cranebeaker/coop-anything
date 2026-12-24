@@ -1,4 +1,4 @@
-// World events, messages and enemies through a bad network: a real host and three real clients, each client behind
+// World events, messages and enemies through a bad network: a real host and three real clients (seven in the last test), each behind
 // its own proxy that drops, duplicates, delays and reorders packets. No game needed.
 // Freestanding (no CRT), like the proxy DLL. Build + run: games/outlast-2/tests/run.bat
 
@@ -7,6 +7,7 @@
 #include "bad_network.h"
 
 #define CLIENTS     3
+#define FULL        (COOP_MAX_PLAYERS - 1)
 #define DOORS       8
 #define FLAGS       12
 #define HIST        2048
@@ -25,10 +26,12 @@ typedef struct World {
     CoopEnemy      horde[COOP_ENEMY_MAX], seen[COOP_ENEMY_MAX]; // host: its enemies; client: drawn last
     int            horde_count, seen_count, seen_calls;
     int            hits[HIST], hit_count; // amounts, in the order they arrived
+    int            revives[COOP_MAX_PLAYERS]; // live ones, by the slot they are about
 } World;
 
-static World    g_world[CLIENTS + 1]; // [0] = host
-static CoopGame g_game[CLIENTS + 1];
+static World    g_world[FULL + 1]; // [0] = host
+static CoopGame g_game[FULL + 1];
+static int      g_clients = CLIENTS;
 
 static void set_world(World* w, const CoopWorldEvent* ev)
 {
@@ -57,6 +60,7 @@ static int fake_apply(void* user, const CoopWorldEvent* ev, int catch_up)
         if (ev->kind == COOP_EVENT_CHECKPOINT && ev->id > w->checkpoint + 1) w->skipped_checkpoint++;
     }
     if (ev->kind == COOP_EVENT_STORY && w->hist_count < HIST) w->hist[w->hist_count++] = ev->id | ev->flags << 8;
+    if (ev->kind == COOP_EVENT_REVIVE && !catch_up) w->revives[ev->id]++;
     set_world(w, ev);
     return 1;
 }
@@ -107,14 +111,14 @@ static void act_random(int who)
     else        act(who, COOP_EVENT_STORY, rnd(FLAGS), (unsigned char)rnd(2), 0.0f);
 }
 
-static Proxy g_proxy[CLIENTS + 1];
-static int g_frozen[CLIENTS + 1];
+static Proxy g_proxy[FULL + 1];
+static int g_frozen[FULL + 1];
 
 static void run_ms(int ms)
 {
     for (int t = 0; t < ms; t += 10) {
         g_clock += 10;
-        for (int i = 0; i <= CLIENTS; i++) {
+        for (int i = 0; i <= g_clients; i++) {
             if (!g_frozen[i]) coop_game_tick(&g_game[i]);
             if (i) run_proxy(&g_proxy[i], 0);
         }
@@ -137,10 +141,11 @@ static void begin(int clients, unsigned int drop, unsigned int dup, unsigned int
 {
     g_drop = drop; g_dup = dup; g_delay = delay;
     g_dropped = g_doubled = g_overflow = 0;
+    g_clients = clients > CLIENTS ? clients : CLIENTS;
     CHECK(start(0) == 0);
     g_host_addr.ip = LOOPBACK_IP;
     CHECK(coop_net_local_port(g_game[0].relay.sock, &g_host_addr.port) == 0);
-    for (int i = 1; i <= CLIENTS; i++) {
+    for (int i = 1; i <= g_clients; i++) {
         open_proxy(&g_proxy[i]);
         g_game[i].relay.started = 0;
         if (i <= clients) CHECK(start(i) == 0);
@@ -151,8 +156,8 @@ static void begin(int clients, unsigned int drop, unsigned int dup, unsigned int
 
 static void end(void)
 {
-    for (int i = CLIENTS; i >= 0; i--) coop_game_stop(&g_game[i]);
-    for (int i = 1; i <= CLIENTS; i++) close_proxy(&g_proxy[i]);
+    for (int i = g_clients; i >= 0; i--) coop_game_stop(&g_game[i]);
+    for (int i = 1; i <= g_clients; i++) close_proxy(&g_proxy[i]);
     CHECK(g_overflow == 0);
 }
 
@@ -613,6 +618,59 @@ static void test_full_table(void)
     CHECK(t.feed.head == COOP_FEED_TABLE + 50); // those connected still get them
 }
 
+static void wait_joined(int who)
+{
+    for (int t = 0; t < 20000 && g_game[who].relay.slot < 0; t += 10) run_ms(10);
+    CHECK(g_game[who].relay.slot > 0);
+}
+
+// A full session. Two players leave while things are still on their way to them, and come back in
+// each other's slot: everything must reach exactly the right one, once.
+static void test_full_house(void)
+{
+    for (int round = 0; round < 3; round++) {
+        begin(FULL, 20, 10, 80);
+        int seen_slots = 0;
+        for (int i = 1; i <= FULL; i++) seen_slots |= 1 << g_game[i].relay.slot;
+        CHECK(seen_slots == 0xFE);
+
+        for (int i = 0; i < 100; i++) { act_random((int)rnd(FULL + 1)); run_ms(20); }
+        int slot3 = g_game[3].relay.slot, slot5 = g_game[5].relay.slot;
+        CHECK(hit(0, slot3, 300) && hit(0, slot5, 500) && hit(0, COOP_SLOT_ALL, 1));
+        CHECK(act(3, COOP_EVENT_REVIVE, (unsigned)slot3, 0xF1, 0.0f));
+        coop_game_stop(&g_game[3]);
+        coop_game_stop(&g_game[5]);
+        for (int i = 0; i < 100; i++) { act_random(i & 1 ? 0 : 7); run_ms(20); }
+        run_ms(COOP_RELAY_TIMEOUT_MS); // a lost goodbye
+        CHECK(coop_relay_player_count(&g_game[0].relay) == FULL - 2);
+        CHECK(!hit(0, slot3, 301) && !hit(0, slot5, 501));
+
+        int first = slot3 < slot5 ? 5 : 3; // the lower slot is given out first
+        CHECK(start(first) == 0);
+        wait_joined(first);
+        CHECK(start(8 - first) == 0);
+        wait_joined(8 - first);
+        CHECK(g_game[3].relay.slot == slot5 && g_game[5].relay.slot == slot3);
+        run_ms(6000);
+
+        int revives[FULL + 1];
+        for (int i = 0; i <= FULL; i++) revives[i] = g_world[i].revives[slot3];
+        CHECK(hit(0, slot3, 302) && hit(0, slot5, 502));
+        CHECK(act(3, COOP_EVENT_REVIVE, (unsigned)slot3, 0xF1, 0.0f)); // no longer its own slot
+        CHECK(act(5, COOP_EVENT_REVIVE, (unsigned)slot3, 0xF1, 0.0f));
+        for (int i = 0; i < 100; i++) { act_random((int)rnd(FULL + 1)); run_ms(20); }
+        run_ms(8000);
+        CHECK(g_world[5].hit_count == 1 && g_world[5].hits[0] == 302);
+        CHECK(g_world[3].hit_count == 1 && g_world[3].hits[0] == 502);
+        for (int i = 0; i <= FULL; i++) {
+            CHECK(same_world(&g_world[0], &g_world[i]));
+            CHECK(g_world[i].revives[slot3] == revives[i] + (i != 5));
+            if (i && i != 3 && i != 5) CHECK(g_world[i].hit_count == 1 && g_world[i].hits[0] == 1);
+        }
+        end();
+    }
+}
+
 static void test_door_id(void)
 {
     unsigned char guid[16];
@@ -645,6 +703,7 @@ void test_entry(void)
     RUN(test_host_not_ready);
     RUN(test_change_right_after_joining);
     RUN(test_full_table);
+    RUN(test_full_house);
     RUN(test_door_id);
     coop_net_shutdown();
     finish("coop_events_test");

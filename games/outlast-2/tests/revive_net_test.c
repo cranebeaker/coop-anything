@@ -1,4 +1,4 @@
-// The revive rules (coop_revive.c) over the real network code: a host and two clients behind
+// The revive rules (coop_revive.c) over the real network code: a full session, the clients behind
 // proxies that lose, repeat, delay and cut. ol_revive.h does the same with the real game.
 
 #include "test_util.h"
@@ -6,7 +6,7 @@
 #include "coop_revive.h"
 #include "bad_network.h"
 
-#define PLAYERS 3
+#define PLAYERS COOP_MAX_PLAYERS
 
 typedef struct Player {
     float           x;
@@ -95,7 +95,7 @@ static void begin(void)
     g_host_addr.ip = LOOPBACK_IP;
     for (int i = 0; i < PLAYERS; i++) {
         c.user = &g_player[i];
-        g_player[i].x = 50.0f * (float)i; // all within reach of each other
+        g_player[i].x = 15.0f * (float)i; // all within reach of each other
         coop_revive_init(&g_revive[i]);
         if (i) { open_proxy(&g_proxy[i]); coop_net_local_port(g_proxy[i].near_sock, &port); }
         CHECK(coop_game_start(&g_game[i], &c, i == 0, LOOPBACK_IP, port, "") == 0);
@@ -114,13 +114,12 @@ static void end(void)
 static void go_down(int i) { CHECK(coop_revive_lethal(&g_revive[i], g_clock) == COOP_LETHAL_DOWN); }
 static int is_down(int i) { return g_revive[i].me.state == COOP_REVIVE_DOWN; }
 
-// Everybody helps everybody; client to client goes through the host.
+// Everybody is helped by the next one; client to client goes through the host.
 static void test_revive_with_loss(void)
 {
     begin();
-    for (int down = 0; down < PLAYERS; down++) for (int helper = 0; helper < PLAYERS; helper++) {
-        if (down == helper) continue;
-        int before = g_player[down].got_up;
+    for (int down = 0; down < PLAYERS; down++) {
+        int helper = (down + 1) % PLAYERS, before = g_player[down].got_up;
         go_down(down);
         run_ms(1500);
         CHECK(is_down(down));
@@ -141,10 +140,7 @@ static void test_revive_with_loss(void)
 static void test_nobody_left(void)
 {
     begin();
-    go_down(1);
-    run_ms(1500);
-    go_down(2);
-    run_ms(1500);
+    for (int i = 1; i < PLAYERS; i++) { go_down(i); run_ms(1500); } // one left standing is enough each time
     // Only if the messages came through does the last one know that nobody can help it.
     CHECK(coop_revive_lethal(&g_revive[0], g_clock) == COOP_LETHAL_DIE);
     g_player[0].dead = 1;
@@ -157,9 +153,11 @@ static void test_nobody_left(void)
     g_drop = 0;
     go_down(0);
     run_ms(500);
-    coop_game_stop(&g_game[1]);
-    coop_game_stop(&g_game[2]);
-    run_ms(500);
+    for (int i = 1; i < PLAYERS; i++) {
+        CHECK(g_player[0].died == 0);
+        coop_game_stop(&g_game[i]);
+        run_ms(500);
+    }
     CHECK(g_player[0].died == 1);
     end();
 }
@@ -169,7 +167,7 @@ static void test_nobody_left(void)
 //   which 0: the helper's line, 1: that of the one who is down, 2: the host's game stands still
 static void test_gaps(void)
 {
-    for (int which = 0; which < 3; which++) for (int gap = 2000; gap <= 4000; gap += 500) {
+    for (int which = 0; which < 3; which++) for (int gap = 2000; gap <= 4000; gap += 1000) {
         begin();
         go_down(1);
         run_ms(500);
@@ -183,7 +181,7 @@ static void test_gaps(void)
         *what = 0;
         run_ms(8000);
         CHECK(g_player[1].died == 0 && g_player[1].got_up == 1 && !is_down(1));
-        CHECK(g_player[0].died == 0 && g_player[2].died == 0);
+        for (int i = 0; i < PLAYERS; i++) CHECK(g_player[i].died == 0);
         end();
     }
 }

@@ -283,7 +283,7 @@ static __inline int coop_enemy_ok(const CoopEnemy* e)
 }
 
 // Returns 1 when buf holds a complete, well-formed packet: at least a header,
-// matching magic and version, a known type, an exact length and sane floats.
+// matching magic and version, a known type, an exact length, sane floats and slots.
 static __inline int coop_packet_validate(const void* buf, int len)
 {
     const CoopPacketHeader* hdr = (const CoopPacketHeader*)buf;
@@ -319,8 +319,9 @@ static __inline int coop_packet_validate(const void* buf, int len)
         const CoopPlayerState* st = (const CoopPlayerState*)buf;
         for (int i = 0; i < 3; i++)
             if (!coop_float_ok(st->pos[i], COOP_WORLD_LIMIT) || !coop_float_ok(st->vel[i], COOP_SPEED_LIMIT)) return 0;
-        return coop_float_ok(st->yaw, 360.0f) && coop_float_ok(st->pitch, 360.0f);
+        return st->slot < COOP_MAX_PLAYERS && coop_float_ok(st->yaw, 360.0f) && coop_float_ok(st->pitch, 360.0f);
     }
+    if (hdr->type == COOP_PKT_LEAVE) return ((const CoopLeave*)buf)->slot < COOP_MAX_PLAYERS;
     return 1;
 }
 
