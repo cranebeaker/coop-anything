@@ -51,6 +51,7 @@ typedef struct CoopGameCalls {
 } CoopGameCalls;
 
 typedef struct CoopGame {
+    unsigned int  sessions;    // goes up with every start: what belongs to an earlier one no longer counts
     CoopGameCalls calls;
     CoopRelay     relay;
     CoopInterp    interp;

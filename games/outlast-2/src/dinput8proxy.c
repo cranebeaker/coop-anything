@@ -749,6 +749,7 @@ static int CoopTick(void)
 //   world   doors, story flags, checkpoints and the key: one copy alone, or two with -Pair; see ol_world.h
 //   wwipe   two copies: both die at once; wback: the host goes back to earlier checkpoints
 //   saves   two copies: which save files co-op writes to
+//   mainmenu  two copies started without a map: new game, continue, quitting to the menu, late start of co-op
 //   wdeath  two copies: each player dies once while the other changes doors and flags
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 //   anims   a second OLHero goes through every state a player can be in, see ol_anim.h
@@ -788,6 +789,7 @@ static void TestStep(BYTE* hero)
     DWORD now = GetTickCount();
     if (!state) state = GetEnvironmentVariableA("COOP_TEST", test, sizeof(test)) ? 1 : -1;
     if (state < 0 || WorldIsBusy(World())) return;
+    if (StrEq(test, "mainmenu")) { WldMainMenuTest(hero); return; }   /* starts in the menu, not once the hero stands */
     l.n = 0;
 
     if (state == 1) {
@@ -1139,26 +1141,40 @@ static int DisableCloudSaves(void)
 
 // Who joins gets the host's checkpoints, and the game would write them into whatever save that
 // player continued. So it keeps its saves in another folder, and its own ones stay as they are.
-static int SeparateGuestSaves(void)
+// guest = 0 goes back to the player's own. 0 = failed.
+static int UseSaveFolder(int guest)
 {
+    static int now = 0;
     static const DWORD kPaths[6] = { 0x019C0ABC, 0x019C9454, 0x019C983C, 0x019C9C3C, 0x019C9CE4, 0x01BE4D8C };  /* L"...SaveData\\..." */
-    static const WORD from[9] = { 'S','a','v','e','D','a','t','a','\\' }, to[8] = { 'S','a','v','e','C','o','o','p' };
-    char role[8];
+    static const WORD names[2][9] = { { 'S','a','v','e','D','a','t','a','\\' }, { 'S','a','v','e','C','o','o','p','\\' } };
+    const WORD *from = names[now], *to = names[guest];
     DWORD oldProtect = 0;
-    if (!GetEnvironmentVariableA("COOP_ROLE", role, sizeof(role)) || !StrEq(role, "client")) return 1;
-    for (int i = 0; i < 6; i++) {
-        BYTE* at = g_moduleBase + kPaths[i];
+    if (guest == now) return 1;
+    for (int i = 0; i < 12; i++) {                           /* first check all six, then change them: never some */
+        BYTE* at = g_moduleBase + kPaths[i % 6];
         int same = 0;
-        if (ReadableBytes(at) < sizeof(from)) break;
+        if (ReadableBytes(at) < sizeof(names[0])) break;
         while (same < 9 && ((const WORD*)at)[same] == from[same]) same++;
         if (same < 9) break;
-        if (!VirtualProtect(at, sizeof(to), PAGE_READWRITE, &oldProtect)) break;
-        memcpy(at, to, sizeof(to));
-        VirtualProtect(at, sizeof(to), oldProtect, &oldProtect);
-        if (i == 5) { log_write("[SAVES] joining: saves go to OLGame\\SaveCoop"); return 1; }
+        if (i < 6) continue;
+        if (!VirtualProtect(at, sizeof(names[0]), PAGE_READWRITE, &oldProtect)) break;
+        memcpy(at, to, sizeof(names[0]));
+        VirtualProtect(at, sizeof(names[0]), oldProtect, &oldProtect);
+        if (i < 11) continue;
+        now = guest;
+        log_write(guest ? "[SAVES] joining: saves go to OLGame\\SaveCoop" : "[SAVES] saves go to OLGame\\SaveData again");
+        BYTE* engine = *(BYTE**)(g_moduleBase + GENGINE_RVA);   /* its list of saves is of the other folder */
+        if (Readable(engine, 8)) (*(void (**)(BYTE*))(*(BYTE**)engine + WLD_REFRESH_VTBL))(engine);
+        return 1;
     }
-    log_write("[SAVES ERROR] cannot keep your own saves apart (wrong build?); closing the game");
+    log_write("[SAVES ERROR] cannot keep your own saves apart (wrong build?); not joining");
     return 0;
+}
+
+static int SeparateGuestSaves(void)                          /* the settings file says client: before the game reads any save */
+{
+    char role[8];
+    return !GetEnvironmentVariableA("COOP_ROLE", role, sizeof(role)) || !StrEq(role, "client") || UseSaveFolder(1);
 }
 
 // Test runs only: about a second after start-up the game replaces -ResX/-ResY with the size

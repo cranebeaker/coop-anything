@@ -41,9 +41,13 @@ static struct {
     DWORD   aliveSince;                    /* 0 = no living hero */
     int     resumed;
     BYTE*   hero;                          /* only compared: a new one means the level was loaded again */
-    int     checkpoint;                    /* agreed; the game follows one step per poll */
+    int     checkpoint;                    /* agreed, -1 = not told yet; the game follows one step per poll */
     int     load;                          /* not 0: too far to step, load that checkpoint; counts the tries */
     int     joined;                        /* client: has been told the host's checkpoint */
+    unsigned int session;                  /* the co-op session all this belongs to, CoopGame.sessions */
+    int     played;                        /* has been in a level in this session */
+    int     home;                          /* client: at the main menu by choice, or no load worked: leave it there */
+    int     menuWait;                      /* client: polls to go before the menu means that a load failed */
     int     told;                          /* host: the others know which checkpoint it (re)started from */
     int     checkpointHere;                /* the game's own, last poll */
     BYTE    flagOn[WLD_FLAGS], flagTodo[WLD_FLAGS];
@@ -74,6 +78,8 @@ typedef struct { BYTE* data; int num, max; } WldArray;
 #define WLD_OBJ_OUTER_OFF        0x0048       /* UObject.Outer; of the world: its package, named after the map */
 #define WLD_PC_TRAVEL_OFF        0x0C78       /* bTravellingToCheckpoint: cleared by the game's "Travel complete" */
 #define WLD_PC_TRAVELLING        0x80000000u
+#define WLD_PC_HUD_OFF           0x0C40
+#define WLD_MENU_OPEN_RVA        0x00F4D410   /* asks OLHUD.IsMainMenuOpen */
 #define WLD_OWNED_OFF            0x68         /* OLInventoryManager.OwnedInventory, names */
 #define WLD_ADD_UNIQUE_RVA       0x00029700
 #define WLD_KEY_VTBL_RVA         0x01BD2800   /* OLGameplayItemPickup */
@@ -91,6 +97,7 @@ typedef struct { BYTE* data; int num, max; } WldArray;
 #define WLD_DOOR_IS_BROKEN       2            /* DOOR_BREAK_OFF */
 typedef WldArray* (*fn_WldFlagList)(void);
 typedef BYTE* (*fn_WldCpList)(void);
+typedef int   (*fn_WldMenuOpen)(BYTE* hud);
 typedef void  (*fn_WldSetFlag)(const WldName* name);
 typedef void  (*fn_WldCpReached)(BYTE* game, WldName name);
 typedef BYTE* (*fn_WldFindCp)(WldName name);
@@ -111,6 +118,20 @@ static BYTE* WldGame(void)
     if (!Readable(info, WLD_WORLDINFO_GAME_OFF + 8)) return NULL;
     BYTE* game = *(BYTE* const*)(info + WLD_WORLDINFO_GAME_OFF);
     return Readable(game, WLD_GAME_CHECKPOINT_OFF + 8) && *(BYTE**)game == g_moduleBase + WLD_GAME_VTBL_RVA ? game : NULL;
+}
+
+// 1 = at the main menu: the game's own test (what OLUtils.IsInMainMenu calls), and no game loaded, because the
+// menu may still be on screen when a level is already there. The test asks the HUD's script, so call it on
+// the game thread only. 0 also while loading and during the pictures before the menu.
+static int WldAtMainMenu(void)
+{
+    const BYTE* game = WldGame();
+    const BYTE* hero = Hero();                               /* there is one behind the menu too */
+    if (!game || ((const WldName*)(game + WLD_GAME_CHECKPOINT_OFF))->index || !Readable(hero, WLD_HERO_OLPC_OFF + 8)) return 0;
+    const BYTE* pc = *(BYTE* const*)(hero + WLD_HERO_OLPC_OFF);
+    if (!Readable(pc, WLD_PC_HUD_OFF + 8)) return 0;
+    BYTE* hud = *(BYTE* const*)(pc + WLD_PC_HUD_OFF);
+    return Readable(hud, 8) && ((fn_WldMenuOpen)(g_moduleBase + WLD_MENU_OPEN_RVA))(hud) != 0;
 }
 
 static WldFlag* WldFlags(void)
@@ -143,6 +164,17 @@ static WldName WldChapter(WldName checkpoint)
     return Readable(cp, WLD_CP_CHAPTER_OFF + 8) ? *(const WldName*)(cp + WLD_CP_CHAPTER_OFF) : none;
 }
 
+static void WldCommand(BYTE* pc, const Line* text)
+{
+    WORD wide[LINE_MAX];
+    for (int i = 0; i < text->n; i++) wide[i] = (BYTE)text->s[i];
+    wide[text->n] = 0;
+    FStr cmd = { wide, text->n + 1, text->n + 1 }, result = { NULL, 0, 0 };
+    (*(fn_ConsoleCommand*)(*(BYTE**)pc + CONSOLE_COMMAND_VTBL))(pc, &result, &cmd, 0);   /* the result leaks, a few bytes per load */
+}
+
+static int g_wldBadLoad = 0;                                 /* for tests only: ask for a checkpoint that does not exist */
+
 // Loads the map again with the local player at a checkpoint, the way the launcher's -Map does;
 // writes no save. The next engine tick carries it out. The chapter menu's own call
 // (StartNewGameAtCheckpoint) is not enough: made a second time without a map load in between, it
@@ -150,20 +182,16 @@ static WldName WldChapter(WldName checkpoint)
 static void WldLoadCheckpoint(BYTE* hero, const WldName* name)
 {
     char map[64], cp[64];
-    WORD wide[LINE_MAX];
     Line l;
     BYTE* pc = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
     if (!Readable(pc, 8) || name->number || !NameByIndex(name->index, cp, sizeof(cp)) ||
         !ObjName(*(void**)(World() + WLD_OBJ_OUTER_OFF), map, sizeof(map))) return;
     l.n = 0;
-    put(&l, "open "); put(&l, map); put(&l, "#"); put(&l, cp);
-    for (int i = 0; i < l.n; i++) wide[i] = (BYTE)l.s[i];
-    wide[l.n] = 0;
-    FStr cmd = { wide, l.n + 1, l.n + 1 }, result = { NULL, 0, 0 };
-    l.n = 0;
     put(&l, "[WORLD] going to the other player's checkpoint "); put(&l, cp);
     log_line(&l);
-    (*(fn_ConsoleCommand*)(*(BYTE**)pc + CONSOLE_COMMAND_VTBL))(pc, &result, &cmd, 0);   /* the result leaks, a few bytes per load */
+    l.n = 0;
+    put(&l, "open "); put(&l, map); put(&l, "#"); put(&l, g_wldBadLoad ? "CP_Nowhere" : cp);
+    WldCommand(pc, &l);
 }
 
 static int WldItemOf(const WldName* name)
@@ -331,6 +359,7 @@ static int WldPoll(CoopWorldEvent* out, int cap)
     if (!g_wld.aliveSince || hero != g_wld.hero) { g_wld.aliveSince = now; g_wld.resumed = 0; g_wld.hero = hero; }
     const BYTE* pc = *(BYTE* const*)(hero + WLD_HERO_OLPC_OFF);
     if (!Readable(pc, WLD_PC_TRAVEL_OFF + 4) || (*(const DWORD*)(pc + WLD_PC_TRAVEL_OFF) & WLD_PC_TRAVELLING)) { g_wld.aliveSince = now; g_wld.resumed = 0; return 0; }
+    if (g_wld.ready && g_wld.checkpoint < 0) return 0;       /* left the menu before it heard the host's whole state: the rest is on its way */
     if (now - g_wld.aliveSince < 1000 || WorldIsBusy(World())) return 0;   /* the game restores its own state first */
     WldFlag* flags = WldFlags();
     const WldName* cps = WldCheckpoints();
@@ -377,7 +406,8 @@ static int WldPoll(CoopWorldEvent* out, int cap)
             for (int i = 0; i < g_wld.doorCount; i++) g_wld.doors[i].todo = WLD_SET;
         }
     }
-    g_wld.resumed = 1;
+    g_wld.resumed = g_wld.played = 1;
+    g_wld.home = 0;
     g_wld.checkpointHere = cp;
     g_wld.poll++;
 
@@ -459,7 +489,15 @@ static int WldPoll(CoopWorldEvent* out, int cap)
 // A change from another player. It takes effect during the next polls, repeats do nothing.
 static int WldApply(const CoopWorldEvent* c, int catchUp)
 {
-    if (!g_wld.ready) return WLD_LATER;
+    if (!g_wld.ready) {
+        if (g_game.relay.is_host && !g_wld.told) return WLD_OK;   /* what the host starts from settles everything, see WldTick */
+        if (g_game.relay.is_host || !WldAtMainMenu()) return WLD_LATER;
+        WldForget();                                         /* a client at the menu has no state of its own: it takes the host's */
+        memset(g_wld.flagOn, 0, sizeof(g_wld.flagOn));
+        memset(g_wld.itemOwned, 0, sizeof(g_wld.itemOwned));
+        g_wld.checkpoint = -1;
+        g_wld.ready = 1;
+    }
     switch (c->kind) {
     case COOP_EVENT_DOOR: {
         int isNew;
@@ -545,6 +583,42 @@ static int WldGameApply(void* user, const CoopWorldEvent* ev, int catchUp)
 }
 
 static int g_wldOff = 0;                    /* for tests only */
+static int UseSaveFolder(int guest);        /* dinput8proxy.c */
+
+static int WldHostPlays(void)               /* the host is in a level, not at its menu or loading */
+{
+    CoopPlayerState host;
+    return coop_interp_sample(&g_game.interp, COOP_HOST_SLOT, GetTickCount(), &host) && host.level;
+}
+
+// At the main menu nothing is shared or changed here; what the others do goes into the agreed state.
+// A client who joined from the menu is taken to the host's checkpoint once the host is in a level. One
+// who went back to the menu during the session stays there until that player starts or continues a
+// game (which leads to the host's checkpoint, see WldPoll) or joins again.
+static void WldInMenu(void)
+{
+    DWORD now = GetTickCount() | 1;
+    BYTE* hero = Hero();
+    if (g_wld.hero != hero) { g_wld.hero = hero; g_wld.aliveSince = now; }
+    g_wld.resumed = 0;
+    if (g_game.relay.is_host || g_wld.home) return;
+    if (g_wld.played && !g_wld.load) {
+        log_write("[WORLD] back at the main menu; staying here until a game is started or continued");
+        g_wld.home = 1;
+        return;
+    }
+    if (g_wld.menuWait) { g_wld.menuWait--; return; }
+    const WldName* cps = WldCheckpoints();
+    if (!hero || !cps || !g_wld.ready || !g_wld.joined || g_wld.checkpoint < 0 || !WldHostPlays() || now - g_wld.aliveSince < 2000) return;
+    if (g_wld.load >= 4) {
+        log_write("[WORLD] cannot reach the host's checkpoint; staying at the main menu");
+        g_wld.home = 1; g_wld.load = 0;
+        return;
+    }
+    g_wld.load = g_wld.load ? g_wld.load + 1 : 2;            /* counts as in WldPoll: 1 = still to be tried */
+    g_wld.menuWait = 8000 / WLD_POLL_MS;                     /* in polls, because a slow load stops those as well */
+    WldLoadCheckpoint(hero, &cps[g_wld.checkpoint]);
+}
 
 static void WldTick(void)
 {
@@ -552,11 +626,22 @@ static void WldTick(void)
     static DWORD polled = 0;
     DWORD now = GetTickCount();
     int host = g_game.relay.is_host, resumed = g_wld.resumed;
+    if (g_wld.session != g_game.sessions) {                  /* a new one: nothing agreed before counts, nor who was down */
+        memset(&g_wld, 0, sizeof(g_wld));
+        memset(g_revive.peer, 0, sizeof(g_revive.peer));
+        g_wld.session = g_game.sessions;
+        resumed = 0;
+        if (g_game.relay.started && !host && !UseSaveFolder(1)) { coop_game_stop(&g_game); return; }
+    }
     if (!g_game.relay.started || (!host && g_game.relay.slot < 0)) g_wld.joined = 0;    /* next time it starts where the host is again */
-    if (g_wldOff || !g_game.relay.started || now - polled < WLD_POLL_MS) return;
+    if (now - polled < WLD_POLL_MS) return;
+    int menu = WldAtMainMenu();
+    if (menu && (host || !g_game.relay.started)) UseSaveFolder(0);   /* only here: a game in progress goes on in its folder */
+    if (g_wldOff || !g_game.relay.started) { polled = now; return; }
     /* a client without a host keeps its changes: they still differ when it is back */
     if (!host && g_game.relay.slot < 0 && g_wld.ready) return;
     polled = now;
+    if (menu) { WldInMenu(); return; }
     int n = WldPoll(list, WLD_MAX_CHANGES);
     if (host && g_wld.resumed && !resumed) {                 /* new, or back from a death or a load: settles any doubt */
         if (n && list[0].kind == COOP_EVENT_CHECKPOINT) { WldNote("[WORLD] sent", &list[0], 1); coop_game_send_event(&g_game, &list[0]); }
@@ -1138,6 +1223,30 @@ static void WldBackTest(BYTE* hero)
 #define WLD_SAVE_NAME_OFF    0          /* the script compiler lists the fields the other way round */
 #define WLD_REFRESH_VTBL     0x03F0
 #define WLD_LOAD_SAVE_VTBL   0x0428
+static BYTE* WldEngine(void)
+{
+    BYTE* engine = *(BYTE**)(g_moduleBase + GENGINE_RVA);
+    return Readable(engine, WLD_ENGINE_SAVES_OFF + 16) ? engine : NULL;
+}
+
+static void WldContinue(BYTE* engine, int oldest)            /* what the menu's Continue does, with the newest or the oldest save */
+{
+    Line l;
+    (*(void (**)(BYTE*))(*(BYTE**)engine + WLD_REFRESH_VTBL))(engine);
+    WldArray* saves = (WldArray*)(engine + WLD_ENGINE_SAVES_OFF);
+    l.n = 0;
+    put(&l, "[TEST] saves found: "); put_int(&l, saves->num);
+    log_line(&l);
+    if (saves->num < 1) return;                              /* a client's first run */
+    FStr copy = *(FStr*)(saves->data + (oldest ? saves->num - 1 : 0) * WLD_SAVE_INFO_SIZE + WLD_SAVE_NAME_OFF);   /* the list is rebuilt during the load; the text outlives this call */
+    l.n = 0;
+    put(&l, "[TEST] continuing "); for (int i = 0; i < copy.Num - 1 && i < 40; i++) { char s[2] = { (char)copy.Data[i], 0 }; put(&l, s); }
+    log_line(&l);
+    l.n = 0;
+    put(&l, "[TEST] LoadSaveFile returned "); put_int(&l, ((BYTE (*)(BYTE*, FStr*))(*(void***)engine)[WLD_LOAD_SAVE_VTBL / 8])(engine, &copy));
+    log_line(&l);
+}
+
 static void WldSavesTest(BYTE* hero)
 {
     static DWORD at = 0;
@@ -1145,9 +1254,8 @@ static void WldSavesTest(BYTE* hero)
     DWORD now = GetTickCount();
     BYTE* game = WldGame();
     const WldName* cps = WldCheckpoints();
-    BYTE* engine = *(BYTE**)(g_moduleBase + GENGINE_RVA);
-    if (g_wt.step < 0 || !game || !cps || IsDead(hero) || now - at < (g_wt.step == 1 || g_wt.step == 3 ? 8000u : 3000u) ||
-        !Readable(engine, WLD_ENGINE_SAVES_OFF + 16)) return;
+    BYTE* engine = WldEngine();
+    if (g_wt.step < 0 || !game || !cps || IsDead(hero) || now - at < (g_wt.step == 1 || g_wt.step == 3 ? 8000u : 3000u) || !engine) return;
     const BYTE* pc = *(BYTE* const*)(hero + WLD_HERO_OLPC_OFF);
     if (!Readable(pc, WLD_PC_TRAVEL_OFF + 4) || (*(const DWORD*)(pc + WLD_PC_TRAVEL_OFF) & WLD_PC_TRAVELLING)) return;
     int here = WldCheckpointHere(game, cps);
@@ -1155,22 +1263,9 @@ static void WldSavesTest(BYTE* hero)
     l.n = 0;
     at = now;
     switch (g_wt.step++) {
-    case 0: {
-        (*(void (**)(BYTE*))(*(BYTE**)engine + WLD_REFRESH_VTBL))(engine);
-        WldArray* saves = (WldArray*)(engine + WLD_ENGINE_SAVES_OFF);
-        put(&l, "[TEST] saves found: "); put_int(&l, saves->num);
-        log_line(&l);
-        if (saves->num < 1) return;                          /* a client's first run */
-        FStr* name = (FStr*)(saves->data + (saves->num - 1) * WLD_SAVE_INFO_SIZE + WLD_SAVE_NAME_OFF);
-        FStr copy = *name;                                   /* the list is rebuilt during the load; the text outlives this call */
-        l.n = 0;
-        put(&l, "[TEST] continuing "); for (int i = 0; i < copy.Num - 1 && i < 40; i++) { char s[2] = { (char)copy.Data[i], 0 }; put(&l, s); }
-        log_line(&l);
-        l.n = 0;
-        put(&l, "[TEST] LoadSaveFile returned "); put_int(&l, ((BYTE (*)(BYTE*, FStr*))(*(void***)engine)[WLD_LOAD_SAVE_VTBL / 8])(engine, &copy));
-        log_line(&l);
+    case 0:
+        WldContinue(engine, 1);
         return;
-    }
     case 1:
         cp = here;
         WT_REACH(cp + 1);
@@ -1187,5 +1282,167 @@ static void WldSavesTest(BYTE* hero)
     }
     put(&l, "[TEST] was at checkpoint "); put_int(&l, here);
     log_line(&l);
+}
+
+// ================= Test `mainmenu` with -Pair and without -Map ===========================
+// Both copies start in the game's main menu, already connected.
+//   host    waits, starts a new game as the menu does, reaches a checkpoint (which saves), quits to
+//           the menu while the client plays on, and continues that save
+//   client  waits for the host and is taken along, quits to the menu, stays there, continues a save of
+//           its own; at the end it joins again from the menu, first with loads that fail, then for real
+static void WldMenuReport(const BYTE* hero, int menu)
+{
+    static char last[LINE_MAX];
+    char name[64], map[64];
+    const BYTE* game = WldGame();
+    const WldName* cps = WldCheckpoints();
+    Line l;
+    l.n = 0;
+    put(&l, "[TEST] menu=");  put_int(&l, menu);
+    put(&l, " world=");       put(&l, ObjName(*(void**)(World() + WLD_OBJ_OUTER_OFF), map, sizeof(map)) ? map : "?");
+    put(&l, " chapter=");     put(&l, LevelName(name, sizeof(name)) ? name : "-");
+    put(&l, " checkpoint=");  put_int(&l, game && cps ? WldCheckpointHere(game, cps) : -2);
+    put(&l, " agreed=");      put_int(&l, g_wld.ready ? g_wld.checkpoint : -2);
+    put(&l, " physics=");     put_int(&l, hero[ACTOR_PHYSICS_OFF]);
+    log_changed(&l, last);
+}
+
+static void WldQuitToMenu(BYTE* hero)                        /* what OLGame.TravelToStartupMap does */
+{
+    Line l;
+    l.n = 0;
+    put(&l, "open Intro_Persistent");
+    log_write("[TEST] quitting to the main menu");
+    WldCommand(*(BYTE**)(hero + PAWN_CONTROLLER_OFF), &l);
+}
+
+static void WldMainMenuTest(BYTE* hero)
+{
+    static DWORD at = 0;
+    static int cp = -1, bad = 0;
+    DWORD now = GetTickCount();
+    int host = g_game.relay.is_host, menu = WldAtMainMenu(), other = host ? 1 : COOP_HOST_SLOT;
+    BYTE* pc = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
+    if (!Readable(pc, 8)) return;
+    WldMenuReport(hero, menu);
+    if (!at) at = now;
+    if (g_wt.step < 0) return;
+    if (now - at > 60000) { WldCheck("the next step came in time", 0); g_wt.step = -1; return; }
+    BYTE* game = WldGame();
+    BYTE* engine = WldEngine();
+    const WldName* cps = WldCheckpoints();
+    int here = game && cps ? WldCheckpointHere(game, cps) : -1;
+    int plays = !menu && g_wld.resumed && here >= 0;
+    CoopPlayerState s;
+    int seen = coop_interp_sample(&g_game.interp, other, now, &s);
+    int together = plays && seen && s.level == LevelId() && ActorListed(World(), (BYTE*)g_game.puppets[other]);
+    if (menu && (g_game.puppets[other] || LevelId() || (g_wld.resumed && g_game.relay.started)) && !bad) { bad = 1; WldCheck("no puppet, level or sharing at the main menu", 0); }
+#define WT_STEP() do { g_wt.step++; at = now; } while (0)
+    if (host) switch (g_wt.step) {
+    case 0:
+        if (!menu || !seen || now - at < 8000) return;
+        WldCheck("host: at the menu with a client; nothing agreed, no puppet", !g_wld.ready && !s.level && coop_relay_player_count(&g_game.relay) == 1);
+        log_write("[TEST] starting a new game");
+        {
+            WORD wide[16];
+            FStr first = Wide("CP_Start", wide, 16);
+            VTBL_CALL(fn_StartAtCheckpoint, pc, START_AT_VTBL)(pc, &first, 1);
+        }
+        WT_STEP();
+        return;
+    case 1:
+        if (!together) { if (!plays) at = now; return; }
+        if (now - at < 8000) return;
+        cp = here;
+        WldCheck("host: the client came along into the new game", g_wld.checkpoint == here);
+        WT_REACH(cp + 1);                                    /* in another chapter: a map load for the client */
+        WT_STEP();
+        return;
+    case 2:
+        if (!together) { at = now; return; }
+        if (now - at < 9000) return;
+        WldCheck("host: the client followed to the next chapter", here == cp + 1);
+        WT_REACH(++cp + 1);                                  /* one step on: both games save */
+        WT_STEP();
+        return;
+    case 3:
+        if (!seen || s.level) { at = now; return; }
+        if (now - at < 6000) return;                         /* longer than a load */
+        WT_NEXT("host: the client is at its menu");
+        return;
+    case 4:
+        if (!together) { at = now; return; }
+        if (now - at < 9000) return;                         /* its load is over by then */
+        WldCheck("host: the client is back, checkpoint unchanged", here == cp + 1 && g_wld.checkpoint == cp + 1);
+        WldQuitToMenu(hero);
+        WT_STEP();
+        return;
+    case 5:
+        if (!menu || now - at < 9000) return;
+        WldCheck("host: at the menu, the agreed state is kept", g_wld.ready && g_wld.checkpoint == cp + 1 && seen && s.level);
+        if (engine) WldContinue(engine, 0);
+        WT_STEP();
+        return;
+    default:
+        if (!together || now - at < 4000) return;
+        WldCheck("host: continued its save, same checkpoint, client still there", here == cp + 1 && g_wld.checkpoint == cp + 1);
+    } else switch (g_wt.step) {
+    case 0:
+        if (menu && (!seen || !s.level)) { at = now; return; }   /* the host is still in its menu */
+        if (!together) return;
+        WldCheck("client: taken to the host's new game without a key pressed", here == g_wld.checkpoint);
+        cp = here + 2;
+        WT_STEP();
+        return;
+    case 1:
+        if (!plays || here != cp) { at = now; return; }
+        if (now - at < 4000) return;
+        WldQuitToMenu(hero);
+        WT_STEP();
+        return;
+    case 2:
+        if (!menu) { at = now; return; }
+        if (now - at < 12000) return;
+        WldCheck("client: left alone at the menu while the host plays", g_wld.home && seen && s.level);
+        if (engine) WldContinue(engine, 0);
+        WT_STEP();
+        return;
+    case 3:
+        if (!together) return;
+        WldCheck("client: started a game again and is with the host", here == cp && g_wld.checkpoint == cp);
+        WT_STEP();
+        return;
+    case 4:
+        if (!seen || s.level) return;                        /* the host quits to its menu */
+        WT_NEXT("client: the host is at its menu");
+        return;
+    case 5:
+        if (!plays) { WldCheck("client: plays on while the host is away", 0); g_wt.step = -1; return; }
+        if (!together || now - at < 4000) return;
+        WldCheck("client: the host is back, nothing was loaded here", here == cp && !g_wld.load);
+        coop_game_stop(&g_game);
+        WldQuitToMenu(hero);
+        WT_STEP();
+        return;
+    case 6:
+        if (!menu || now - at < 3000) return;
+        g_wldBadLoad = 1;
+        coop_game_start_from_env(&g_game, &g_game.calls);
+        WT_NEXT("client: joining from the menu, with loads that fail");
+        return;
+    case 7:
+        if (!g_wld.home) return;
+        WldCheck("client: gave up after three loads and is still at the menu", menu);
+        g_wldBadLoad = 0;
+        coop_game_stop(&g_game);                             /* as a player who leaves and joins at once */
+        coop_game_start_from_env(&g_game, &g_game.calls);
+        WT_STEP();
+        return;
+    default:
+        if (!together) return;
+        WldCheck("client: joined again from the menu and is with the host", here == cp && g_wld.checkpoint == cp);
+    }
+    if (!g_wt.failed) log_write("[TEST] mainmenu passed");
+    g_wt.step = -1;
 }
 #endif

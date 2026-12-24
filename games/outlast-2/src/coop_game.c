@@ -72,6 +72,7 @@ int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
                     unsigned int ip, unsigned short port, const char* password)
 {
     g->calls = *calls;
+    g->sessions++;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         g->puppets[i] = NULL;
         g->spawn_failed[i] = 0;
