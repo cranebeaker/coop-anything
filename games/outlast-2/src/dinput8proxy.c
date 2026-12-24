@@ -5,6 +5,7 @@
 // Every address and offset is for one exe (SHA-256 F7993204...54107), see NOTES.md 9 to 14.
 #include "win_min.h"
 #include "coop_game.h"
+#include "coop_config.h"
 
 long _InterlockedIncrement(long volatile*);
 long _InterlockedExchange(long volatile*, long);
@@ -31,6 +32,7 @@ typedef HRESULT (WINAPI *fn_DirectInput8Create)(HINSTANCE, DWORD, REFIID, LPVOID
 static fn_DirectInput8Create g_pRealDirectInput8Create = NULL;
 
 static char g_logPath[260] = "outlast2_coop.log";
+static char g_configPath[260] = "outlast2_coop.ini";
 
 static size_t str_len(const char* s)
 {
@@ -665,7 +667,12 @@ static void CoopTick(void)
     static int asked = 0;
     const BYTE* world = World();
     if (Readable(world, UWORLD_TICK_GROUP_OFF + 4) && WorldIsBusy(world)) return;
-    if (!asked) { asked = 1; coop_game_start_from_env(&g_game, &calls); }
+    if (!asked) {
+        asked = 1;
+        const char* error = coop_config_load(g_configPath);
+        if (error) log_write(error);
+        coop_game_start_from_env(&g_game, &calls);
+    }
     coop_game_tick(&g_game);
 }
 
@@ -1053,6 +1060,9 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
                 g_logPath[0] = '\0';
                 str_cat(g_logPath, modPath, 260);
                 str_cat(g_logPath, "outlast2_coop.log", 260);
+                g_configPath[0] = '\0';
+                str_cat(g_configPath, modPath, 260);
+                str_cat(g_configPath, "outlast2_coop.ini", 260);
             }
         }
 

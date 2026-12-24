@@ -30,7 +30,9 @@ typedef unsigned __int64 size_t;
 #define FILE_SHARE_READ 0x00000001
 #define FILE_SHARE_WRITE 0x00000002
 #define CREATE_ALWAYS   2
+#define OPEN_EXISTING   3
 #define OPEN_ALWAYS     4
+#define ERROR_FILE_NOT_FOUND 2
 #define FILE_ATTRIBUTE_NORMAL 0x00000080
 #define FILE_END        2
 
@@ -93,6 +95,8 @@ __declspec(dllimport) void WINAPI Sleep(DWORD dwMilliseconds);
 __declspec(dllimport) BOOL WINAPI DisableThreadLibraryCalls(HMODULE hLibModule);
 __declspec(dllimport) HANDLE WINAPI CreateThread(void* lpThreadAttributes, size_t dwStackSize, DWORD (WINAPI *lpStartAddress)(LPVOID), LPVOID lpParameter, DWORD dwCreationFlags, DWORD* lpThreadId);
 __declspec(dllimport) HANDLE WINAPI CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, void* lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile);
+__declspec(dllimport) DWORD WINAPI GetLastError(void);
+__declspec(dllimport) BOOL WINAPI ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, DWORD* lpNumberOfBytesRead, void* lpOverlapped);
 __declspec(dllimport) BOOL WINAPI WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, DWORD* lpNumberOfBytesWritten, void* lpOverlapped);
 __declspec(dllimport) DWORD WINAPI SetFilePointer(HANDLE hFile, long lDistanceToMove, long* lpDistanceToMoveHigh, DWORD dwMoveMethod);
 __declspec(dllimport) BOOL WINAPI CloseHandle(HANDLE hObject);
@@ -104,6 +108,7 @@ __declspec(dllimport) size_t WINAPI VirtualQuery(LPCVOID lpAddress, MEMORY_BASIC
 __declspec(dllimport) BOOL WINAPI FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, size_t dwSize);
 __declspec(dllimport) DWORD WINAPI GetTickCount(void);
 __declspec(dllimport) DWORD WINAPI GetEnvironmentVariableA(LPCSTR lpName, LPSTR lpBuffer, DWORD nSize);
+__declspec(dllimport) BOOL WINAPI SetEnvironmentVariableA(LPCSTR lpName, LPCSTR lpValue);
 __declspec(dllimport) HANDLE WINAPI GetStdHandle(DWORD nStdHandle);
 __declspec(dllimport) void WINAPI ExitProcess(UINT uExitCode);
 

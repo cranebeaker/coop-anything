@@ -5,7 +5,6 @@
 #include "coop_game.h"
 
 #define LOOPBACK_IP 0x0100007Fu
-__declspec(dllimport) BOOL WINAPI SetEnvironmentVariableA(LPCSTR name, LPCSTR value);
 
 // ================= fake game =================
 

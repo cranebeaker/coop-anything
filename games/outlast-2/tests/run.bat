@@ -17,6 +17,7 @@ call :test session_test %SRC%\coop_session.c || exit /b 1
 call :test relay_test %SRC%\coop_relay.c %SRC%\coop_session.c %SRC%\coop_net.c %SRC%\coop_interp.c || exit /b 1
 call :test interp_test %SRC%\coop_interp.c || exit /b 1
 call :test coop_game_test %SRC%\coop_game.c %SRC%\coop_relay.c %SRC%\coop_session.c %SRC%\coop_net.c %SRC%\coop_interp.c || exit /b 1
+call :test config_test %SRC%\coop_config.c || exit /b 1
 echo [TESTS OK]
 exit /b 0
 
