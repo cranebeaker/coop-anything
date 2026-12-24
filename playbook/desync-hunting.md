@@ -124,6 +124,29 @@ checks, as described in [automated QA](automated-qa.md): turn the fix off and th
   Modern Warfare 2 (2009), [games/modern-warfare-2](../games/modern-warfare-2/README.md#a-desync-from-an-uninitialized-engine-value-v173):
   a helicopter turret's failed aim passed angles it never wrote to the fire state, so the turret fired on one PC only and the script's
   random draws diverged.
+- **"Near a player" can mean something different on each copy.** Crackdown puts characters far from the local player to sleep, and each
+  copy only knows its own local player. When the two players split up, each copy put the other one to sleep and simulated them
+  differently: about 15,000 corrections in 21,000 steps. Keeping both players awake on both copies, and syncing the character's rotation
+  too, brought it to 0 with the same seed
+  and settings. Look for distance checks, streaming and AI detail that use the camera or the local player.
+  From: [games/crackdown](../games/crackdown/README.md).
+
+## When there are many causes: let each copy own its player
+
+Some games run in lockstep but were never fully deterministic. Crackdown split from swimming, the camera, lock-on and crowd timing, each
+one small. Fixing them one by one had no visible end, so the mod corrects the result instead:
+
+1. **Hook the step just before the game's own checksum.** Each copy publishes its local player's state for that step.
+2. **The other copy waits for that record and compares.** If its version of that player differs, it takes the owner's state through the
+   game's own "set position" or "set transform" call. Both copies then checksum the same numbers.
+3. **Count every correction and log it.** The count is your test result. A run that never disconnects but needs thousands of
+   corrections still has a bug worth finding; that is how the sleeping players above were found.
+4. **Break it on purpose.** Turn or move a player on one copy only and check that the next step corrects it.
+5. **Make the wait longer than your worst hitch.** A 100 ms limit ended a session after 41 minutes, when the other copy hitched on a
+   step that had drifted. It is now 5 s.
+
+Limits: Crackdown's copies run on one PC, so the records go through shared memory. Over a network the wait costs a round trip.
+Only the players are corrected, so pedestrians and cars can still differ, and a split forced on purpose did not always recover fully.
 
 ## Where to go next
 
