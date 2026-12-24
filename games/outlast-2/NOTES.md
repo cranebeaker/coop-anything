@@ -668,8 +668,8 @@ Walking `Children`/`Next` from the class object:
 
 ### 13.3 Player property offsets (OBSERVED in the live reflection data)
 
-Read from the `UProperty` objects, not from an actor: **no hero has been located yet**, so none
-of these has been checked against a moving player.
+Read from the `UProperty` objects, not from an actor: the hero has since been
+read at rest (§14), but none of these has been checked against a moving player.
 
 | Class::Property | Type | Offset |
 |---|---|---|
@@ -727,8 +727,8 @@ Both were caught by a structural test (logs of those runs were not kept):
 
 ## 14. GWorld and actor enumeration (2026-12-24)
 
-Confirmed statically. The walk is implemented in `dinput8proxy.c` and only reads, but it has
-never run past a null `GWorld`, so the `Levels` and `Actors` offsets are not confirmed live.
+Confirmed statically, and live on 2026-12-24: the read-only walk in `dinput8proxy.c` found the
+player through these offsets.
 
 ```
 GWorld                  = *(UWorld**)(base + 0x0219C390)
@@ -744,10 +744,17 @@ outer loop over `Levels`, inner `mov rax,[r14+0x68]` / `cmp esi,[r14+0x70]`. Eve
 address was validated against `.pdata`; 77 of the 3588 references fell outside any function
 body and were discarded as displacement-byte decodes.
 
-Live result so far: `GWorld` was null the only time it was read, inside the first
-`ProcessEvent` call about 5 s into engine startup. **That says nothing about the menu**, which
-runs inside the map `Intro_Persistent`, so `GWorld` is probably set there. The hook now looks
-again every 2 s; that build has not been run.
+Live result (OBSERVED, 75 s run to the main menu, no input): `GWorld` is null at the first
+`ProcessEvent` call and set two seconds later. An actor of class `OLHero` exists from then on:
+
+```
+[00:22:25] [HERO] 0x... loc=0,-5,1985 pitch,yaw,roll=0,0,0 vel=0,0,0 physics=1 health=100
+[00:22:42] [HERO] 0x... loc=0,-5,1985 pitch,yaw,roll=0,0,0 vel=0,0,0 physics=14 health=100
+```
+
+Same object for the whole run. `Health` 100 and small, sane values fit the §13.3 offsets, but the
+player never moved, so `Rotation` and `Velocity` are only known to read zero at rest. The meaning
+of `Physics` 14 in this build is unknown.
 
 ### 14.1 Rules for walking it
 
@@ -775,19 +782,23 @@ displacement histogram cannot separate `Owner` from `Base` from `Outer`. They ar
 
 ## 15. Test runs beside the owner's own use of the PC (2026-12-24)
 
-`tests/run_test_client.ps1` runs the isolated copy windowed at 640x480 on a non-primary monitor,
+`tests/run_test_client.ps1` runs the isolated copy at 640x480 on its own invisible Windows desktop,
 stops it and prints the hook log. A running game locks `dinput8.dll`, so builds and runs cannot
 overlap.
 
 ### 15.1 Focus and load
 
-- **Not yet measured:** whether a run takes focus. An earlier version of this section claimed it
-  never does; nothing had checked. The script now samples the foreground window twice a second
-  and stops the game if it takes focus. That version has not been run with the game.
-- **A second copy does steal focus** (static): at `0xF9B90` the exe looks for an existing game
-  window at startup and brings it to the front. The script refuses to start in that case. Running
-  two clients on one PC needs this call neutralised in the DLL.
-- A run used about 2.6 CPU cores. The script lowers the priority. An ini frame cap will not work:
+- **A normal launch takes focus** (OBSERVED): started minimised and windowed, the game became the
+  foreground window right after start, and the script stopped it. An earlier version of this
+  section claimed the opposite without a measurement.
+- **Fix:** the script starts the game on a separate desktop (`CreateDesktop`, then
+  `STARTUPINFO.lpDesktop`). In a 75 s run it never held focus on the owner's desktop, and the game
+  ran normally. The window cannot be seen, so judge runs by the log.
+- **A second copy looks for the first one's window** (static): at `0xF9B90` the exe brings an
+  existing game window to the front at startup. The script allows one copy at a time. Whether two
+  clients on separate desktops avoid this is untested.
+- An early run used about 2.6 CPU cores; the menu run used about 1 (77 CPU seconds in 75 s). The
+  script lowers the priority. An ini frame cap will not work:
   `0xF99A80` only ever raises it. A real cap means writing `[GEngine]+0x804` from the DLL (GEngine
   pointer at `0x219B4A8`; static, untested).
 - `Engine\Config\BaseEngine.ini` has `bPauseOnLossOfFocus=TRUE`, so an unfocused level may sit
@@ -798,18 +809,21 @@ overlap.
 An "isolated" copy is not isolated by default. Static findings:
 
 - Config goes to `<Documents>\My Games\Outlast2`, shared with any other copy under the same
-  Windows user. `-NOHOMEDIR` skips that; the script passes it. Earlier runs did not.
+  Windows user. `-NOHOMEDIR` skips that; the script passes it, and the
+  generated `OL*.ini` files now appear in the copy's `OLGame\Config` (OBSERVED). Earlier runs did
+  not pass it.
 - Saves (writer `0xF9C0A0`, loader `0xF9CEE0`) go through SteamRemoteStorage when the pointer at
   `0x219E618` is set, and to local `SaveData\*.sav` only when it is null. `-NOHOMEDIR` does not
   change that. Clearing the pointer from the hook should force local files; untested.
-- To check on the first run: generated `OL*.ini` files appear in the copy's `OLGame\Config`.
+- No `.sav` file appeared inside the copy during the menu run. Whether one was written elsewhere
+  was not checked.
 
 ### 15.3 Next steps
 
-1. Run to the main menu and read the log: focus, config location, `GWorld`.
-2. Keep saves inside the copy (§15.2), then boot a level: `-Map Crash_Persistent`, or
+1. Keep saves inside the copy (§15.2), then boot a level: `-Map Crash_Persistent`, or
    `Crash_Persistent#CP_Crash_CrashSiteWakeUp` to start at a checkpoint (the name is in the
    package; the `#` form is standard UE3, untested here).
-3. Find `OLHero` and confirm `Location`/`Rotation`/`Velocity` follow real movement. `Rotation` is
-   pitch, yaw, roll as integers, 65536 = 360 degrees.
+2. Confirm that `Location`/`Rotation`/`Velocity` follow real movement. `Rotation` is pitch, yaw,
+   roll as integers, 65536 = 360 degrees.
+3. Find a way to spawn a second body.
 4. Resolve `BoolProperty` bit positions (§13.5), then connect the §7 sync stack.

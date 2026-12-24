@@ -12,7 +12,7 @@
 
 Outlast 2 does not currently have a playable co-op mod; it is documented here as an active gap. While the game shipped strictly as single-player, its binary retains Unreal Engine 3 replication structures and native network driver classes (`UNetDriver`, `TcpNetDriver`).
 
-A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (RVA `0x76FB0`) and intercepts live calls in an isolated copy of the game. The engine's name table, object table and reflection data have been read in the running process, which gives the memory offsets of the player's position, rotation, velocity and health. No world, actor or player has been read live yet, nothing writes to the game, and the networking code is not connected to it.
+A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (RVA `0x76FB0`) and intercepts live calls in an isolated copy of the game. The engine's name table, object table and reflection data have been read in the running process, which gives the memory offsets of the player's position, rotation, velocity and health. At the main menu it finds the player object (`OLHero`) and reads its position and health. It has not been read while moving, nothing writes to the game, and the networking code is not connected to it.
 
 ## Existing work
 
@@ -44,8 +44,8 @@ In the game (isolated copy):
 
 - `ProcessEvent` hook: live calls intercepted, over 1,000,000 in one run, no crash (NOTES §9).
 - Reflection: `GNames[0] == "None"`, and all 157 `Actor` properties fit the class size (NOTES §13).
-- The current DLL is a cleaned-up rewrite that builds but **has not been run**.
-- Not tested: reading a loaded map, the player, any write to the game, two clients.
+- Main menu, 75 s: `OLHero` found and read every 2 s, no crash (NOTES §14).
+- Not tested: a playable level, a moving player, any write to the game, two clients.
 
 Offline, `tests/run.bat`: **PASS, 32 groups** (2026-12-24)
 
@@ -64,7 +64,6 @@ Not yet playable. Official co-op gameplay in the Outlast universe is available i
 
 ## Next steps
 
-1. Run the current DLL to the main menu and read the world from the log.
-2. Keep test saves inside the copy, then boot straight into a level (NOTES §15).
-3. Find the player and check that position, rotation and velocity follow real movement.
-4. Find a way to spawn a second body, then connect the networking code.
+1. Keep test saves inside the copy, then boot straight into a level (NOTES §15).
+2. Check that position, rotation and velocity follow real movement.
+3. Find a way to spawn a second body, then connect the networking code.
