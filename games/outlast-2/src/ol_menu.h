@@ -380,7 +380,7 @@ static void MenuCopyInvite(void)
         if (g_menu.ownCount) str_cat(address, g_menu.own[g_menu.ownPick], sizeof(address));
         str_cat(password, g_menu.hostPassword, sizeof(password));
     }
-    MenuNote(coop_invite_write(text, sizeof(text), address, g_menu.port, password) && MenuCopy(text) ? "Invite copied, send it to your friend" : "Could not copy the invite");
+    MenuNote(coop_invite_write(text, sizeof(text), address, g_menu.port, password) && MenuCopy(text) ? "Invite copied, now send it to your friends" : "Could not copy the invite");
 }
 
 static void MenuStop(void)
@@ -413,7 +413,7 @@ static void MenuStart(int host)
     if (coop_config_save(g_configPath, address, g_menu.port, password) != 0) log_write("[MENU] settings could not be saved");
     MenuCall(g_menu.view, "PopulateButtons", NULL, 0, NULL, 0);
     MenuGo(PAGE_COOP);
-    MenuNote(host ? "Send the invite to your friends, then start the game here" : "You are taken into the game when the host starts it");
+    MenuNote(host ? "Send the invite, then start the game here" : "You are taken into the game when the host starts it");
 }
 
 static void MenuFindOwn(void)
@@ -551,7 +551,7 @@ static void MenuSetStatus(void)
     if (r->started && r->is_host) {
         int n = coop_relay_player_count(r);
         char count[2] = { (char)('0' + n), 0 };
-        str_cat(now, n ? "hosting, " : "hosting, waiting for your friend", sizeof(now));
+        str_cat(now, n ? "hosting, " : "hosting, waiting for friends", sizeof(now));
         if (n) { str_cat(now, count, sizeof(now)); str_cat(now, n == 1 ? " friend here" : " friends here", sizeof(now)); }
     } else if (r->started) {
         str_cat(now, r->slot >= 0 ? "connected, waiting for the host" : r->answer == COOP_JOIN_WRONG_PASSWORD ? "wrong password" :
