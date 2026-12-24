@@ -10,7 +10,7 @@
 
 ## Where things stand
 
-Two copies of the game on one PC play together in automatic tests. It has not been tried on two PCs, by real players, or on a plain Steam install.
+Two to four copies of the game on one PC play together in automatic tests. It has not been tried on two PCs, by real players, or on a plain Steam install.
 
 A proxy `dinput8.dll` in `src/` hooks the game and shows the other player as a second Blake. Shared: animations, doors, story flags, checkpoints, key items, and enemies, which the host runs for everyone. A player who would die goes down instead and can be revived by a friend. Whoever joins is moved to the host's checkpoint and saves to a separate folder. Details are in [NOTES.md](NOTES.md) §16; the player guide is [player/README.md](player/README.md).
 
@@ -51,6 +51,7 @@ In the game, 2026-12-24: two copies as host and client on one PC, both without a
 | `world`, `wdeath` | doors, story, key, checkpoints, late join; the same after deaths | pass | pass |
 | `wwipe`, `wback` | everybody dead at once; the host goes back a checkpoint | pass | pass |
 | `menu`, `menupair` | the CO-OP menu by key presses; hosting and joining from it | pass | not run |
+| `menustart` | by keys only: host, New Game on the CO-OP page, back out, start; the guests are taken along | pass | not run |
 | `mainmenu` | host starts a new game from the main menu, the guest follows | pass | not run |
 | `saves` | who joins saves to `SaveCoop` | pass | not run |
 | `enemy` | an enemy hunts, hits, spares a downed player | pass | pass |
@@ -61,9 +62,11 @@ Also: 21 starts at Burnt Forest without a crash after a workaround for a crash o
 
 Offline, `tests/run.bat`: **PASS, 115 groups**. `tests/setup_test.ps1`: pass, on fake game folders.
 
-Not tested: two PCs, the internet, a plain Steam install, real players, sound, more than two copies, other enemy types or several enemies, most chapters, a gamepad in the CO-OP menu, Copy Invite and Paste Invite through the real clipboard.
+Not tested: two PCs, the internet, a plain Steam install, real players, sound, more than four copies in the game (eight only offline), other enemy types or several enemies, most chapters, a gamepad in the CO-OP menu, Copy Invite and Paste Invite through the real clipboard.
 
-The clean runs of `menu`, `menupair`, `mainmenu`, `revive`, `life`, `saves`, `world`, `wwipe`, `wback` and `pair` were repeated on the build with the menu. The last source change after it (reading names across two memory regions) has only been through the offline tests (NOTES §16.15).
+With four copies (one host, three guests; `-MoreInstalls`): `menustart`, `pair`, `revive`, `life`, `world` and `wwipe` pass.
+
+All clean runs were repeated after the last change to the mod, except `revlag` and `revgone`. The bad Wi-Fi runs are from before the CO-OP menu.
 
 ## How to play
 

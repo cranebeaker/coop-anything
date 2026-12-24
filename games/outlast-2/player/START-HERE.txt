@@ -1,7 +1,7 @@
 OUTLAST 2 CO-OP - EARLY TEST VERSION
 
-It has only been tested with two copies on one PC. Expect problems.
-One player hosts, up to 7 friends join. More than two is untested.
+It has only been tested with two to four copies on one PC. Expect problems.
+One player hosts, up to 7 friends join. More than four is untested.
 Back up any save you care about first.
 
 EVERY PLAYER, ONCE

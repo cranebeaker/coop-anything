@@ -1,7 +1,7 @@
 # Outlast 2 co-op: how to install and play
 
-**Early test version.** Only automatic tests with two copies on one PC have been run. Two PCs, play over the internet, and
-more than two players have not been tried yet. Expect problems, and tell us what happened.
+**Early test version.** Only automatic tests with two to four copies on one PC have been run. Two PCs, play over the internet, and
+more than four players have not been tried yet. Expect problems, and tell us what happened.
 
 One player hosts and up to 7 friends join, so 8 play at most.
 

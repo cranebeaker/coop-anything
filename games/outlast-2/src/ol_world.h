@@ -908,6 +908,10 @@ static void WldPairTest(BYTE* hero)
         BYTE* doors[MAX_DOORS];
         int count = FindDoors(World(), doors, MAX_DOORS);
         if (count >= 2) for (int k = 0; k < 2; k++) { g_wt.door[k] = doors[k]; g_wt.id[k] = coop_door_id(doors[k] + DOOR_GUID_OFF); }
+        if (actor && many) {                                 /* leaving at once, a slower copy would never see everybody here */
+            if (!at) at = now;
+            if (now - at < 3000) return;
+        }
         cp = here;
         WldCheck("doors and key found", count >= 2 && WldFindPickup(0) && !WT_ON(WT_FLAG_A) && !WT_ON(WT_FLAG_B) && !WT_ON(WT_FLAG_C));
         if (g_wt.failed) { g_wt.step = -1; return; }
