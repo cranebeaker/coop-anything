@@ -1227,7 +1227,8 @@ Rules:
 
 Limits:
 - A checkpoint in another chapter still means a map load for the guest, also one the host reaches by just walking on.
-- Three players, the host at its menu, one guest in a level: the guests share nothing between them until the host starts.
+- The host at its menu while guests are in a level: DERIVED from coop_events.c, the relay passes the guests' changes on to each other. Not tried in the game.
+- Everybody dead at once: players at the main menu do not count, and a copy that has not yet reached a checkpoint a friend reached goes there.
 - In the tests New Game and Continue are the calls at the end of the menu's script, not the buttons themselves.
 
 Two crashes, seen once each (2026-12-24)
@@ -1300,3 +1301,20 @@ No game file changes. The menu is a Flash movie that script fills, and the scrip
   the function was not found. `ReadableSpan` handles that; only the offline tests have run since, which do not cover it.
 - OBSERVED: Windows Defender blocked the build with `ReadableSpan` (`Trojan:Win32/Bearfoos.A!ml`), also in each folder it was copied to after the
   owner had allowed one file. The build before it, tested below in README, was not blocked.
+
+The CO-OP page starts the game (2026-12-24)
+- DERIVED: every button above Options starts a game (Continue, New Game, Load Game...), except Recordings. The page shows the same labels and
+  passes a click on as `OnButtonClick` with that place. OBSERVED with real keys: New Game opens the difficulty screen, Escape there comes
+  back to the CO-OP page with the friend still connected, then difficulty, save slot, the two intro texts and the level; three guests
+  who joined from their menus were taken there (`menustart`, four copies).
+- Text is a row with `disabled` set: no click, no hover. DERIVED (ButtonBar.handleInput in Manager.gfx): the arrow keys do stop on such a row, so
+  the mod moves on from there. OBSERVED: a first row that was disabled before keeps no highlight when it becomes a button, so text comes last.
+
+Bugs found by reading everything again (2026-12-24), each fixed with an offline test unless noted
+- Memory: a guest took the slot in LEAVE and PLAYER_STATE from the network unchecked and wrote outside `left[8]`.
+- A host with seven guests fell behind after a level load: 32 packets a frame, now 128.
+- A guest still waiting for the host sent its own save's progress to everybody on connecting.
+- A guest at the main menu kept "everybody died" from happening; a checkpoint only a dead friend had reached was lost.
+- Two enemies could share an id; an enemy could change its target during a killing scene; a guest's enemy could stay invisible.
+- Co-op kept ticking while the game shut down (no test).
+- OBSERVED: with four copies on one PC (640x480) the graphics card uses about 9 GB together with two more copies.

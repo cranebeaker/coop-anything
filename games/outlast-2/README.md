@@ -59,7 +59,7 @@ In the game, 2026-12-24: two copies as host and client on one PC, both without a
 
 Also: 21 starts at Burnt Forest without a crash after a workaround for a crash of the game itself (NOTES §16.14), and one session installed by the real setup script with a password.
 
-Offline, `tests/run.bat`: **PASS, 99 groups**. `tests/setup_test.ps1`: pass, on fake game folders.
+Offline, `tests/run.bat`: **PASS, 115 groups**. `tests/setup_test.ps1`: pass, on fake game folders.
 
 Not tested: two PCs, the internet, a plain Steam install, real players, sound, more than two copies, other enemy types or several enemies, most chapters, a gamepad in the CO-OP menu, Copy Invite and Paste Invite through the real clipboard.
 
