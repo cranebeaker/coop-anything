@@ -1220,3 +1220,348 @@ Delivered to the owner copy at 23:12 (owner said yes): player 2's sewer fighters
 Owner's wish: both ways should be possible, chosen when the game starts: split screen (also streamed to a friend) and real online play with one copy of the game each.
 Proposed order: 1. guide for streaming the split screen, check that the guest's pad reaches player 2; 2. small online test: two copies on one PC, one map, each shows the other player moving (unknown: whether the game allows two copies at once); 3. combat, the host decides about soldiers, bullets and health; 4. whole campaign; 5. easy connection and start menu.
 The online work goes in its own folder, so the split-screen build stays as it is. Not started: the owner asked to save the progress for now.
+
+### 2026-12-20 09:05-09:12, C08A (owner's play, the 23:12 build)
+
+Observed: hand_no_floor acted for the binoculars and C4 of both players, no runaway so far; three restarts with both dead, no crash. At speed x2 the water kills after about 1.8 s (3 s of game time).
+Mark 1 (09:10:24), owner: "the allies player 2 rescues go to player 1". Player 1 led 6 of 12, player 2 none. No gate was opened and nobody came out of the sewer.
+Read in the scripts: 2 fighters of C08A join at the start (`C08A_BoatRecruits.sdl`). The wounded rebels run `defector.sdl` (also in C03C, C04C, C07A, C07B): when healed they check the charisma of, report to and follow the one hero in their +0x30, player 1. Our heal hook only acted on wounded who were already in the other player's list.
+Derived: that is the cause (the heal itself was not logged).
+Fix built 09:11 in mod/next only, NOT run in the game, NOT delivered: the heal hook remembers who healed a fighter nobody leads, and the script's +0x30 is set to that player, as for the prisoners.
+
+09:12:42-09:12:56, C08A, the game's own sewer rule (first time seen here): 5 fighters came out for player 1 (he now leads 12 of 12), 5 were called for player 2 and all 5 follow him. No exception.
+Wrong: player 1's came out near 11500 270 500, player 2's at 4092 105 -3831, about 9,500 units from player 2. Cause: the mod takes the lid nearest to player 1's START, and C08A has several.
+Fix built in mod/next only, NOT run: the lid nearest to the first fighter who comes out.
+
+09:16-09:19: C08A -> C08C -> C09RB -> C08D, no exception. C08D: 7 fighters for player 1, 7 called for player 2.
+To check in a scripted run: player 2 had 24, 23, 22 things at three level starts in a row. He may have used them (throwables), or one is lost per map change: unknown.
+
+09:19-09:41, owner's play, 23:12 build. Observed: sewer fighters for both players in every C08 map (C08A 5+5, C08B 6+6, C08C 7+7, C08D 7+7, C08E 12+12 and again after a restart), all seen joining where checked. C08E had 32 of 32 squads: player 2 got his own. C08E was ended from the menu after its last flag: no crash this time (once; the 21:56 crash), movie, then C09A.
+The item count question is closed: the thing that went missing (22 to 21) is an empty molotov.
+
+### 2026-12-20 08:57:15, crash right after a restart of C08A (before the watch; log `log_before_jugar_090536.log`, dump `ff_1220_085715_1.dmp`)
+
+Observed: 0x004d2562 reads a null string, called from 0x00595570 (hero vt +0x66c, "the action in front of him") for player 2 (edi 0f119ee0). The CAction belongs to 0f1183f0, the `MonkeyWrench` in player 2's copied group; its name at +0x7a is 0.
+Derived: the group copy does not copy the name of an action; player 2 starts on top of the copied wrench, the game offers it to him and reads the name.
+Fix built in mod/next only, NOT run: hero vt +0x650 (0x00591f60, finds that action) returns nothing for an action without a name.
+Waiting in mod/next, all untested: healed rebels follow who healed them; player 2's fighters use the lid player 1's came out of; this one.
+
+09:41-09:46, C09A to the credits, owner's play, 23:12 build: revives worked both ways, player 2 walked into `EndLevelBox` and ended the campaign himself, credits, normal exit. 0 exceptions in the whole session (09:05 to 09:46).
+
+### 2026-12-20 09:50-10:03, scripted tests of the three fixes (work copy, owner said yes)
+
+Two readings above were WRONG and the fixes built from them were replaced:
+- The places logged as "came out at" are where the fighters WAIT hidden, not where they appear. In C08A they do not use a lid: `C08A_Vent.sdl` puts them at random spawn points of the vent when it is blown open.
+- The four of mark 1 are `FreedomFighter_01_WI_01/03/04/05` with plain `friendly.sdl`, not `defector.sdl` (only `HintDefector` has that one in C08A). They fight alone near 3576 -305 9003 and fall. In both scripts the healed man reports to the hero in +0x30.
+
+Fixes as delivered:
+1. Any fighter nobody leads follows whoever heals him: +0x30 of friendly.sdl and of the scripts made from it is set to the healer until he is in that player's list. C08A: 3 healed by player 2 went to him, 1 healed by player 1 went to player 1; HintDefector joined player 2 later (after 7 s, within 25 s). The heal was called by a command, not with a pad.
+2. Player 2's fighters appear where player 1's first one appeared. Simulated with player 1 beside the vent: 4 and 4, same place, all joined. With the real vent: not tested.
+3. Nameless action: player 2 was handed an empty action. Guard on: 4 s without trouble. Guard off: crash at 0x004d2562 through 0x005956be, as at 08:57. The natural way there (copied wrench) was tried three times and did not come up, so it is not reproduced.
+Regression: C07B gate, 5 prisoners follow player 2; C07B -> C08A -> C08E loaded one after the other; 0 exceptions with the guard on.
+Delivered to the owner copy (owner said yes), backup local/ff/backup/before_heal_*. Not yet played by the owner.
+
+### 2026-12-20, 10:05-10:31: start menu for split screen, and the base map for player 2
+
+Owner's decisions: "SPLIT SCREEN" in the main menu opens a page that saves and goes back; NEW / LOAD as always; controls chosen from a left/right list.
+
+Observations:
+- The start menu scene has the global `StartupZWindows` (in a level it is `ZWINDOWSP1`). Pages are CLinkMenu pages; a menu's buttons 0..5 open the page whose id stands at menu `+0x180 + 4*n`.
+  The main menu uses 0..3. The page `OptionsDemo` (four buttons and BACK) is in the scene; no way to it was seen in the menus.
+- A copied text widget (`+0x1b8`) has no font (`+0x9f`), size or text, and drawing it crashes (0x00441986). With `+0x93`, `+0x9f`, `+0xa3` taken from the original and the text set again it draws.
+- The game puts its own buttons back in their places every time a page opens.
+- The game looks for a pad only at the start and only XInput pad 1 (0x004289CC).
+- Esc is read through the hero's action map: with a pad's map for both heroes nobody could open the pause menu.
+- The base map's area has three names: `ActivateMapMenu` (C03 C04 C05 C07), `ActivateMapSelector` (C08), `ActivateGoToAnotherZone` (C02 C09). The mod knew only the first, so player 2 had no map in C02, C08, C09.
+- The Esc that closes the base map opened the pause menu too, also for player 1's keyboard.
+
+Built: fifth main menu button, page with players 1/2, control of each player (keyboard and mouse, pad 1-4, USB pad 1-2), friendly fire; pads looked for every second on the page.
+Keyboard for player 2 = player 1's own action handles placed in player 2's map. An absent pad falls back to another pad or the keyboard.
+
+Tests (scripted input, final or near-final builds): assignment rules, 10368 combinations, 0 wrong; every row, pads appearing and going, BACK and Esc, whole menu by pad; keyboard P1 + pad P2, pad P1 + keyboard P2,
+two pads, one player with a pad: only the right hero moved; pad unplugged in play; END GAME back to the menu; map opened by player 2 alone in all seven bases; map opened and closed with four control set-ups in C07 without the pause menu;
+sewer menu and its map by player 2 alone in C03A. 0 exceptions from the first working build on (three crashes before it, all fixed).
+Not tested: any of this with a real pad in hand, the mouse for player 2 and on the new page, sewer entrances other than C03A, whole levels with swapped controls.
+Real detection: the owner's USB device shows up as two USB pads (unknown whether two pads or a two-port adapter).
+Known: the "VIEW MAP" text appears only in player 1's half.
+
+Installed in the owner's version at 10:34 with their yes.
+
+### 2026-12-20, 10:50-11:05: the start menu's two ways
+
+Owner's decision (replaces the page that saved and went back): SINGLE PLAYER starts the plain game; SPLIT SCREEN works like the single player menu, asks for the controls of both players, then the difficulty.
+Built: SPLIT SCREEN -> NEW / LOAD / DELETE PROFILE (the game's own page, title changed) -> NEW or LOAD -> PLAYER 1, PLAYER 2, FRIENDLY FIRE, CONTINUE -> difficulty (NEW) or the list of saves (LOAD).
+The entry chosen sets the number of players; the "PLAYERS" row and its line in the options file are gone. The page link is changed only while the menu handles that one command.
+Single player: no second hero, no split, controls left to the game (keyboard, mouse, the first XInput pad as the game reads it). USB pads that are not XInput work in the menu only: the game does not know them.
+Tests (scripted input, 0 exceptions): both ways forward and back with Esc; split LOAD -> C03RB with two heroes; END GAME; single LOAD of the same save -> one hero, whole screen, W moves him, the game's own pause menu;
+END GAME; split NEW with a scripted pad -> difficulty -> name -> C01A with two heroes. Assignment rules: 10368 cases, 0 wrong.
+Not tested: a real pad, the mouse on the new page, an XInput pad in single player.
+
+Installed in the owner's version at 11:06 with their yes. Not yet played by the owner.
+
+### 2026-12-20, 11:07-11:27: a pad in single player
+
+Owner's wish. Built: in single player keyboard, mouse and every connected pad (XInput 1-4, two USB pads) work together, nothing to choose. The pad layout is the one of split screen. The pad takes the hero's action map while it is used and 0.3 s longer, then the keyboard has it back. The game itself sees its own XInput pad at rest, so nothing counts twice.
+Mistake on the way: the time of the last touch was stored as `tick | 1`, 1 ms in the future on even ticks; compared unsigned, the pad was dropped on about half the frames and the weapon wheel blinked. Compared signed now.
+Test artefact: out of focus the game keeps the last real mouse movement (`engine+0x9f3/+0x9f7`) and the camera turns for ever. Zeroed in test mode only.
+Tests (scripted pad): walk, look, aim, fire, jump, crouch, next weapon, wheel opens every time and the right stick picks the shotgun, pause menu opens and B closes it without reopening, death by a fall, GAME OVER and restart by pad, END GAME by pad, S walks him back right after the pad.
+Split screen again (C03A): pad moves only player 2, W only player 1. 0 exceptions, except one: the test command `kill 1` in single player breaks at 0x004ce2f8 (an assert of the game; a real death is fine, cause not looked into).
+Fire, jump, crouch, next weapon, death and restart were run before the timing fix; not repeated after it.
+Not tested: a real pad, taking a pad out while playing in single player.
+Installed in the owner's version at 1125, backup local/ff/backup/before_singlepad_1125. Not yet played by the owner.
+
+### 2026-12-20, 12:08-12:21: pad at the base map in single player, player 2 frees Isabella (work copy, NOT delivered yet)
+
+Owner's report after playing 11:46-12:06: in single player the pad cannot choose the map in the sewer; in the police station (C02B) player 2 passing Isabella does nothing, and later the two fighters of the gas station map (C02A) could not be recruited.
+
+Observed:
+- Single player, 11:25 build: standing on the map area, X does nothing (reproduced). Cause: the hook that knows the map areas (`hInside`) was installed together with player 2, so never in single player.
+- The second sheet of the map (CHANGE PAGE, group `Objectives`) was not taken for a menu: the pad was dead there, in split screen too.
+- `C02B_Isabella.sdl` waits until ONE hero (+0x30, player 1) is within 300, then calls `FreeVIPPRisoner` and sets `C02B_Isabella`. `C02A_Troy.sdl` is the same. No other campaign level script scanned calls `FreeVIPPRisoner`.
+- Owner's log: player 2 at 5403 1600 3775 at 12:00:28, Isabella stands at 5544 1580 3531; charisma stayed 1.75 at the end of C02B, which is room for ONE recruit.
+
+Fixes: `hInside` goes in at the start; `Objectives` counts as a menu; while Isabella or Troy wait, their +0x30 is the nearest living player, afterwards whoever came (the other one if that one dies).
+
+Tests (scripted, 0 exceptions):
+- Single player: X opens the map, cross and stick move, B closes, CHANGE PAGE and back, HOTEL -> ENTER LOCATION loads C03C, ACCESS SEWER opens with X. A zone already finished offers no ENTER LOCATION (the game's own rule).
+- Split, copy of the owner's save of 12:00: player 1 8,000 away, player 2 beside Isabella: charisma 1.75 -> 2.00. Kept after leaving by the sewer. C02A: room for 2, player 1 followed Isabella to the safe house and recruited both. Troy by player 2: 1.75 -> 2.00.
+- Split: player 2's pad through the map's second sheet and back.
+Test artefact: the command `go` between levels throws away what was won in the level; leave by the sewer instead.
+Not tested: a real pad, recruiting by the pad button (a command was used).
+
+Installed in the owner's version at 12:24 with their yes, backup local/ff/backup/before_guide_1224. Not yet played by the owner.
+
+### 2026-12-20, 12:35-12:50: one look chosen at the start and kept in every level (research only, nothing built, game not started)
+
+Owner's wish: choose a skin at the beginning and keep it in all maps.
+
+Observed (level files, read offline; script `local/ff/tools/bodies.js`):
+- The mesh number of a character is the byte offset of its body in the level's `.PRM` file (checked against the logged numbers of C01A, C02A, C03A, C03B, C05A, C08A, C09A).
+- Bodies compared by a hash of the first 6000 bytes of their data: 80 different ones in the 26 levels, none in all of them. The most common is winter Chris (11 levels); anyone else is in 10 at most. Isabella is in 6 (C02A, C02B and four bases).
+- The saved look is a label numbered per level, so the same label can be another person: REBEL 3 is ae5c12dd in C08A and 6b0aae55 in C08E.
+
+Derived: switching between the bodies of the loaded level cannot give one look everywhere. It needs the chosen body (and its textures) added to the levels that lack it.
+Unknown: the whole body format (offsets inside it, shared data it points to), how it names its textures in `.TEX`, whether the game accepts a bigger `.PRM`/`.TEX`. Summer and winter versions of a character are different bodies.
+
+### 2026-12-20, 13:00: installer for the split screen build, plan only (nothing built)
+
+Owner's wish: one .exe that installs the split screen as it is now. The skin idea above is put off by the owner.
+
+Read in our code and launch script:
+- The mod is one file, `eax.dll`; the game's own becomes `eax_orig.dll`. It stops inside `\steamapps\` and with any exe but the tested one (hash).
+- Saves go to `<game dir>\userdata`. The game is started with `@"<ini>" -SKIP_LAUNCHER`; today `ffrun.ps1` does it, with paths of this PC.
+- Test leftovers a player must not get: command file `ffcmd.txt`, full memory dumps (260-380 MB each), F9 / select+start marks, `EnableConsole 1`.
+Plan: a small setup program that makes its own copy of the player's Steam game and puts the mod there; shortcut, update, repair, uninstall that keeps saves. No game file inside the .exe.
+Unknown: other PCs, other store versions, what the antivirus says about an unsigned .exe, starting with Steam closed.
+
+### 2026-12-20, 13:00-13:30: players' build and setup program 0.1.0 (the game has NOT been run with them yet)
+
+Owner's decisions: meant to be published; the setup offers both ways, into the Steam game or a separate copy that can be added to Steam.
+
+Built:
+- `FF_RELEASE` in the mod's sources: no command file, test mode, marks or full memory dumps; small log `splitscreen.log` (8 MB at most, the one before is kept); works inside `steamapps`; with an unknown exe the mod stays off and the plain game runs.
+  `Launcher.exe` holds the string `freedom.ini` and starts `Freedom.exe -SKIP_LAUNCHER` (read from its strings), so the mod copies the launcher's `Freedom.ini` into its own folder when it is newer. `FF_TESTHOOK` keeps the test commands.
+- `FreedomFighters-SplitScreen-Setup.exe` (C#, .NET Framework 4, 340 KB, no game files): finds the game in any Steam library, checks exe and `eax.dll` by hash, install / update / repair / uninstall, keeps or deletes saves, adds and removes a non-Steam entry in `shortcuts.vdf` (only with Steam closed). English and Spanish.
+
+Tests on fake Steam folders (`local/ff/tools/ffsetuptest.sh`, 8 s): 24 checks, 0 failed. Window looked at in both languages at 125 %.
+Not tested: the game with this build, the launcher with the mod, the buttons of the window, the desktop shortcut, whether Steam accepts the library entry, the administrator restart, antivirus, another PC, Linux / Steam Deck.
+
+### 2026-12-20, 12:58-13:06: setup program and players' build run with the real game (test folders, owner said yes)
+
+Added: the mod also takes `Keyboard.cfg` (the player's keys) from the normal folder, like `Freedom.ini`.
+Tests, all in folders made by the setup program:
+- Players' build, both ways (a `steamapps\common` folder and a separate copy): `Launcher.exe` -> PLAY -> game up, full screen at the launcher's resolution, mod on, settings taken. Normal settings and saves unchanged (compared file by file).
+- Same sources with the test commands, separate copy: C03A -> C03B with two heroes; SPLIT SCREEN -> NEW -> C01A, saved; after closing the game, LOAD shows that save and C01A starts with two heroes. 0 exceptions.
+- The window's real buttons: install, uninstall keeping saves, close.
+Lesson: a window test must not start on the real game folder. The first version of the button script failed before it typed the test folder, with the real one in the box; nothing was pressed. It now gets an empty Steam root and stops at the first surprise.
+Not tested: the real Steam Play button, the desktop shortcut, the library entry inside Steam, the administrator restart, Steam closed, another PC, a real pad with this build.
+
+### 2026-12-23: C01A stairs blow up only when both players are down (work copy, NOT tested, NOT delivered)
+
+Owner's report: in the first map, when player 1 passes an exploding trash can, player 2 cannot get through any more; the owner wants it to happen only once both players have come down.
+
+Observed (owner's log of 2026-12-19 19:55, `session_1219_200158.log`, and the C01A level file):
+- Player 1 came down from y 2073 to the street (y 18) at about 1064 18 -1219; his health fell 1500 -> 288 there. Player 2 was still up at y 2070; later he dropped into the burning hole at 817 18 -1195 (the 3 s rescue took him out).
+- Player 2 later walked into the areas `BlowUpStairs` and `DownStairs` (log of the area hook). `BlowUpStairs` is a `CCheckInside`; as all of them it watches player 1 only. Name of the area as the trigger: derived from its name and from where it is, not proven.
+- `CCheckInside` (`0x004afc30` -> `0x004af500`): Enter is sent when the watched hero is inside and `+0x5e` is 0, then `+0x5e` = 1. Not calling it leaves the area "nobody inside".
+- Not the same thing: `C01A_Jones.sdl` (UseHealth state) activates `rExplossion1` and the tank after player 1 has used the health pack.
+
+Built in mod/next: in C01A, while `BlowUpStairs` has not fired, it is not looked at as long as a living player who still plays (not a spectator) stands higher than y 60. Then it fires the first time someone is inside (player 1, or player 2 through the area hook). Log lines `C01A: the stairs wait, still up: ...` and `C01A: both players are down, the stairs may blow up`. The hole rescue stays.
+Unknown: whether the street near the stairs is everywhere below y 60; what happens if both come down and neither walks into the area again (the explosion would not come; whether the level needs it is unknown).
+Test (2026-12-23, owner said «prueba», scripted, test copy, mod/next): player 2 put upstairs (-995 2070 -405), player 1 at 1064 18 -1219: log "the stairs wait, still up: player 2", 7 s with no explosion, P1 health stays 1500 (picture: dumpsters intact). Player 2 put at 1000 18 -1300: "both players are down", P2 walked into 'BlowUpStairs', dumpster fire, P1 health 1500 -> 300 (as 288 in the owner's game of 12-19). 0 exceptions.
+Not tested: walking down the real stairs with a pad, player 1 waiting outside the area, player 2 dead or spectator. NOT delivered yet.
+Installed in the owner's version (mod/coop1) on 2026-12-23 13:46 with their yes, backup local/ff/backup/before_stairs_1346. Only rules_part.c changed. Not in the players' setup build yet. Not yet played by the owner.
+
+### 2026-12-23, 14:00-14:50: machine gun keeps the binoculars' zoom (owner's option; work copy, NOT delivered)
+
+Owner's wish: a trick seen in the final fortress (C08E): after using the binoculars, the mounted machine gun sometimes kept their zoom. Wanted as an option to switch on; only if the player zoomed before (otherwise normal view); fixed while on the gun.
+
+Observed (scripted runs, test copy, owner said «prueba»):
+- A player's camera (hero `+0x84e`, a plain `ZCAMERA`, vtable `0x0067d748`) holds the zoom at `+0x5c`: 1.414 normal, 0.175 with the binoculars (left trigger held), eased back in about 0.35 s.
+- Hero `+0x479` is his machine gun movement (`ZFFHeroMovementMachinegun`, vtable `0x006b7820`); `+0x455` is the movement in use, the same pointer while on the gun. X (use) gets on, A gets off.
+- Without the mod the zoom goes back to 1.414 when getting on the gun (the trick was not reproduced; why it sometimes stays is unknown).
+- The zoom is eased each frame by the camera's controller with the engine spring `0x00662330` (called at `0x005cb961`: spring at controller `+0x56b`, value camera `+0x5c`, target controller `+0x46d`). Found with a hardware write watch (test command `wbp <p>`); the spring step itself is `0x006623a0`. Hooks on ZCAMERA's SetFov (`+0x224`, `0x00446d80`) and projection (`+0x26c`, `0x00446790`) were never called for this camera; removed.
+- C08E has 4 mounted guns (`MachineGunPKMSN2`); C09A has none. One stands at 2996 599 -21383.
+
+Built in mod/next:
+- "MACHINE GUN ZOOM: ON/OFF" as the 4th line of SPLIT SCREEN OPTIONS (the QuickLoad button, shown on the page), saved as `mgzoom=` in `coop_options.txt`, OFF by default.
+- With it ON: the strongest zoom a player reached with the thing in his hand since taking it (binoculars, sniper rifle) is kept as the spring's target while he is on the gun; getting off lets the game ease back.
+
+Tests (player 2, scripted pad, god cheat):
+- ON, binoculars zoomed, X: "keeps 0.175 on the gun", `+0x5c` 0.175 for 5.7 s on the gun, back to 1.414 smoothly after A.
+- OFF (control): eased back to 1.414 on the gun, as the original.
+- ON without zooming before: 1.414 on the gun.
+- Page: pause menu -> SPLIT SCREEN OPTIONS -> 4th line toggles OFF/ON, file updated, BACK puts the menu back. 0 exceptions in 13 runs.
+Seen in the pictures: at 0.175 the gun itself fills most of player 2's view, also aiming up.
+Also seen: getting off this gun (after `at` put player 2 there) sent player 2 under the map every time; the runaway guard took him to player 1. Cause unknown; maybe the spot of the test command.
+Test-tool mistake: `hold 2 Binoculars` hit a game assert (0x004ce89b) and hung the test game; `nx` is used instead.
+Not tested: player 1 (keyboard/mouse), the sniper rifle, a real pad, the start menu (the option is only on the pause page).
+Installed in the owner's version (mod/coop1) on 2026-12-23 14:52 with their yes (rules_part.c, options_part.c), backup local/ff/backup/before_mgzoom_1452. Their coop_options.txt has no mgzoom line yet: the option starts OFF. Not in the players' setup build. Not yet played by the owner.
+
+### 2026-12-23 15:42, crash in C04D (power plant; level read from the dump), owner's play, 14:52 build
+
+Observed (dump `ff_1223_154223_1.dmp`; the session log was overwritten by the 15:46 relaunch, so the moment before is unknown):
+- ACCESS_VIOLATION reading 0xc at 0x0065c064 (view "begin camera", slot +0x44, through our map hook hBeginCam), argument camera = 0.
+- Caller 0x0065c3e0 walks the view's sorted draw list (count `+0x20`, entries of 8 bytes from `+0x28`, cursor `+0x24`): entry = key, piece; camera = piece `+0x14` -> `+0x20`.
+- Of 227 entries, 226 had camera 13e2a010; the crashing one's `+0x14` block held floats (1.0, ...) and camera 0: reused memory.
+Derived: same family as the C04C particle crash (a render piece recycled while a view still draws it). The hook only passed the call on; the original crashes the same way.
+Fix in mod/next, built 15:50, NOT run in the game: before 0x0065c3e0 (call at 0x00615c16) entries whose piece, block, camera or camera +0xc +0xc +0x6c cannot be read are taken out, logged as "render: draw entry ... taken out". Checked against the dump offline: it takes out exactly the crashing entry and keeps the other 226.
+Unknown: why the piece was recycled early; whether skipping it leaves a visible glitch for one frame.
+Test 15:51-15:55, work copy, owner said yes:
+- First run (C04RB): the guard took out entries with key 08068009 (3 in the first 2 s). Read in the loop: keys whose low 4 bits are 9 are stop marks (0x0065c42b ends the pass there), not pieces. Fixed: such keys are kept.
+- Second run (C04D, 0x0065c3e0 guard with marks kept): "render guard: 5 of 5 patches on"; 40 s at speed 2, then both players moved to three places (-8000/-6000/-4000 across the level), about 1.5 min in all. 0 entries taken out, 0 exceptions, pictures normal (both halves drawn). The crash itself was not reproduced, so this shows only that the guard does no harm.
+- Side note: player 2 put at -4000 -1000 14000 fell 5032 below the map, the runaway guard brought him to player 1 (a bad spot chosen by the test, not a bug seen in play).
+Installed in the owner's version (mod/coop1) on 2026-12-23 15:56 with their yes (rules_part.c only), backup local/ff/backup/before_drawlist_1556. Built OK.
+
+### 2026-12-23, C01A tutorial: medkit and molotov lessons wait for player 1 (owner's report)
+
+Owner: if player 2 takes the first medkit, the lesson cannot go on; the same with the molotov later. Wish: unblock it, or count player 2 too.
+Read in the code and scripts (not watched live):
+- `ZFFCareTaker_C01A` (CareTaker_C01A.cpp, vtable 0x006b2864, ctor 0x005b9880, tick 0x005b9f20 at slot +0x3c, messages 0x005b9d50). Act number at `+0x5c`.
+  Act 5: when the hero at `+0x58` (player 1) holds item type 0x10 (0x00591b20), it sends `SelectedItem` (id `+0x76`) to `+0x50` (Jones) once (flag `+0x61`).
+  Act 9: type 0x0c (molotov), to `+0x4c` (Bagzton), flag `+0x60`. Act 10: `OpeningSewer` when player 1's vt+0x5d0 is 0x10 (not changed).
+- `C01A_Jones.sdl` UseHealth (0x4572): waits while `rHealthPack` is active and not owned by player 1, then for `v_3c0` (set by SelectedItem), then while player 1 owns the pack.
+  If player 2 took it: the first wait ends (pack inactive), the second never does (no SelectedItem), so the lesson stops.
+- `C01A_Bagzton.sdl` MolotovTraining: same pattern with `rMolotov` and `v_2b0`; the molotov door opens after SelectedItem.
+Fix in mod/next, built, NOT run: after the caretaker's tick, if player 2 (alive) holds the item of act 5 or 9, the same SelectedItem is sent once ("tutorial: player 2 holds the ...").
+Derived: then Jones's last wait ends at once (pack owned by player 2), so the lesson goes on with player 2's medkit; player 1 stays hurt (act 5 takes 20 hp from player 1).
+
+### 2026-12-23 16:10-16:25, RAM in full screen vs window (owner: full screen uses more RAM), test copy, owner said yes
+
+Measured (test/cfg/Freedom.ini changed per run and restored; work-copy DLL; numbers from Get-Process 30 s after start, at the main menu):
+- Window 1280x720: private 116 MB, working set 151 MB. Window 1920x1080: 116 / 151. Full screen 1280x720: 115 / 150. Full screen 1920x1080: 115 / 150.
+- In C01A only the window 1280x720 run reached the level (164 MB private, 195 MB working set): the level helper clicks menus by picture and the `go` command does nothing from the main menu, so other modes inside a level are NOT measured.
+Unknown: what the owner's number is (which tool, which column), and the difference inside a level.
+
+### 2026-12-23 16:30, start menu without the friendly fire row; flag textures found (owner's wishes)
+
+Owner's wishes: (1) the friendly fire switch only in the pause menu, not on the start menu's split screen page; (2) choose in the setup another flag instead of the US one: Colombia, Argentina, Spain, Mexico, Peru;
+(3) the setup asks the language, and the mod's language can be changed on the start menu. Earlier: (4) full screen uses more RAM (see above).
+(1) Built in mod/next, NOT run: row 2 (`OptionsDemo/.../KeyboardSetup`) is hidden and skipped; CONTINUE moves up; the row's own skip bit is put back when the page closes.
+(2) Texture files read offline with the new `local/ff/tools/tex.js` (list, png, sheet):
+- `.TEX` entry: u32 size, format twice (`ABGR`, `1TXD` = DXT1, `3TXD` = DXT3), u32 id, u16 w, u16 h, u32 mips, 12 bytes, name ending in 0, then per mip u32 size + pixels. The `.TEX` sits deflated in each level `.ZIP`.
+- The US flag picture is `FF_C06A_Flag_01a` (DXT1 128x256, 9 mips) in the rebel bases C02RB, C03RB, C04RB, C05RB. `FF_C05a_Flag_01a`, `FF_MGI_Flag_02a`, `FF_Mfa_Flag_02a` are Soviet flags.
+- `FF_Mfa_Flag_03a_0000..0002` (DXT3 128x256, in most missions) decode as pale cloth with stripes: maybe the raised flag, maybe tinted; NOT known what it shows in the game.
+Unknown: which texture the flag raised at the end of a mission uses; how the game loads a texture (where a runtime swap would go).
+Test 16:40-16:55, work copy, owner said yes:
+- Start menu, split screen page: shows PLAYER 1, PLAYER 2, CONTINUE, BACK; no friendly fire row. Down/down/down then up/up lands on PLAYER 2 (so CONTINUE and BACK are reached and the hidden row is skipped). After leaving, the game's own OPTIONS page shows KEYBOARD MOUSE SOUND GRAPHIC AUTOSAVE.
+- C04D flag pole: `Flag_Vertical_01_01` (group, world 7043 1750 17276) holds `MO_Flag_01_00`, a ZCloth at 7043 2450 17276. Both players were put there (`atobj`); the pole is seen, the cloth was not seen from that angle. Its texture: still unknown. Player 2 died twice from the `at` placement (fell), not from play.
+Installed in the owner's version (mod/coop1) on 2026-12-23 16:36 with their yes: start_part.c only (no friendly fire row on the start page). The C01A tutorial hook stays in mod/next only (owner: not tested for now). Backup local/ff/backup/before_startmenu_1636. Built OK.
+Owner (16:40): saw the difference in Task Manager (the Memory column there is the private working set); numbers not given yet.
+
+### 2026-12-23 16:45-17:00, RAM / CPU / GPU by display mode, in a level (owner said yes), owner's build (coop1)
+
+Tool: `local/ff/tools/ffperf.ps1` (blind menu path checked by log lines, so it works at any resolution; WMI perf classes because Get-Counter paths are translated on Spanish Windows; Freedom.ini restored after each run).
+Same place each time: test profile save, C03RB, split screen with 2 players, standing still, 30 s.
+| Mode | RAM (Task Manager, private working set) | CPU (% of all logical cores) | GPU 3D | GPU memory dedicated / shared |
+| Window 1280x720 | 116 MB | 0.7 % | 2.8 % | 48 / 32 MB |
+| Window 1920x1080 | 117 MB | 0.8 % | 2.0 % | 63 / 33 MB |
+| Full screen 1920x1080 | 115 MB | 6.3 % | 1.0 % | 69 / 32 MB |
+| Full screen 1280x720 | 117 MB | 6.4 % | 0.9 % | 48 / 33 MB |
+Observed: RAM does not change with the mode; full screen uses about 8 times the CPU of the window at either resolution; 1920x1080 uses about 15-20 MB more GPU memory.
+Unknown: why full screen costs CPU (a guess: in full screen the game's frame wait spins instead of sleeping); whether the owner's RAM difference comes from another place or longer play.
+
+C04D crash log found after all: `local/ff/test/log_before_jugar_154642.log` (ffrun keeps the old log when the game starts again). Observed before the 15:42:23 crash:
+the game ran at speed 2.00 (fast motion, as in the C04C crash of 2026-12-19); "render: bad packet 13e7fca0 (transform) skipped" every frame from at least 15:42:09 with
+"early recycles 9566/2/213"; 13e7fca0 is the same piece that crashed 14 s later in the view's draw list. Derived: the guard on particle packets (0x00618670) already skipped this piece, but the view list also draws it; the new guard (15:56) covers that path.
+Guess: the early recycling (path 0, 0x0063ef81) is what fast motion makes much more frequent.
+Owner (17:05): the full screen CPU cost comes from the game itself, not the mod. Closed.
+
+### 2026-12-23 17:00, flag replacement built (mod/next, NOT run)
+
+Read in the code: every texture passes `0x006130c0` (renderwinteld3dtex.cpp; thiscall source, out; called at 0x00612f04 and 0x0061309b). Source vtable: +4 name, +8 format ('DXT1' = 0x44585431),
++0x34 mip count, +0x38(i) mip = {size, w, h, -, pixels}; DXT textures are then copied as they are into a D3D texture (0x00612900).
+Built: both calls go to hTexRead; for `FF_C06A_Flag_01a` in DXT1 the pixels of each mip are replaced by ours when size and dimensions match; every texture whose name holds "Flag" is logged
+(to find the raised flag's texture). Choice: `flag=co|ar|es|mx|pe|us` in coop_options.txt (kept by opt_save), test command `flag xx` (next level).
+Pictures: `local/ff/tools/flags.js` draws Colombia, Argentina, Spain (civil, no arms), Mexico (emblem simplified), Peru (civil), plus a "test" pattern of four colours to learn how
+the flag is laid on the texture; shaded with the blurred brightness of the game's own US flag; DXT1 with 9 mips -> mod/next/flags_data.h (21864 bytes each).
+Unknown: the mapping (rotation/flip) until the test pattern is seen in a base.
+Test 17:05-17:20 (owner said yes), C03RB, work copy, test options file changed and restored:
+- CORRECTION: the `.TEX` header has the HEIGHT first, then the width. `FF_C06A_Flag_01a` is 256 wide x 128 high (mips 256x128 ... 1x1, logged by the game's own source object). tex.js and flags.js fixed.
+- First run drew only 1 of 9 mips (sizes swapped), so the flag stayed American. After the fix: "drawn on FF_C06A_Flag_01a (9 of 9 mips)".
+- Test pattern: red top left, green top right, blue bottom left, yellow bottom right on the wall: the texture is laid straight (no turn, no flip).
+- Each flag (co, ar, es, mx, pe) loaded in turn: all five seen on the wall in pictures, folds and dirt kept. Mexico's emblem is only a brown disc.
+- In C03RB only FF_C06A_Flag_01a has "Flag" in its name. The raised flag of the missions: still unknown (needs a mission run).
+
+### 2026-12-23 17:20-17:50, raised flag found; full screen CPU cause found and fixed (work copy, owner said yes)
+
+Raised flag: in C04D the only "Flag" textures loaded are `FF_C06A_Flag_01a` and `FF_Mfa_Flag_03a_0000..0002` (DXT3 256x128, 1 mip). Decoded with the right size: 0000 = pale cloth, 0001 = the US flag, 0002 = the Soviet flag.
+Built: 0001 gets the chosen flag too (only the colour half of each 16-byte DXT3 block; the game's alpha stays), shaded with 0001's own brightness. Log in C04D with flag=co: "drawn on FF_Mfa_Flag_03a_0001". NOT seen raised in the game.
+
+CPU in full screen (owner: comes from the game itself; wants it lower). New test command `prof <s>` (samples the main thread's code address every ms, logs modules, hot 64-byte pieces and frames a second).
+- Full screen 1920x1080, game's own build of the wait: 93 % of samples in Freedom.Exe, hot spots 0x004248c0, 0x00421e40/0x00421e80, called from 0x00423922. Window: 90 % in ntdll (waiting).
+- Read: the end of 0x00421d20 (sysinterfacewintel.cpp) loops on the timer until 0.016 s (double at 0x006785f0) have passed since the frame began. In a window Present already waits; in full screen the loop spins one core.
+- Fix: the loop's call at 0x00421e70 (0x00633c60, int64 ticks in ecx:edx -> double) goes through a stub that first calls Sleep(1) while more than 2.5 ms are left (timeBeginPeriod(1) set once, logged). Test command `spin 0|1`.
+- A/B in one full screen run (ffperf -Then 'spin 0'): with the fix CPU 0.8 % of all cores, 61.6 frames a second, 82 % of samples in ntdll; without it 6.2 %, 61.7 frames a second, 91 % in Freedom.Exe. Window 1920x1080 with the fix: 0.7 %, 59.8 frames a second.
+- LIMIT: in these full screen runs the game was NOT in front (another window was in front, so the game stayed minimised); whether frames a second hold while it draws in front is not measured.
+
+### 2026-12-23 18:00-18:30, installed flag + CPU; setup 0.2.0 with flag, language and a new look; mod texts in Spanish (work copy)
+
+- Owner: "si, no guardes copia": mod/next copied to mod/coop1 (all parts + flags_data.h) WITHOUT backup, built. The untested C01A tutorial hook is now behind `#ifdef FF_TUTORIAL` (off in every build).
+- Mod texts: `L(en, es)` and `g_lang` (default 1 = Spanish); `lang=es|en` in coop_options.txt. Translated: HUD revive/spectator lines, pause SPLIT SCREEN OPTIONS page, start menu SPLIT SCREEN page and its entry ("2 JUGADORES"), device names. Accents as Latin-1 octal escapes (\301 Á, \315 Í, \321 Ñ, \323 Ó); NOT checked that the game's font has them.
+- Start menu page: row 2 (was friendly fire, hidden) is now "IDIOMA: ESPAÑOL / LANGUAGE: ENGLISH", pressing it switches. Not tested in game. NOT in coop1 yet.
+- Setup 0.2.0 (local/ff/setup): language box (switches every text at once, starts with the Windows language), flag box with a small drawn preview, writes `flag=` and `lang=` into coop_options.txt after install (other lines kept; checked by loading the exe and calling Core.WriteOptions on a scratch folder). CLI: /flag, /lang.
+  Look like the game's launcher, all drawn in code (no game art): red/orange paint band, white title with black edge in Impact, white bars with a round black sign and Impact text. Pictures of the window in both languages checked. Not published.
+
+### 2026-12-23 18:30-19:10, tests (owner: "si y prueba el botiquin y molotov")
+
+Language (test copy, start menu, 1280x720):
+- The game's font reads UTF-8: Latin-1 bytes broke the text ("RAT" then nothing, "ESPA L"); with UTF-8 (\303\221 etc.) "TECLADO Y RATÓN", "IDIOMA: ESPAÑOL" show right.
+- Row 2 switches ES -> EN -> ES; every row and the page header follow ("SPLIT SCREEN" / "2 JUGADORES"); the choice is saved (lang=en written). Test options file put back afterwards.
+- In C01A with player 2 down: "REANIMAR COMPAÑERO: 28" on player 1's half.
+Tutorial (test build with the hook on):
+- New test command `tutact <n>` sends the caretaker "Completed tutorial Act n-1" (handler 0x005b9d50, message id +0x72); acts went 0..5. Act log line added in the hook.
+- Player 2 (who starts with 6 FirstAid_Large from the mod) switched items with `nx 2`; on the medkit the log said "tutorial: player 2 holds the medkit, the lesson goes on" (message sent once).
+- NOT shown: that Jones then goes on. Forcing the act number does not move the lesson's own scripts: the hint still said "Use [W], [A], [S] and [D] to move" and the act stayed 5. A faithful test needs the lessons 0-4 played (bot not built). Molotov (act 9) not reached.
+- The hook is off again (#ifdef FF_TUTORIAL) in every build.
+Rebuilt: mod/next, players' build (mod/release) and setup 0.2.0 with these texts.
+Installed in coop1 19:15 (owner: si), no backup; setup rebuilt after the owner closed it.
+
+### 2026-12-23, owner's other (non-Steam) install: the mod does not fit it
+
+Owner asked to check a second, non-Steam copy (a 2003 CD install). Read only; nothing written there.
+- Freedom.Exe SHA-256 `26ae60bf5c1465f59bf39edf5ac9a9eb6d4d3aaf6948d62330123ff6d68daf3b`, 4,871,680 bytes, PE time 2003-08-26, entry 0x64d996, .text 0x2fd652 bytes, no .reloc. Steam exe: PE time 2021-01-28, entry 0x633903, .text 0x2746b8, with .reloc (a later rebuild).
+- All 10 code addresses the mod hooks or calls checked (0x00421e70, 0x006130c0, 0x00612f04, 0x0065c3e0, 0x00615c16, 0x005b9f20, 0x00591b20, 0x00633c60, 0x0041e290, 0x0059d330) hold other code in the 2003 exe. The mod (hundreds of fixed addresses) cannot run on it as is.
+- eax.dll is the same file as Steam's (e56ee2d6...). The folder also has a d3d8.dll (2016), ffw.dll and ff.ini (a widescreen fix) and SafeDisc files (Secdrv.sys, DrvMgt.dll).
+- Setup 0.2.0 CLI `/install steam /game <that folder>`: "STOP: Es otra versión del juego ... No se ha cambiado nada.", exit 1, file count 32 before and after.
+- Found: the setup's /log file is written in the system code page, so accents read wrong in it (cosmetic).
+- Setup: non-Steam folders now get 'Esta versión del juego no es compatible: el mod solo funciona con la versión de Steam...' (Steam folders keep the verify advice); /log written in UTF-8. Checked on the other copy: exit 1, 32 files before and after.
+
+2026-12-23: setup tests (ffsetuptest.sh, fake Steam folders) with setup 0.2.0: 24 checks, 0 failed (game 13, copy 11). The script now exports MSYS2_ARG_CONV_EXCL (without it Git Bash turned /install into a path and every check failed). Flag/lang lines are not covered by these checks.
+
+### 2026-12-23 ~19:00, ready to publish (owner: "si", may upload to GitHub; guide in Spanish and English; owner tests the tutorial)
+
+- Flags no longer ship any game data: `flags_data.h` removed. The mod draws the flags from their plain colours and shades them with the brightness of the
+  player's own texture (DXT1 / DXT3-colour decode, blur, DXT1 encode, 9 mips) in `hTexRead`. Test copy: C03RB Colombia on the wall with folds (picture);
+  C04D log "drawn on FF_C06A_Flag_01a (9 of 9 mips)" and "drawn on FF_Mfa_Flag_03a_0001"; 0 exceptions. Setup shrank 594 KB -> 368 KB.
+- Owner's build (coop1): new flag code + the C01A tutorial hook ON (`/DFF_TUTORIAL` in coop1/build.bat only) for the owner to test. Players' build: off.
+- Options line in the log now shows language and flag.
+- Setup as a player (CLI, test copy as source, scratch target, no system changes): copy install with /flag pe /lang es -> options flag=pe, lang=es;
+  update with /flag mx /lang en -> flag=mx, lang=en; game started from the copy: "options: language en, flag mx", split screen entry added; uninstall
+  removed the copy and kept the saves the game had made. Setup tests on fake Steam folders: 24 of 24.
+- Public repo prepared in `local/ff/publish/freedom-fighters-splitscreen` (source, setup, build.bat with vswhere, MIT, README, docs/GUIA.md, docs/GUIDE.md),
+  scanned for user names and local paths (none), committed locally. build.bat run: BUILD OK. Not pushed: no `gh` on this PC and no repo yet.
+
+### 2026-12-23, published
+- Public repo: https://github.com/lumirgahe-wm/freedom-fighters-splitscreen (commit 1885d8a, MIT).
+- Release v0.2.0 with the setup; GitHub reports SHA-256 d81deca28f4f22389e66b5776d2528b17237010f272b95895935ac0d1c45c744, 368128 bytes (matches the local build).
