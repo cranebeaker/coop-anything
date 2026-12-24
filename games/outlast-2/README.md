@@ -50,6 +50,8 @@ In the game, 2026-12-24: two copies as host and client on one PC, both without a
 | `life` | death, respawn, checkpoint, other chapter, quitting | pass | one miss: quitting showed after 2 s, not at once |
 | `world`, `wdeath` | doors, story, key, checkpoints, late join; the same after deaths | pass | pass |
 | `wwipe`, `wback` | everybody dead at once; the host goes back a checkpoint | pass | pass |
+| `menu`, `menupair` | the CO-OP menu by key presses; hosting and joining from it | pass | not run |
+| `mainmenu` | host starts a new game from the main menu, the guest follows | pass | not run |
 | `saves` | who joins saves to `SaveCoop` | pass | not run |
 | `enemy` | an enemy hunts, hits, spares a downed player | pass | pass |
 | `enemymap` | level loads with enemies followed | pass | not run |
@@ -57,9 +59,11 @@ In the game, 2026-12-24: two copies as host and client on one PC, both without a
 
 Also: 21 starts at Burnt Forest without a crash after a workaround for a crash of the game itself (NOTES §16.14), and one session installed by the real setup script with a password.
 
-Offline, `tests/run.bat`: **PASS, 92 groups**. `tests/setup_test.ps1`: pass, on fake game folders.
+Offline, `tests/run.bat`: **PASS, 99 groups**. `tests/setup_test.ps1`: pass, on fake game folders.
 
-Not tested: two PCs, the internet, a plain Steam install, real players, sound, more than two copies, other enemy types or several enemies, most chapters, starting from the main menu.
+Not tested: two PCs, the internet, a plain Steam install, real players, sound, more than two copies, other enemy types or several enemies, most chapters, a gamepad in the CO-OP menu, Copy Invite and Paste Invite through the real clipboard.
+
+The clean runs of `menu`, `menupair`, `mainmenu`, `revive`, `life`, `saves`, `world`, `wwipe`, `wback` and `pair` were repeated on the build with the menu. The last source change after it (reading names across two memory regions) has only been through the offline tests (NOTES §16.15).
 
 ## How to play
 

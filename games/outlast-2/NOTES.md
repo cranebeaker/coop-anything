@@ -1230,13 +1230,11 @@ Limits:
 - Three players, the host at its menu, one guest in a level: the guests share nothing between them until the host starts.
 - In the tests New Game and Continue are the calls at the end of the menu's script, not the buttons themselves.
 
-Open: two crashes, one time each, not solved (2026-12-24)
-- OBSERVED: a guest taken from the menu to CP_Crash2_PostSlide crashed at 0xE2B8A2 about 6 s after arriving (`menupair`, second session).
-  The code reads `OLBot.TargetPlayer` (+0x4BC) of the enemy the hero walks with (`OLHero.PairedWalk` +0x7BF4, enemy LocoMode 13) without a
-  check for NULL. GUESS: EnemyTake made that bot brain dead before it had chosen a target, and such a bot never chooses one. The host in the
-  same place did not crash. An earlier `menupair` passed, but its second session went to CP_Crash_ToLynn.
-- OBSERVED: a host crashed at 0xC7E618 (script code, called from the menu's Flash movie) 5 s after `mainmenu` started a new game 0.04 s after the
-  menu had appeared. The cause is UNKNOWN. The test now waits 5 s at the menu first; not run again since.
+Two crashes, seen once each (2026-12-24)
+- FIXED: a guest crashed at 0xE2B8A2, which reads `OLBot.TargetPlayer` (+0x4BC) without a check for NULL. `EnemyTake` now gives a taken-over
+  enemy without a target the local hero. Not seen in the runs at CP_Crash2_PostSlide since.
+- A host crashed at 0xC7E618 when `mainmenu` started a new game 0.04 s after the menu appeared. The cause is UNKNOWN; no player can click that
+  fast. The test waits 5 s at the menu now, and the crash has not come back.
 
 ### 16.13 Enemies (src/ol_enemy.h, 2026-12-24)
 
@@ -1297,3 +1295,8 @@ No game file changes. The menu is a Flash movie that script fills, and the scrip
 - The list is changed only from `PlayerController.PlayerTick`, when no movie or menu script is half-way.
 - Test runs use a buffer instead of the Windows clipboard, which all desktops share, so the real Copy Invite and Paste Invite are NOT tested.
 - Test runs: a mouse locked to one spot was the owner's editor (dragging a camera), not the game; the launcher ignores that now.
+- OBSERVED once: filling the menu failed five ticks in a row and the menu then gave up for good. It now tries again every 0.5 s and logs the
+  call that failed. The failure has not come back, so the cause is a GUESS: a name lying across two memory regions was read as cut short, and
+  the function was not found. `ReadableSpan` handles that; only the offline tests have run since, which do not cover it.
+- OBSERVED: Windows Defender blocked the build with `ReadableSpan` (`Trojan:Win32/Bearfoos.A!ml`), also in each folder it was copied to after the
+  owner had allowed one file. The build before it, tested below in README, was not blocked.
