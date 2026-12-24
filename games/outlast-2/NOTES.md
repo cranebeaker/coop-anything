@@ -323,3 +323,66 @@ Interpolation: hold 100–150 ms of buffered state, interpolate pos/vel, snap ro
   interpolation linked in installs cleanly - prologue verified, jump applied, process
   alive (~33 s CPU / 95 threads over the run), no crash.
 
+
+---
+
+## 8. Hook target was wrong: RVA 0x4DA80 is not `UObject::ProcessEvent` (2026-12-23)
+
+Static evidence from the pinned exe (SHA-256 `F7993204...54107`), no live run needed.
+Scripts: `local/peprobe.py`, `local/findpe.py` (stdlib-only PE walkers; parse section
+table, `.pdata` bounds, absolute 64-bit pointers in `.rdata`, and `E8 rel32` call sites).
+
+### 8.1 Observation
+
+- **Absolute 64-bit pointers to `imagebase+0x4DA80` anywhere in the image: 0.**
+- Direct `E8` call sites to `0x4DA80`: **11**.
+- Function size from `.pdata`: 812 bytes.
+
+### 8.2 Derived
+
+`UObject::ProcessEvent` is declared `virtual` on `UObject` in UE3, so its address must
+appear in the `UObject` vtable and, inherited, in the vtable of every `UObject`-derived
+class - this image has ~2015 such vtables. Zero pointer references is therefore not a
+"hook is fine but dispatch has not started yet" result: **`0x4DA80` cannot be a virtual
+function at all**, so it is not `ProcessEvent`. Its 11 direct call sites and 812-byte
+body fit a small helper that the engine happens not to call during a boot-to-menu run,
+which is exactly the observed behaviour in §6: hook installs cleanly, prologue verifies,
+jump applies, and the first-call log never fires across windows up to 420 s.
+
+This supersedes the interpretation in §6.3 (the hook was not waiting on gameplay phase)
+and the first two "next steps" in §6.4 (longer windows cannot help).
+
+### 8.3 Candidate for the real `ProcessEvent` (NOT yet confirmed)
+
+`0xC4750`: appears **2015 times** in `.rdata` (once per `UObject`-derived vtable),
+consistently at slot 75 of a 98-slot vtable family, 2378 bytes, `/GS` cookie, and
+performs a **dynamic stack allocation** (`sub rsp, r*`) - the signature of
+`ProcessEvent`'s `appAlloca` of `Function->ParmsSize` for the parameter frame.
+
+Caveat before anyone hooks it: UE3's `AActor` is expected to override `ProcessEvent`,
+which would make the `UObject` version appear in *fewer* than all 2015 vtables. A count
+of exactly 2015 means this slot is never overridden, so slot 75 may be a different
+non-overridden virtual. Vtable run detection in `local/vtables.py` could not separate
+adjacent vtables in packed `.rdata`, so the per-slot override check is unfinished.
+
+### 8.4 Recommended change of approach
+
+Rather than keep guessing a UnrealScript dispatch address, take a hook point that is
+trivially resolvable at runtime: **`IDXGISwapChain::Present`** (the game is 64-bit
+D3D11). It is reached through the swap chain's own vtable, so it needs no RVA and no
+pattern scan, it fires once per presented frame, and it gives the per-frame heartbeat
+the sync stack in §7 actually needs. Resolve `GObjects`/`GNames` from inside that
+heartbeat instead of from a first `ProcessEvent` capture.
+
+### 8.5 Environment note
+
+`games/outlast-2/src/build.bat` hard-codes `E:\Apps\Visual Studio IDE\...\vcvarsall.bat`,
+a path from the machine the earlier work was done on. It should locate the toolchain via
+`vswhere` instead of a fixed path.
+
+### 8.6 Status
+
+- Isolated test install created: `local/installs/instance1` (1468 files, 24.96 GB,
+  exe SHA-256 re-verified after copy). Owner's install untouched.
+- No DLL rebuilt and no live run this session: no C toolchain is installed on this
+  machine (no `cl`, `clang`, `clang-cl`, `gcc`; no Visual Studio, Build Tools or LLVM).
