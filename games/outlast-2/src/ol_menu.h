@@ -192,6 +192,7 @@ static int MenuShowGame(void)
             int n = 0;
             for (; n < text.Num && n < MENU_TEXT - 1 && Readable(text.Data, (uintptr_t)text.Num * 2) && text.Data[n]; n++) game[i][n] = text.Data[n];
             game[i][n] = 0;
+            if (n == 5 && game[i][0] == 'C' && game[i][1] == 'O' && game[i][2] == '-') log_write("[MENU ERROR] CO-OP is in the list twice");
         }
         count = last + 1;
         g_menu.place = options;
@@ -497,8 +498,7 @@ static int MenuLook(void)
         g_menu.view = view; g_menu.movie = movie; g_menu.bar = bar;
         g_menu.clickFn = MenuFind(view, "OnButtonClick");
         g_menu.keyFn = MenuFind(movie, "FilterButtonInput");
-        g_menu.place = -1;
-        g_menu.dirty = 1;
+        g_menu.dirty = 1;                                    /* the place stays: it may be the same list, with our button in it */
         log_write(g_menu.clickFn && g_menu.keyFn ? "[MENU] main menu found" : "[MENU ERROR] main menu without its functions");
     }
     return g_menu.clickFn && g_menu.keyFn;
