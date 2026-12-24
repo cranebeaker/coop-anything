@@ -175,8 +175,13 @@ done:                                                        /* also without a w
         int earlier = 0;
         for (int k = 0; k < ENEMY_MAX; k++)
             earlier += g_enemies[k].listed && g_enemies[k].base == e->base && g_enemies[k].number < e->number;
-        e->id = (e->base ^ (unsigned)earlier) * 16777619u;
-        if (!e->id) e->id = 1;
+        int used;
+        do {                                                 /* one that is gone is not counted, so a living one may have this id */
+            e->id = (e->base ^ (unsigned)earlier++) * 16777619u;
+            if (!e->id) e->id = 1;
+            used = 0;
+            for (int k = 0; k < ENEMY_MAX; k++) used |= k != i && g_enemies[k].listed && g_enemies[k].id == e->id;
+        } while (used);
     }
 }
 
@@ -236,9 +241,9 @@ static void EnemiesPickTargets(BYTE* const* heroes, int count)
             if (!best || d < bestD) { best = alive[k]; bestD = d; }
             if (alive[k] == now) nowD = d;
         }
-        BYTE activity = bot[BOT_ACTIVITY_OFF];
-        if (nowD >= 0 && (best == now || bestD > nowD * ENEMY_SWITCH_RATIO || activity == 7 || activity >= 9 ||
-                          pawn[OLPAWN_SPECIAL_OFF])) continue;
+        int busy = bot[BOT_ACTIVITY_OFF] == 7 || bot[BOT_ACTIVITY_OFF] >= 9 || pawn[OLPAWN_SPECIAL_OFF];
+        if (now && now == heroes[0] && busy) continue;       /* also when it just died or went down: a killing scene still plays */
+        if (nowD >= 0 && (best == now || bestD > nowD * ENEMY_SWITCH_RATIO || busy)) continue;
         *(BYTE**)(bot + BOT_TARGET_OFF) = n ? best : heroes[0];   /* nobody left: as in the game, which has only this one */
     }
 }
@@ -388,7 +393,9 @@ static const BYTE* FindSequence(const BYTE* pawn, unsigned int hash)
     CoopTArray sets, seqs;
     if (!hash || !Readable(mesh, MESH_ANIMSETS_OFF + sizeof(CoopTArray)) || !ReadArray(mesh + MESH_ANIMSETS_OFF, 256, &sets)) return NULL;
     const BYTE* hint = NULL;
-    for (int i = 0; i < 16; i++) if (known[i].mesh == mesh && known[i].hash == hash) hint = known[i].seq;
+    int at = next;
+    for (int i = 0; i < 16; i++) if (known[i].mesh == mesh && known[i].hash == hash) { hint = known[i].seq; at = i; }
+again:
     for (int s = sets.Num - 1; s >= 0; s--) {                /* the engine searches from the last set back */
         const BYTE* set = (const BYTE*)sets.Data[s];
         if (!Readable(set, ANIMSET_SEQS_OFF + sizeof(CoopTArray)) || !ReadArray(set + ANIMSET_SEQS_OFF, 8192, &seqs)) continue;
@@ -397,22 +404,26 @@ static const BYTE* FindSequence(const BYTE* pawn, unsigned int hash)
             if (hint && seq != hint) continue;
             if (!Readable(seq, ANIMSEQ_LENGTH_OFF + 4) ||
                 HashName(2166136261u, *(const int*)(seq + ANIMSEQ_NAME_OFF), *(const int*)(seq + ANIMSEQ_NAME_OFF + 4)) != hash) continue;
-            if (!hint) { known[next].mesh = mesh; known[next].hash = hash; known[next].seq = seq; next = (next + 1) & 15; }
+            if (!hint) {
+                known[at].mesh = mesh; known[at].hash = hash; known[at].seq = seq;
+                if (at == next) next = (next + 1) & 15;
+            }
             return seq;
         }
     }
+    if (hint) { hint = NULL; goto again; }                   /* other sets now, or another mesh at the old address */
     return NULL;
 }
 
 // ----- state -----------------------------------------------------------------------------
-// Host: the state of every enemy here. Returns how many were stored.
+// Host: the state of every enemy to be seen here. Returns how many were stored.
 static int EnemiesRead(CoopEnemy* out, int cap)
 {
     int n = 0;
     ListEnemies();
     for (int i = 0; i < ENEMY_MAX && n < cap; i++) {
         const BYTE* pawn = g_enemies[i].pawn;
-        if (!pawn) continue;
+        if (!pawn || *(const DWORD*)(pawn + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN) continue;   /* put aside here: the guests hide theirs */
         CoopEnemy* s = &out[n++];
         memset(s, 0, sizeof(*s));
         s->id = g_enemies[i].id;
@@ -445,13 +456,15 @@ static void EnemyTake(Enemy* e, BYTE* bot)
     /* one taken over before it chose a target never would, and the game reads it unchecked in paired walks (0xE2B8A2) */
     if (!*(BYTE**)(bot + BOT_TARGET_OFF)) *(BYTE**)(bot + BOT_TARGET_OFF) = Hero();
     if (e->taken && IsCopy(bot)) return;                     /* else new, or the game itself woke it */
+    if (!e->taken || e->was.brain_dead) {                    /* else hidden and without collision may be our own doing */
+        e->was.at = *(const FVec*)(pawn + ACTOR_LOCATION_OFF);
+        e->was.hidden = flags & ACTOR_HIDDEN;
+        e->was.ignore = (flags & ACTOR_IGNORES_ENCROACHERS) != 0;
+        e->was.collide = (*(DWORD*)(pawn + ACTOR_FLAGS2_OFF) & ACTOR_COLLIDES) != 0;
+        e->was.block = (*(DWORD*)(pawn + ACTOR_FLAGS3_OFF) & ACTOR_BLOCKS) != 0;
+        e->was.physics = pawn[ACTOR_PHYSICS_OFF];
+    }
     e->taken = 1;
-    e->was.at = *(const FVec*)(pawn + ACTOR_LOCATION_OFF);
-    e->was.hidden = flags & ACTOR_HIDDEN;
-    e->was.ignore = (flags & ACTOR_IGNORES_ENCROACHERS) != 0;
-    e->was.collide = (*(DWORD*)(pawn + ACTOR_FLAGS2_OFF) & ACTOR_COLLIDES) != 0;
-    e->was.block = (*(DWORD*)(pawn + ACTOR_FLAGS3_OFF) & ACTOR_BLOCKS) != 0;
-    e->was.physics = pawn[ACTOR_PHYSICS_OFF];
     e->was.brain_dead = *(DWORD*)(bot + BOT_FLAGS_OFF) & BOT_BRAIN_DEAD;
     if (e->was.brain_dead) return;
     ((fn_BotCall)(g_moduleBase + BOT_STOP_RVA))(bot);
