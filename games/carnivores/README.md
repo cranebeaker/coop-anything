@@ -4,9 +4,9 @@
 |---|---|
 | Engine | Tatem Games' mobile "DinoHunter" Carnivores remake engine, ported to Windows with a Lua modding layer bolted on. Closed source; no engine source anywhere, confirmed by checking the repo. Not the original 1998 Carnivores/Carnivores 2 engine, and not related to the Carnivores-CPE source-port projects that target the original PC games - this is a separate, more modern codebase. |
 | Versions tested | PC port build 2.5.0, `carnivores.exe` SHA-256 `18b142fc85de4d11d283e4d3e5cef3bdc2c64d7f5392e43b620d56d1ffbc1743`, Windows 11 x64 |
-| Projects | Lua mod `coop_hunt` (adds a password gate and LAN auto-discovery on top of the engine's own built-in multiplayer) + a standalone Steam relay helper `steam_relay` (adds Steam-relay connectivity so two players don't need to port-forward). Source for both ships in this entry's own `coop_hunt/` and `steam_relay/` folders (small helper tools, not the game itself - see AGENTS.md rule 7). |
+| Projects | Lua mod `coop_hunt` (adds a password gate and LAN auto-discovery on top of the engine's own built-in multiplayer) + a standalone Steam relay helper `steam_relay` (adds Steam-relay connectivity so two players don't need to port-forward). Source for both: [RaccoonRecomp/carnivores-coop](https://github.com/RaccoonRecomp/carnivores-coop) (its own repo, per AGENTS.md rule 7 - this hub holds the write-up, not the code). |
 | QA level | none (no real two-Steam-account session has happened yet; see QA) |
-| Last updated | 2026-12-04 |
+| Last updated | 2026-12-24 |
 
 ## Where things stand
 
@@ -99,6 +99,7 @@ launcher, and no shared-state assertion script. What was actually run:
 
 ## How to play
 
+Get the mod from its own repo, [RaccoonRecomp/carnivores-coop](https://github.com/RaccoonRecomp/carnivores-coop).
 Copy `coop_hunt/` into `<game dir>\mods\coop_hunt\` and (if using the Steam relay)
 `steam_relay/steam_relay.py` into a `steam_relay\` folder next to `carnivores.exe`. Both
 are additive - neither touches the game's own exe/data files.
@@ -138,9 +139,6 @@ that's the direction it has to go).
 
 - A real two-Steam-account test (join, leave, rejoin, host disappearing mid-hunt) is the
   one thing that actually proves this works - needs a second person, by design.
-- If this grows past a small helper (e.g. a GUI, auto-updates, bundling `steam_api64.dll`
-  legitimately), split it into its own repo per the usual convention instead of growing it
-  here.
 - A small loopback test (two local game copies, or at least two local UDP endpoints
   standing in for them) could exercise the relay's forwarding logic without a second Steam
   account, short of building a full mock Steam DLL.
