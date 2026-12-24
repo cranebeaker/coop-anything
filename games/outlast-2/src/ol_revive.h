@@ -24,7 +24,6 @@
 
 #define HERO_GHOST                0x100000u    /* bIsGhost: enemies neither see nor attack this hero */
 #define HERO_PRECISE_HEALTH_OFF   0x7F58       /* float; Health is copied from it every frame */
-#define HERO_TIME_OF_DEATH_OFF    0x7F68       /* > 0 once dead */
 #define HERO_NO_MOVES_UNTIL_OFF   0x8DF4       /* no vault, door, hiding place... before this time */
 #define WORLDINFO_TIME_OFF        0x0610       /* TimeSeconds */
 #define PC_CINEMATIC_OFF          0x044C
@@ -36,6 +35,8 @@
 #define PC_USE_BUTTON_OFF         0x0D16       /* bUseButtonDown */
 #define PC_SIZE                   0x10EC
 #define HUD_SIZE                  0x0918
+#define DAMAGE_PARAMS_OFF         0x12D0       /* in the effects manager, one per EDamageType */
+#define DAMAGE_PARAMS_SIZE        0x20
 
 typedef uintptr_t (*fn_HeroDeath)(BYTE* hero, BYTE* killer, int flag);
 typedef uintptr_t (*fn_HeroDamage)(BYTE* hero, int amount, BYTE* attacker, const void* params, const FVec* dir);
@@ -48,6 +49,7 @@ void* _ReturnAddress(void);
 static fn_HeroDeath  g_originalHeroDeath = NULL;
 static fn_HeroDamage g_originalHeroDamage = NULL;
 static CoopRevive g_revive;
+static BYTE* g_finalHit = NULL;                              /* the hero, once hit by damage nobody can undo */
 static struct { BYTE* hero; BYTE* controller; DWORD flags, pawn_flags; } g_held;   /* hero = NULL: nobody is held */
 static int g_reviveFriend = 0;                               /* tests: pretend player 1 stands beside the hero */
 
@@ -118,9 +120,21 @@ static int CanGoDown(BYTE* hero)
            !((fn_IsDeathMove)(g_moduleBase + IS_DEATH_MOVE_RVA))(hero, hero[OLPAWN_SPECIAL_OFF]);
 }
 
+// Lethal damage that no friend can undo: the level's script (type 6, also "at the wrong
+// checkpoint") and running out of air (type 8). NativeTakeDamage passes one entry of the
+// effects manager's table per type.
+static int IsFinalHit(BYTE* hero, int amount, const void* params)
+{
+    BYTE* pc = HeroController(hero);
+    BYTE* effects = pc ? *(BYTE**)(pc + CONTROLLER_EFFECTS_OFF) : NULL;
+    const BYTE* table = effects + DAMAGE_PARAMS_OFF;
+    return effects && (params == table + 6 * DAMAGE_PARAMS_SIZE || params == table + 8 * DAMAGE_PARAMS_SIZE) &&
+           (float)amount >= *(float*)(hero + HERO_PRECISE_HEALTH_OFF);
+}
+
 static uintptr_t Hook_HeroDeath(BYTE* hero, BYTE* killer, int flag)
 {
-    if ((BYTE*)_ReturnAddress() == g_moduleBase + HERO_DEATH_BY_DAMAGE_RVA && hero == Hero() && CanGoDown(hero)) {
+    if ((BYTE*)_ReturnAddress() == g_moduleBase + HERO_DEATH_BY_DAMAGE_RVA && hero == Hero() && hero != g_finalHit && CanGoDown(hero)) {
         int what = coop_revive_lethal(&g_revive, GetTickCount());
         if (what != COOP_LETHAL_DIE) {
             if (what == COOP_LETHAL_DOWN) { HoldHero(hero); log_write("[REVIVE] down"); }
@@ -133,7 +147,10 @@ static uintptr_t Hook_HeroDeath(BYTE* hero, BYTE* killer, int flag)
 
 static uintptr_t Hook_HeroDamage(BYTE* hero, int amount, BYTE* attacker, const void* params, const FVec* dir)
 {
-    if (coop_revive_shielded(&g_revive) && hero == Hero()) return 0;
+    if (hero == Hero()) {
+        g_finalHit = IsFinalHit(hero, amount, params) ? hero : NULL;
+        if (coop_revive_shielded(&g_revive) && !g_finalHit) return 0;
+    }
     return g_originalHeroDamage(hero, amount, attacker, params, dir);
 }
 
@@ -210,7 +227,7 @@ static void ReviveTick(void)
     unsigned int now = GetTickCount();
     BYTE* hero = Hero();
     memset(&in, 0, sizeof(in));
-    if (hero && (*(int*)(hero + PAWN_HEALTH_OFF) <= 0 || *(float*)(hero + HERO_TIME_OF_DEATH_OFF) > 0.0f)) hero = NULL;
+    if (hero && IsDead(hero)) hero = NULL;
     BYTE* pc = hero ? HeroController(hero) : NULL;
     if (pc) {
         in.hero = hero;
@@ -229,7 +246,8 @@ static void ReviveTick(void)
     if (g_reviveFriend) { in.peer[1].present = 1; memcpy(in.peer[1].pos, in.pos, sizeof(in.pos)); }
 
     int what = coop_revive_tick(&g_revive, g_game.relay.is_host ? COOP_HOST_SLOT : g_game.relay.slot, &in, now);
-    if (g_revive.me.state == COOP_REVIVE_DOWN && pc) HoldHero(hero);
+    if (!pc) g_finalHit = NULL;
+    if (g_revive.me.state == COOP_REVIVE_DOWN && pc && !g_finalHit) HoldHero(hero);
     else ReleaseHero(pc ? hero : NULL);
     if (what == COOP_REVIVE_GOT_UP) { SetHealth(hero, COOP_REVIVE_HEALTH); log_write("[REVIVE] up again"); }
     if (what == COOP_REVIVE_DIE) {                           /* the hero's next update sees it and kills the player as usual */
@@ -265,11 +283,9 @@ static void ReviveReadPose(CoopPlayerState* out)
 // ================= Test ("revive") =======================================================
 // Alone: with a pretended friend, the hero is hurt, helped, hurt again and left to die.
 // Two copies: the host is hurt and the client revives it with the real messages; then both go down.
-#define HERO_TAKE_DAMAGE_VTBL 0x0CB8           /* what enemies call: (hero, amount, attacker, type, direction, not deadly) */
 #define PC_INPUT_OFF          0x0580
 #define INPUT_PRESSED_OFF     0x00EC           /* TArray<FName> of keys that are held */
 #define GMALLOC_RVA           0x02088C80
-typedef void  (*fn_TakeDamage)(BYTE* hero, int amount, BYTE* attacker, BYTE type, const FVec* dir, int nonFatal);
 typedef void* (*fn_Malloc)(BYTE* self, size_t size, DWORD align);
 
 static int g_reviveFailures = 0;
@@ -282,11 +298,12 @@ static void ReviveCheck(const char* what, int ok)
     if (!ok) g_reviveFailures++;
 }
 
-static void Hurt(BYTE* hero)
+static void HitBy(BYTE* hero, BYTE type)
 {
     static const FVec dir = { 1.0f, 0.0f, 0.0f };
-    (*(fn_TakeDamage*)(*(BYTE**)hero + HERO_TAKE_DAMAGE_VTBL))(hero, 500, NULL, 1, &dir, 0);
+    VTBL_CALL(fn_TakeDamage, hero, TAKE_DAMAGE_VTBL)(hero, 500, NULL, type, &dir, 0);
 }
+static void Hurt(BYTE* hero) { HitBy(hero, 1); }
 
 // Holds W the way the game sees a held key, so walking goes through all of its input code.
 static void HoldForward(const BYTE* hero, int down)
@@ -318,7 +335,6 @@ static int Moved(const BYTE* hero, const FVec* from)
 }
 
 static int HealthOf(const BYTE* hero) { return *(const int*)(hero + PAWN_HEALTH_OFF); }
-static int IsDead(const BYTE* hero)   { return *(const float*)(hero + HERO_TIME_OF_DEATH_OFF) > 0.0f; }
 
 static void ReviveNote(const char* what, int v)
 {
@@ -392,6 +408,18 @@ static void ReviveAloneTest(BYTE* hero, BYTE* body, const FVec* home, DWORD ms)
         /* a death from anywhere else, with the friend still there */
         ((fn_HeroDeath)(g_moduleBase + HERO_DEATH_RVA))(hero, NULL, 1);
         ReviveCheck("other deaths stay deaths", IsDead(hero) && g_revive.me.state != COOP_REVIVE_DOWN);
+        first = hero; next = 1; break;
+    case 12: if ((hero == first || t < 7500) && t < 12000) break;
+        HitBy(hero, 6); next = 1; break;
+    case 13: if (!IsDead(hero) && t < 1000) break;
+        ReviveCheck("a scripted kill stays a death", hero != first && IsDead(hero)); first = hero; next = 1; break;
+    case 14: if ((hero == first || t < 7500) && t < 12000) break;
+        Hurt(hero); next = 1; break;
+    case 15: if (t < 500) break;
+        ReviveCheck("down before the scripted kill", hero != first && g_revive.me.state == COOP_REVIVE_DOWN);
+        HitBy(hero, 6); next = 1; break;
+    case 16: if (!IsDead(hero) && t < 1000) break;
+        ReviveCheck("a scripted kill also kills someone who is down", IsDead(hero));
         ReviveDone(); next = 1; break;
     }
     if (next) { step++; at = ms; }

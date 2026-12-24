@@ -7,7 +7,8 @@
 //
 // A player who leaves disappears at once. One who crashes or loads a level goes silent; that
 // puppet is removed after COOP_INTERP_SILENCE_MS and comes back with the next state. Players
-// in different levels do not see each other.
+// in different levels do not see each other. While the local hero is dead or missing there are
+// no puppets at all, so none stands in the way of the respawn.
 //
 // World events (doors, story flags, checkpoints): the game reports a change with
 // coop_game_send_event, and every other player's game gets it once, in order, through `apply`.
@@ -27,7 +28,7 @@ typedef struct CoopGameCalls {
     void*        user;
     unsigned int (*now_ms)(void* user);
     void         (*log)(void* user, const char* line);
-    // Fills pos, vel, yaw, pitch, flags and level; the rest is already zero. 0 = no hero right now.
+    // Fills pos, vel, yaw, pitch, level and flags; the rest is already zero. 0 = no hero right now.
     int          (*read_hero)(void* user, CoopPlayerState* out);
     void*        (*spawn)(void* user, int slot, const CoopPlayerState* at);          // NULL = failed
     int          (*move)(void* user, void* puppet, const CoopPlayerState* to);       // 0 = the game already destroyed it
@@ -59,7 +60,8 @@ typedef struct CoopGame {
     int           spawn_failed[COOP_MAX_PLAYERS];
     unsigned int  last_send_ms;
     unsigned int  last_enemy_ms;
-    unsigned int  level;       // of the local hero
+    unsigned int  level;       // of the local hero, also while it is dead: enemies stay in step
+    int           alive;       // 0 = the local hero is dead or missing: no puppets
     int           applying;
     int           logged_slot; // client: last connection state logged
     int           logged_answer;

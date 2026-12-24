@@ -136,7 +136,6 @@ static int IsTestRun(void)
 #define GWORLD_RVA            0x0219C390   /* UWorld* */
 #define FNAME_INDEX_OFF       0x08         /* bit 0 set = wide string */
 #define FNAME_STR_OFF         0x14
-#define UOBJECT_OUTER_OFF     0x48
 #define UOBJECT_NAME_OFF      0x50         /* FName index */
 #define UOBJECT_CLASS_OFF     0x58
 #define UWORLD_LEVELS_OFF     0x78         /* TArray<ULevel*>, includes streamed sublevels */
@@ -322,6 +321,7 @@ static int WorldIsBusy(const BYTE* world)
 
 static BYTE* World(void) { return *(BYTE**)(g_moduleBase + GWORLD_RVA); }
 
+#define LOCAL_CONTROLLER_RVA  0x0219FF58   /* OLPlayerController*, never cleared: check before use */
 #define CONTROLLER_HERO_OFF   0x0C38       /* OLPlayerController's own hero */
 #define CONTROLLER_EFFECTS_OFF 0x0C60      /* its FXManager */
 #define EFFECTS_MODE_OFF      0x161C       /* byte: 0 normal, else camcorder, night vision, ... */
@@ -394,6 +394,8 @@ static void ShowPuppetHead(BYTE* puppet)
     log_line(&l);
 }
 
+#include "ol_life.h"
+
 // Spawns a hero that no player controls. A new OLHero makes itself the local controller's
 // hero during start-up, which would hand it the camera, so that link is put back.
 static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
@@ -401,21 +403,20 @@ static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
     BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
     void* cls = *(void**)(hero + UOBJECT_CLASS_OFF);
     void** table = PuppetTable(*(void* const**)hero, cls);
-    if (!table || !Readable(controller, CONTROLLER_HERO_OFF + 8)) {
-        log_write("[PUPPET ERROR] unexpected class layout or no controller; not spawning");
+    if (!table) {
+        log_write("[PUPPET ERROR] unexpected class layout; not spawning");
         return NULL;
     }
-    if (*(BYTE**)(controller + CONTROLLER_HERO_OFF) != hero) return NULL;  /* mid-respawn: try again later */
+    if (!Readable(controller, CONTROLLER_HERO_OFF + 8) || *(BYTE**)(controller + CONTROLLER_HERO_OFF) != hero)
+        return NULL;                                         /* mid-respawn: try again later */
     BYTE* effects = *(BYTE**)(controller + CONTROLLER_EFFECTS_OFF);
     int hasEffects = Readable(effects, EFFECTS_MODE_OFF + 4);
     BYTE mode = hasEffects ? effects[EFFECTS_MODE_OFF] : 0;
-    BYTE* puppet = ((fn_SpawnActor)(g_moduleBase + SPAWN_ACTOR_RVA))(World(), cls, 0,
-                       loc, rot, NULL, 1, 0, NULL, NULL, 0);
+    BYTE* puppet = SpawnWithoutTouch(cls, table, loc, rot);
     *(BYTE**)(controller + CONTROLLER_HERO_OFF) = hero;
     /* OLHero's start-up also resets the player's screen, which would end night vision */
     if (hasEffects && mode) ((fn_SetScreenMode)(g_moduleBase + SET_SCREEN_MODE_RVA))(effects, mode);
     if (!puppet) return NULL;
-    *(void***)puppet = table;
     *(DWORD*)(puppet + ACTOR_FLAGS_OFF) &= ~ACTOR_BLOCKS_ACTORS;  /* players walk through each other, never get stuck */
     ShowPuppetHead(puppet);
     return puppet;
@@ -656,13 +657,11 @@ static int GameReadHero(void* user, CoopPlayerState* out)
     out->yaw = (float)(rot->yaw & 0xFFFF) * (360.0f / 65536.0f);
     const FRot* eyes = (const FRot*)(hero + HERO_EYE_ROTATION_OFF);
     out->pitch = (float)(eyes->pitch & 0xFFFF) * (360.0f / 65536.0f);
-    if (*(const int*)(hero + PAWN_HEALTH_OFF) <= 0) out->flags |= COOP_FLAG_DEAD;
+    out->level = LevelId();
+    if (IsDead(hero)) out->flags |= COOP_FLAG_DEAD;
     if (*(const DWORD*)(hero + PAWN_FLAGS_OFF) & PAWN_CROUCHED) out->flags |= COOP_FLAG_CROUCH;
     ReadPose(hero, out);
     ReviveReadPose(out);
-    /* The world's outer object is the map's package, so its name is the same on every PC. */
-    char map[64];
-    if (ObjName(*(void**)(World() + UOBJECT_OUTER_OFF), map, sizeof(map))) out->level = coop_hash(map, (int)str_len(map));
     return 1;
 }
 
@@ -679,7 +678,9 @@ static int GameMovePuppet(void* user, void* puppet, const CoopPlayerState* to)
     if (!ActorListed(World(), p) || !IsPuppet(p)) return 0;  /* level change or clean-up took it */
     p[ACTOR_PHYSICS_OFF] = 0;                                /* PHYS_None: we place it, gravity must not */
     MovePuppet(p, (const FVec*)to->pos, &rot);
-    FVec vel = { to->vel[0], to->vel[1], 0.0f };
+    int dead = (to->flags & COOP_FLAG_DEAD) != 0;
+    HidePuppet(p, dead);
+    FVec vel = { dead ? 0.0f : to->vel[0], dead ? 0.0f : to->vel[1], 0.0f };
     FRot view = { (int)(to->pitch * (65536.0f / 360.0f)), rot.yaw, 0 };
     AnimatePuppet(p, &vel, &view, to->flags & COOP_FLAG_CROUCH, 0);
     ApplyPose(p, to);
@@ -697,8 +698,7 @@ static void* GameSpawnPuppet(void* user, int slot, const CoopPlayerState* at)
 
 static void GameRemovePuppet(void* user, void* puppet)
 {
-    if (ActorListed(World(), (BYTE*)puppet) && IsPuppet((BYTE*)puppet))
-        ((fn_DestroyActor)(g_moduleBase + DESTROY_ACTOR_RVA))(World(), (BYTE*)puppet, 0);
+    DestroyPuppet((BYTE*)puppet);
 }
 
 static int GameApply(void* user, const CoopWorldEvent* ev, int catch_up)
@@ -732,8 +732,10 @@ static int CoopTick(void)
 //   door    opens, closes, locks and unlocks a door
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 //   anims   a second OLHero goes through every state a player can be in, see ol_anim.h
+//   life    two copies: the client destroys its puppet, dies, reloads and changes map; the host watches
 //   revive  the hero goes down, is revived, and dies when nobody comes; alone or with two copies, see ol_revive.h
 //   hunted  a real enemy attacks a weak hero whose friend is near; needs a map with an enemy
+#include "ol_life.h"
 #define PHYS_WALKING 1
 #define PHYS_FALLING 2
 static BYTE* g_puppet = NULL;
@@ -785,6 +787,7 @@ static void TestStep(BYTE* hero)
         home = *(FVec*)(hero + ACTOR_LOCATION_OFF);
         home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
         if (StrEq(test, "door")) return;
+        if (StrEq(test, "life")) return;
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
         if (StrEq(test, "anims") && AnimPair()) { log_write("[TEST] anims: two copies"); return; }
         if ((StrEq(test, "revive") && AnimPair()) || StrEq(test, "hunted")) return;
@@ -797,6 +800,7 @@ static void TestStep(BYTE* hero)
         return;
     }
 
+    if (StrEq(test, "life")) { LifeTest(hero, now - since); return; }
     if (StrEq(test, "anims") && AnimPair()) { AnimPairTest(hero, &home, now - since); return; }
     if (StrEq(test, "hunted")) { HuntedTest(hero, now - since); return; }
     if (StrEq(test, "revive")) {
@@ -882,6 +886,10 @@ static void ReportHero(void)
         put(&l, hero ? "[WORLD] OLHero found but not readable" : "[WORLD] no OLHero");
         put(&l, ", levels=");  put_int(&l, levels);
         put(&l, " actors=");   put_int(&l, actors);
+        /* one start in seven loaded the level without a hero: does the game itself have one? */
+        const BYTE* controller = *(const BYTE* const*)(g_moduleBase + LOCAL_CONTROLLER_RVA);
+        put(&l, " game's own hero=0x");
+        put_hex(&l, Readable(controller, CONTROLLER_HERO_OFF + 8) ? *(const uintptr_t*)(controller + CONTROLLER_HERO_OFF) : 0, 16);
         log_changed(&l, lastHero);
         return;
     }
@@ -984,6 +992,26 @@ static const BYTE kProcessEventPrologue[17] = {
     0x48,0x81,0xEC,0xC0,0x00,0x00,0x00                       /* sub rsp, 0C0h */
 };
 
+// The engine's shutdown, called once after its main loop with the world still loaded. Saying
+// goodbye here lets friends see the player leave at once, not after seconds of silence.
+#define ENGINE_EXIT_RVA 0xD02350
+static const BYTE kEngineExitPrologue[15] = {
+    0x48,0x8B,0xC4, 0x48,0x89,0x48,0x08, 0x55, 0x57, 0x41,0x54, 0x41,0x56, 0x41,0x57   /* mov rax,rsp; mov [rax+8],rcx; pushes */
+};
+typedef void (*fn_EngineExit)(void* unused);
+static fn_EngineExit g_originalEngineExit = NULL;
+
+static void Hook_EngineExit(void* unused)
+{
+    _InterlockedExchange(&g_reporting, 1);                   /* removing puppets runs script: no tick in between */
+    if (g_game.relay.started) {
+        coop_game_stop(&g_game);
+        log_write("[COOP] left, the game is closing");
+    }
+    _InterlockedExchange(&g_reporting, 0);
+    g_originalEngineExit(unused);
+}
+
 // ================= Keep saves away from the player's own =================================
 // The game saves through SteamRemoteStorage when this pointer is set and to local
 // OLGame\SaveData files when it is null. It is stored once, during Steam start-up, so that
@@ -1081,6 +1109,8 @@ static void InstallHooks(void)
     if (!g_originalProcessEvent) return;
     ActivateHook(PROCESSEVENT_RVA, sizeof(kProcessEventPrologue), (const void*)&Hook_ProcessEvent);
     log_write("[HOOK] UObject::ProcessEvent hooked");
+    g_originalEngineExit = (fn_EngineExit)PrepareHook(ENGINE_EXIT_RVA, kEngineExitPrologue, sizeof(kEngineExitPrologue));
+    if (g_originalEngineExit) ActivateHook(ENGINE_EXIT_RVA, sizeof(kEngineExitPrologue), (const void*)&Hook_EngineExit);
     InstallReviveHooks();
 }
 

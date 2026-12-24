@@ -14,7 +14,7 @@ param(
   [int]$Height = 480,
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
-  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'anims', 'revive', 'hunted')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
+  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'revive', 'hunted')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
   [switch]$KeepRunning,
   [switch]$Pair,            # run a host and a client together, from two install folders
   [string]$SecondInstall = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance2'),
@@ -95,8 +95,8 @@ if ($Pair) { Copy-Item (Join-Path $copies[0].dir 'dinput8.dll') $copies[1].dir -
 $copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } | Remove-Item
 
 # The map must come first: UE3 reads the first argument as the map to load.
-$gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash')
-$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; anims = 'anims: (all steps shown|two copies)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$' }   # log line that proves each -Test
+$gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash', '-FORCELOGFLUSH')   # the last one: the game's log is complete even when stopped
+$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; life = 'life passed'; anims = 'anims: (all steps shown|two copies)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$' }   # log line that proves each -Test
 $failures = @()
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test
@@ -116,11 +116,16 @@ try {
     if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse(); $failures += 'the mouse was locked; freed it and stopped' }
     $front = [Win]::ForegroundPid()
     foreach ($c in $copies) {
-      if ($c.p.HasExited) { $failures += "$($c.name) exited early, code $($c.p.ExitCode)" }
+      if ($c.p.HasExited) {
+        # the life test ends with its client quitting by itself, after it has passed
+        $quit = $Test -eq 'life' -and $c.role -eq 'client' -and $c.p.ExitCode -eq 0 -and (Select-String 'life passed' $c.log -Quiet) -and (Select-String 'left, the game is closing' $c.log -Quiet)
+        if (-not $quit) { $failures += "$($c.name) exited early, code $($c.p.ExitCode)" }
+      }
       elseif ($front -eq $c.p.Id) { $failures += "$($c.name) took focus; stopped it" }
     }
   }
   foreach ($c in $copies) {
+    if ($Test -eq 'life' -and $c.role -eq 'client' -and -not $c.p.HasExited) { $failures += "$($c.name): did not finish quitting" }
     if (-not $c.p.HasExited) {
       $c.p.Refresh()
       Write-Output ('{0} still running, never took focus, cpu={1:n0}s' -f $c.name, $c.p.TotalProcessorTime.TotalSeconds)
@@ -133,7 +138,8 @@ try {
     $lines
     if ($lines -match 'ERROR\]') { $failures += "$($c.name): the hook reported an error" }
     if ($Pair -and -not ($lines -match 'puppet spawned')) { $failures += "$($c.name): never saw the other player" }
-    if ($lines -match 'lost the host|session is full|destroyed by the game') { $failures += "$($c.name): the connection or the puppet broke" }
+    $ownDoing = [int]($Test -eq 'life' -and $c.role -eq 'client')   # that test destroys one puppet itself
+    if ($lines -match 'lost the host|session is full' -or @($lines -match 'destroyed by the game').Count -gt $ownDoing) { $failures += "$($c.name): the connection or the puppet broke" }
     if ($Test -and -not ($lines -match $testPassed[$Test])) { $failures += "$($c.name): the $Test test did not run or did not work" }
   }
   $ok = -not $failures
