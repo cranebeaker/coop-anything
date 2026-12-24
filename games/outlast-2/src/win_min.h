@@ -34,6 +34,7 @@ typedef unsigned __int64 size_t;
 #define FILE_ATTRIBUTE_NORMAL 0x00000080
 #define FILE_END        2
 
+#define PAGE_READWRITE 0x04
 #define PAGE_EXECUTE_READ 0x20
 #define PAGE_EXECUTE_READWRITE 0x40
 #define PAGE_ANY_READ 0xEE  /* READONLY, READWRITE, WRITECOPY and their EXECUTE forms */

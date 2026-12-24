@@ -14,7 +14,7 @@ param(
   [int]$Height = 480,
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
-  [ValidateSet('', 'hop', 'puppet')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
+  [ValidateSet('', 'hop', 'puppet', 'pair')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
   [switch]$KeepRunning,
   [switch]$Pair,            # run a host and a client together, from two install folders
   [string]$SecondInstall = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance2'),
@@ -36,6 +36,15 @@ public static class Win {
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
+  [DllImport("user32.dll")] static extern bool GetClipCursor(out Rect r);
+  [DllImport("user32.dll")] static extern bool ClipCursor(IntPtr none);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+  // Is the mouse locked to less than the whole desktop?
+  public static bool MouseLocked() {
+    Rect r; if (!GetClipCursor(out r)) return false;
+    return r.right - r.left < GetSystemMetrics(78) || r.bottom - r.top < GetSystemMetrics(79); }
+  public static void FreeMouse() { ClipCursor(IntPtr.Zero); }
   public static uint ForegroundPid() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
   public static int StartHidden(string exe, string args, string dir) {
     // The desktop handle stays open until this script ends; the game then keeps it alive.
@@ -72,7 +81,7 @@ $copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } 
 
 # The map must come first: UE3 reads the first argument as the map to load.
 $gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash')
-$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]' }   # log line that proves each -Test
+$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; pair = 'pair started' }   # log line that proves each -Test
 $failures = @()
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test
@@ -85,8 +94,10 @@ try {
     $null = $c.p.Handle   # without this, ExitCode is empty after an early exit
   }
   $end = (Get-Date).AddSeconds($Seconds)
+  $lockedBefore = [Win]::MouseLocked()   # by the owner's own game
   while (-not $failures -and (Get-Date) -lt $end) {
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 100
+    if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse(); $failures += 'the mouse was locked; freed it and stopped' }
     $front = [Win]::ForegroundPid()
     foreach ($c in $copies) {
       if ($c.p.HasExited) { $failures += "$($c.name) exited early, code $($c.p.ExitCode)" }

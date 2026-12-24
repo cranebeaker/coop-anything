@@ -131,6 +131,8 @@ static void log_hex(const char* prefix, uintptr_t v)
 #define ACTOR_LOCATION_OFF    0x0088       /* float x, y, z */
 #define ACTOR_ROTATION_OFF    0x0094       /* int pitch, yaw, roll; 65536 = 360 degrees */
 #define ACTOR_PHYSICS_OFF     0x00C8
+#define ACTOR_FLAGS_OFF       0x00F8
+#define ACTOR_BLOCKS_ACTORS   0x4u         /* bBlockActors */
 #define ACTOR_VELOCITY_OFF    0x0194       /* float x, y, z */
 #define PAWN_CONTROLLER_OFF   0x026C       /* not 8-aligned */
 #define PAWN_HEALTH_OFF       0x0384
@@ -304,6 +306,7 @@ static BYTE* World(void) { return *(BYTE**)(g_moduleBase + GWORLD_RVA); }
 #define USTRUCT_SUPER_OFF     0x80
 #define USTRUCT_SIZE_OFF      0x90         /* PropertiesSize */
 #define DEFAULT_OBJECT_RVA    0x00056020   /* UClass::GetDefaultObject(force) */
+#define RET_ZERO_RVA          0x00004DA0   /* an empty engine function */
 #define OLPAWN_VTBL_RVA       0x01BAF080
 #define UOBJECT_VTBL_SLOTS    77
 #define OLPAWN_VTBL_SLOTS     411
@@ -324,6 +327,10 @@ static void** PuppetTable(void* const* heroTable, void* heroClass)
     if (!Readable(pawnDefault, 8) || *(void* const**)pawnDefault != pawnTable) return NULL;
     for (int i = 0; i < OLHERO_VTBL_SLOTS; i++)
         g_puppetTable[i] = i >= UOBJECT_VTBL_SLOTS && i < OLPAWN_VTBL_SLOTS ? pawnTable[i] : heroTable[i];
+    /* OLHero's own functions that still use the controller; nothing needs their result. */
+    static const WORD kStubbed[] = { 412, 413, 415, 422, 433, 434, 435, 437, 441, 443, 465, 470, 476 };
+    for (int i = 0; i < (int)(sizeof(kStubbed) / sizeof(kStubbed[0])); i++)
+        g_puppetTable[kStubbed[i]] = g_moduleBase + RET_ZERO_RVA;
     return g_puppetTable;
 }
 
@@ -379,6 +386,7 @@ static BYTE* SpawnPuppet(BYTE* hero, const FVec* loc, const FRot* rot)
     *(BYTE**)(controller + CONTROLLER_HERO_OFF) = hero;
     if (!puppet) return NULL;
     *(void***)puppet = table;
+    *(DWORD*)(puppet + ACTOR_FLAGS_OFF) &= ~ACTOR_BLOCKS_ACTORS;  /* players walk through each other, never get stuck */
     ShowPuppetHead(puppet);
     return puppet;
 }
@@ -418,6 +426,58 @@ static int MovePuppet(BYTE* puppet, const FVec* loc, const FRot* rot)
     return ((fn_FarMoveActor)(g_moduleBase + FAR_MOVE_ACTOR_RVA))(World(), puppet, loc, 0, 1, 0);
 }
 
+#define PAWN_FLAGS_OFF        0x0290
+#define PAWN_CROUCHED         0x10u        /* bIsCrouched */
+#define HERO_FLAGS_OFF        0x68CC
+#define HERO_FORCED_CROUCH    0x8000u      /* bForcedCrouch */
+#define OLPAWN_LOCOMOTION_OFF 0x07F0       /* ELocomotionMode: 0 walk, 1 fall, 16 free crawl */
+#define OLPAWN_SPECIAL_OFF    0x07F2       /* ESpecialMoveType: 0 none */
+#define HERO_EYE_ROTATION_OFF 0x7E80       /* the turn-on-the-spot nodes read this, not Rotation */
+#define MESH_TICK_ARRAY_OFF   0x0298       /* every node of the running animation tree */
+#define MESH_NO_NOTIFIES_OFF  0x0808       /* bit 1 = bNoAnimNotifies */
+#define NODE_WEIGHT_OFF       0x00AC
+#define NODE_SEQ_NAME_OFF     0x0128
+#define NODE_SEQ_TIME_OFF     0x0138
+
+// The hero's animation tree picks idle, walk, run, strafe and crouch from these fields alone.
+// `velocity` is world space, units per second; keep z at 0 on the ground, because the walk/run
+// blend uses its full length.
+static void AnimatePuppet(BYTE* puppet, const FVec* velocity, const FRot* view, int crouched, BYTE locomotion)
+{
+    BYTE* mesh = *(BYTE**)(puppet + HERO_MESH_OFF);
+    *(FVec*)(puppet + ACTOR_VELOCITY_OFF) = *velocity;
+    *(FRot*)(puppet + HERO_EYE_ROTATION_OFF) = *view;
+    /* not bIsCrouched: the engine clears that again every frame on a pawn nobody controls */
+    if (crouched) *(DWORD*)(puppet + HERO_FLAGS_OFF) |= HERO_FORCED_CROUCH;
+    else          *(DWORD*)(puppet + HERO_FLAGS_OFF) &= ~HERO_FORCED_CROUCH;
+    puppet[OLPAWN_LOCOMOTION_OFF] = locomotion;
+    puppet[OLPAWN_SPECIAL_OFF] = 0;
+    /* walk-cycle events call hero code that may need a player controller */
+    if (Readable(mesh, MESH_NO_NOTIFIES_OFF + 4)) *(DWORD*)(mesh + MESH_NO_NOTIFIES_OFF) |= 1;
+}
+
+// Logs the animations that currently shape the body, e.g. "player_walk_forward w=98 t=412".
+static void LogAnimations(const BYTE* pawn, char* last)
+{
+    const BYTE* mesh = *(const BYTE* const*)(pawn + HERO_MESH_OFF);
+    CoopTArray nodes;
+    char name[64];
+    Line l;
+    l.n = 0;
+    put(&l, "[ANIM]");
+    if (!Readable(mesh, MESH_TICK_ARRAY_OFF + 16) || !ReadArray(mesh + MESH_TICK_ARRAY_OFF, 4096, &nodes)) return;
+    for (int i = 0; i < nodes.Num; i++) {
+        const BYTE* n = (const BYTE*)nodes.Data[i];
+        if (!Readable(n, NODE_SEQ_TIME_OFF + 4) || *(const float*)(n + NODE_WEIGHT_OFF) < 0.2f) continue;
+        if (!ObjName(*(const BYTE* const*)(n + UOBJECT_CLASS_OFF), name, sizeof(name)) || !StrEq(name, "AnimNodeSequence")) continue;
+        if (!NameByIndex(*(const int*)(n + NODE_SEQ_NAME_OFF), name, sizeof(name))) continue;
+        put(&l, " "); put(&l, name);
+        put(&l, " w="); put_int(&l, (int)(*(const float*)(n + NODE_WEIGHT_OFF) * 100));
+        put(&l, " t="); put_int(&l, (int)(*(const float*)(n + NODE_SEQ_TIME_OFF) * 1000));
+    }
+    log_changed(&l, last);
+}
+
 // ================= Co-op: the game side of coop_game.c ===================================
 static CoopGame g_game;
 
@@ -447,8 +507,10 @@ static int GameReadHero(void* user, CoopPlayerState* out)
     memcpy(out->vel, hero + ACTOR_VELOCITY_OFF, sizeof(out->vel));
     const FRot* rot = (const FRot*)(hero + ACTOR_ROTATION_OFF);
     out->yaw = (float)(rot->yaw & 0xFFFF) * (360.0f / 65536.0f);
-    out->pitch = (float)(rot->pitch & 0xFFFF) * (360.0f / 65536.0f);
-    if (*(const int*)(hero + PAWN_HEALTH_OFF) <= 0) out->flags = COOP_FLAG_DEAD;
+    const FRot* eyes = (const FRot*)(hero + HERO_EYE_ROTATION_OFF);
+    out->pitch = (float)(eyes->pitch & 0xFFFF) * (360.0f / 65536.0f);
+    if (*(const int*)(hero + PAWN_HEALTH_OFF) <= 0) out->flags |= COOP_FLAG_DEAD;
+    if (*(const DWORD*)(hero + PAWN_FLAGS_OFF) & PAWN_CROUCHED) out->flags |= COOP_FLAG_CROUCH;
     return 1;
 }
 
@@ -464,8 +526,12 @@ static int GameMovePuppet(void* user, void* puppet, const CoopPlayerState* to)
     FRot rot = PuppetRotation(to);
     if (!ActorListed(World(), p) || !IsPuppet(p)) return 0;  /* level change or clean-up took it */
     p[ACTOR_PHYSICS_OFF] = 0;                                /* PHYS_None: we place it, gravity must not */
-    memcpy(p + ACTOR_VELOCITY_OFF, to->vel, sizeof(to->vel));
     MovePuppet(p, (const FVec*)to->pos, &rot);
+    /* shortcut: only idle, walk, run and crouch; crawling, falling and climbing need their
+       mode sent too. */
+    FVec vel = { to->vel[0], to->vel[1], 0.0f };
+    FRot view = { (int)(to->pitch * (65536.0f / 360.0f)), rot.yaw, 0 };
+    AnimatePuppet(p, &vel, &view, to->flags & COOP_FLAG_CROUCH, 0);
     return 1;
 }
 
@@ -495,7 +561,8 @@ static void CoopTick(void)
 // ================= In-game tests, chosen by the launcher (COOP_TEST) =====================
 // Start once the hero has stood still for 5 s.
 //   hop     throws the hero up and sideways, so the log shows whether location and velocity agree
-//   puppet  spawns a second OLHero in front of the hero, slides it about, takes a screenshot
+//   puppet  spawns a second OLHero in front of the hero; it stands, walks, runs and crouches on the spot
+//   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 #define PHYS_WALKING 1
 #define PHYS_FALLING 2
 static BYTE* g_puppet = NULL;
@@ -528,9 +595,10 @@ static void TestStep(BYTE* hero)
             state = -1;
             return;
         }
-        log_write("[TEST] spawning a second OLHero");
         home = *(FVec*)(hero + ACTOR_LOCATION_OFF);
         home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
+        if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
+        log_write("[TEST] spawning a second OLHero");
         g_puppet = SpawnPuppet(hero, &home, (FRot*)(hero + ACTOR_ROTATION_OFF));
         put(&l, "[TEST] spawn returned 0x"); put_hex(&l, (uintptr_t)g_puppet, 16);
         log_line(&l);
@@ -539,17 +607,37 @@ static void TestStep(BYTE* hero)
         return;
     }
 
-    if (!g_puppet) { state = -1; return; }                   /* a level change freed it */
+    int pair = StrEq(test, "pair");
+    if (!pair && !g_puppet) { state = -1; return; }          /* a level change freed it */
 
-    /* 0..100..0 units sideways over 4 s, turning to face along the slide */
-    int phase = (int)((now - since) % 4000);
-    float slide = (float)(phase < 2000 ? phase : 4000 - phase) * 0.05f;
-    FVec to = home;
-    FRot rot = { 0, phase < 2000 ? 16384 : -16384, 0 };
-    to.y += slide;
-    g_puppet[ACTOR_PHYSICS_OFF] = 0;                         /* PHYS_None: we place it, gravity must not */
-    MovePuppet(g_puppet, &to, &rot);
-    if (shot < 3 && now - since > 1500u + 1500u * (unsigned)shot) {
+    int step = (int)((now - since) / 3000);
+    const BYTE* shown = pair ? (const BYTE*)g_game.puppets[1] : g_puppet;
+    if (pair && !g_game.relay.is_host) {
+        /* 0..200..0 units sideways, 2 s each way; crouched on every second round trip */
+        int phase = (int)((now - since) % 4000), back = phase >= 2000;
+        FVec to = home, vel = { 0.0f, back ? -100.0f : 100.0f, 0.0f };
+        FRot rot = { 0, back ? -16384 : 16384, 0 };
+        to.y += (float)(back ? 4000 - phase : phase) * 0.1f;
+        hero[ACTOR_PHYSICS_OFF] = 0;                         /* PHYS_None: we place it, gravity must not */
+        MovePuppet(hero, &to, &rot);
+        AnimatePuppet(hero, &vel, &rot, 0, 0);
+        if ((now - since) / 4000 & 1) *(DWORD*)(hero + PAWN_FLAGS_OFF) |= PAWN_CROUCHED;
+        else                          *(DWORD*)(hero + PAWN_FLAGS_OFF) &= ~PAWN_CROUCHED;
+        return;
+    }
+    if (!pair) {
+        /* 3 s each, on the spot: stand, walk, run, crouch-walk */
+        static const float kSpeed[4] = { 0.0f, 200.0f, 450.0f, 75.0f };
+        FVec vel = { 0.0f, kSpeed[step & 3], 0.0f };
+        FRot rot = { 0, 16384, 0 };
+        g_puppet[ACTOR_PHYSICS_OFF] = 0;
+        MovePuppet(g_puppet, &home, &rot);
+        AnimatePuppet(g_puppet, &vel, &rot, (step & 3) == 3, 0);
+    }
+    static char lastAnim[LINE_MAX];
+    static DWORD animMs = 0;
+    if (now - animMs >= 700 && ActorListed(World(), shown)) { animMs = now; LogAnimations(shown, lastAnim); }
+    if (shot < 4 && now - since > 2000u + 3000u * (unsigned)shot) {
         static const WORD kShot[] = { 's','h','o','t',0 };
         FStr cmd = { kShot, 5, 5 }, result = { NULL, 0, 0 };
         BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
@@ -728,24 +816,73 @@ static void CheckCloudSavesOff(void)                         /* every report: so
     }
 }
 
+static int ApplyPatch(const CodePatch* c)
+{
+    BYTE* at = g_moduleBase + c->rva;
+    DWORD oldProtect = 0;
+    if (ReadableBytes(at) < sizeof(c->from)) return 0;
+    for (int i = 0; i < (int)sizeof(c->from); i++) if (at[i] != c->from[i]) return 0;
+    if (!VirtualProtect(at, sizeof(c->to), PAGE_EXECUTE_READWRITE, &oldProtect)) return 0;
+    memcpy(at, c->to, sizeof(c->to));
+    VirtualProtect(at, sizeof(c->to), oldProtect, &oldProtect);
+    FlushInstructionCache((HANDLE)(long long)-1, at, sizeof(c->to));
+    return 1;
+}
+
 static int DisableCloudSaves(void)
 {
     for (int k = 0; k < 2; k++) {
-        const CodePatch* c = &kCloudPatches[k];
-        BYTE* at = g_moduleBase + c->rva;
-        DWORD oldProtect = 0;
-        int ok = ReadableBytes(at) >= sizeof(c->from);
-        for (int i = 0; ok && i < (int)sizeof(c->from); i++) ok = at[i] == c->from[i];
-        if (!ok || !VirtualProtect(at, sizeof(c->to), PAGE_EXECUTE_READWRITE, &oldProtect)) {
+        if (!ApplyPatch(&kCloudPatches[k])) {
             log_write("[SAVES ERROR] cannot turn cloud saves off (wrong build?); closing the game");
             return 0;
         }
-        memcpy(at, c->to, sizeof(c->to));
-        VirtualProtect(at, sizeof(c->to), oldProtect, &oldProtect);
-        FlushInstructionCache((HANDLE)(long long)-1, at, sizeof(c->to));
     }
     if (*(void**)(g_moduleBase + CLOUD_POINTER_RVA)) return 0;
     log_write("[SAVES] cloud saves off, using local files");
+    return 1;
+}
+
+// Test runs only: about a second after start-up the game replaces -ResX/-ResY with the size
+// stored in the player profile, or with the desktop size when the monitor does not list it.
+static const CodePatch kWindowSizePatches[3] = {
+    { 0x00F9DA17, { 0x89,0x0D,0xC7,0xC5,0x03,0x01,0x8B },    /* mov [new width], ecx */
+                  { 0x90,0x90,0x90,0x90,0x90,0x90,0x8B } },
+    { 0x00F9DA20, { 0x89,0x15,0xC2,0xC5,0x03,0x01,0xE8 },    /* mov [new height], edx */
+                  { 0x90,0x90,0x90,0x90,0x90,0x90,0xE8 } },
+    { 0x00F9DA2D, { 0x75,0x1E,0x44,0x8B,0x05,0x6E,0x0D },    /* jne: size is a monitor mode */
+                  { 0xEB,0x1E,0x44,0x8B,0x05,0x6E,0x0D } },
+};
+
+static void KeepTestWindowSize(void)
+{
+    char v[4];
+    if (!GetEnvironmentVariableA("COOP_TEST_RUN", v, sizeof(v))) return;
+    for (int k = 0; k < 3; k++)
+        if (!ApplyPatch(&kWindowSizePatches[k])) { log_write("[TEST] cannot keep the window size (wrong build?)"); return; }
+}
+
+// Test runs only: the invisible desktop does not stop the game from locking the owner's
+// mouse (ClipCursor is shared by all desktops). These imports do nothing instead.
+static uintptr_t WINAPI DoNothing(void) { return 0; }
+static int LeaveInputAlone(void)
+{
+    static const DWORD kImports[] = {
+        0x01731F60, /* ClipCursor */   0x01731D58, /* SetCursorPos */        0x01731FB0, /* SendInput */
+        0x01731D18, /* SetCapture */   0x01731EE0, /* SetForegroundWindow */ 0x01731D78, /* SetWindowsHookExW */
+    };
+    char v[4];
+    if (!GetEnvironmentVariableA("COOP_TEST_RUN", v, sizeof(v))) return 1;
+    for (int i = 0; i < (int)(sizeof(kImports) / sizeof(kImports[0])); i++) {
+        void** import = (void**)(g_moduleBase + kImports[i]);
+        DWORD oldProtect = 0;
+        if (!VirtualProtect(import, sizeof(*import), PAGE_READWRITE, &oldProtect)) {
+            log_write("[TEST ERROR] cannot keep the game off the mouse; closing the game");
+            return 0;
+        }
+        *import = (void*)&DoNothing;
+        VirtualProtect(import, sizeof(*import), oldProtect, &oldProtect);
+    }
+    log_write("[TEST] mouse, keyboard and focus calls are off");
     return 1;
 }
 
@@ -810,6 +947,8 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         g_moduleBase = (BYTE*)GetModuleHandleA(NULL);
         log_hex("[INIT] module base ", (uintptr_t)g_moduleBase);
         if (!DisableCloudSaves()) return FALSE;              /* Windows then refuses to start the game */
+        if (!LeaveInputAlone()) return FALSE;
+        KeepTestWindowSize();
         InstallHooks();
     }
     return TRUE;
