@@ -191,7 +191,7 @@ OpenOL (Outlast 1) host-authoritative puppet model. Packet definitions live in
 - **Client autonomous:** local pawn physics, camera, stamina; broadcasts own state at
   20–30 Hz (`COOP_TICK_RATE = 25 Hz`) over unreliable UDP; receives relayed state for
   remote puppets and host-authored world state.
-- **Reliable:** world events (doors, story flags, checkpoints), see §7.12. Enemy state is not built.
+- **Reliable:** world events (doors, story flags, checkpoints), see §7.12. Enemies and hits: §7.14.
 
 ### 7.2 Puppet state schema (`CoopPlayerState`)
 
@@ -213,7 +213,8 @@ Interpolation: hold 100–150 ms of buffered state, interpolate pos/vel, snap ro
 - Header: `magic ('OL' 0x4F4C)` + `version` + `type` + `seq` (all little-endian, packed).
 - Types: `0x01 PLAYER_STATE` (unreliable, 25 Hz), `0x02 WORLD_EVENT` (reliable, §7.12),
   `0x03 EVENT_ACK`, `0x04 ENEMY_STATE` (not used yet), `0x05 JOIN` (repeated at 1 Hz, doubles
-  as keep-alive), `0x06 JOIN_ACK` (slot or "full"), `0x07 LEAVE`. Protocol version 3 since §7.12.
+  as keep-alive), `0x06 JOIN_ACK` (slot or "full"), `0x07 LEAVE`,
+  `0x04 ENEMY_STATE`, `0x08 MESSAGE` and `0x09 MESSAGE_ACK` (§7.14). Protocol version 5.
 - Transport: single UDP socket to relay (OpenOL-Relay pattern) or direct Steam
   P2P/Spacewar relay (per `playbook/networking-steam-spacewar.md`).
 
@@ -417,6 +418,23 @@ Fixed after a review, each with a test that fails without the fix:
 - Joining players no longer get states older than 2 s, and a client never shows its own puppet.
 
 `tests/run.bat`: **PASS, 55 groups**. The password was NOT TESTED in the game or between two PCs.
+
+### 7.14 Enemies and hits on the network (2026-12-24)
+
+- **Enemies**, host to clients, 15 times a second, not resent. The host's game lists up to 32
+  (`read_enemies`), sent 16 per packet (592 bytes at most). Clients get them through `enemies` with
+  the same 100 ms delay, teleport and silence rules as players.
+- An enemy disappears when a complete list comes without it. Half a list removes nothing, because
+  the other half may be lost. An empty list is sent too. Clients in another level get no calls.
+- **Hits** (`coop_game_send_message`, `message`), host to one client or all: resent until
+  acknowledged, once, in order. They have their own queue, so a client that joins later, or was
+  dropped, never gets old ones, and world events that wait do not hold them up.
+- Fixed on the way: a late packet from a host that had said goodbye froze everything from the next
+  host for 2 s. A client without a connection now ignores player and enemy states.
+- **Reviving** uses world event kind 4. The host refuses one about someone other than its sender.
+
+`tests/run.bat`: **PASS, 61 groups**; enemies and hits over 20 to 25% loss with reordering.
+NOT TESTED in the game. A client more than 256 hits behind loses the waiting ones.
 
 ---
 

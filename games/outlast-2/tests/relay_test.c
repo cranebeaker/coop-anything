@@ -473,12 +473,15 @@ static void test_authority(void)
     coop_relay_set_sink(&t.host, recorder_sink, &rh);
 
     // A forges enemy state: dropped. (World events: coop_events_test.c.)
-    CoopEnemyState en;
+    CoopEnemyPacket en;
     memset(&en, 0, sizeof(en));
     en.hdr.magic = COOP_MAGIC;
     en.hdr.version = COOP_PROTO_VERSION;
     en.hdr.type = COOP_PKT_ENEMY_STATE;
-    CHECK(coop_net_send(t.a.sock, &en, (int)sizeof(en), &t.a.host_addr) == (int)sizeof(en));
+    en.parts = 1;
+    const int en_len = coop_enemy_packet_size(0);
+    CHECK(coop_packet_validate(&en, en_len));
+    CHECK(coop_net_send(t.a.sock, &en, en_len, &t.a.host_addr) == en_len);
     pump_host(&t, 3, 1010);
     pump_client(&t.b, 3, 1010);
     CHECK(t.host.stats.rx_invalid == 1);
