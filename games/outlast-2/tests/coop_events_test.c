@@ -159,7 +159,7 @@ static int start(int who)
     memset(&g_world[who], 0, sizeof(World));
     g_frozen[who] = 0;
     if (who) coop_net_local_port(g_proxy[who].near_sock, &port);
-    return coop_game_start(&g_game[who], &c, who == 0, LOOPBACK_IP, port);
+    return coop_game_start(&g_game[who], &c, who == 0, LOOPBACK_IP, port, "");
 }
 
 // Host and the first `clients` clients connected over the given network.
@@ -340,6 +340,26 @@ static void test_busy_game(void)
     end();
 }
 
+// A client's change is still under way when the host restarts. The new host numbers its events
+// from 1 again, so what the client had "seen" from the old one must not count.
+static void test_host_restart(void)
+{
+    begin(2, 0, 0, 0);
+    for (int i = 0; i < 50; i++) act(0, COOP_EVENT_STORY, (unsigned)i % FLAGS, 1, 0.0f);
+    run_ms(500);
+    CHECK(act(1, COOP_EVENT_DOOR, 1, 0, 0.25f));
+    unsigned short port = g_host_addr.port;
+    coop_net_close(g_game[0].relay.sock); // killed
+    CoopGameCalls c = g_game[0].calls;
+    memset(&g_world[0], 0, sizeof(World));
+    CHECK(coop_game_start(&g_game[0], &c, 1, LOOPBACK_IP, port, "") == 0);
+    CHECK(act(0, COOP_EVENT_DOOR, 1, 0, 0.75f));
+    run_ms(4000);
+    CHECK(g_world[0].door[1].value == g_world[1].door[1].value);
+    CHECK(g_world[0].door[1].value == g_world[2].door[1].value);
+    end();
+}
+
 static void test_door_id(void)
 {
     unsigned char guid[16];
@@ -363,6 +383,7 @@ void test_entry(void)
     RUN(test_late_join);
     RUN(test_vanish_mid_send);
     RUN(test_busy_game);
+    RUN(test_host_restart);
     RUN(test_door_id);
     coop_net_shutdown();
     finish("coop_events_test");

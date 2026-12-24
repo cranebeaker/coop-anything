@@ -5,6 +5,7 @@
 // Every address and offset is for one exe (SHA-256 F7993204...54107), see NOTES.md 9 to 14.
 #include "win_min.h"
 #include "coop_game.h"
+#include "coop_config.h"
 
 long _InterlockedIncrement(long volatile*);
 long _InterlockedExchange(long volatile*, long);
@@ -31,6 +32,7 @@ typedef HRESULT (WINAPI *fn_DirectInput8Create)(HINSTANCE, DWORD, REFIID, LPVOID
 static fn_DirectInput8Create g_pRealDirectInput8Create = NULL;
 
 static char g_logPath[260] = "outlast2_coop.log";
+static char g_configPath[260] = "outlast2_coop.ini";
 
 static size_t str_len(const char* s)
 {
@@ -440,6 +442,26 @@ static int MovePuppet(BYTE* puppet, const FVec* loc, const FRot* rot)
 #define NODE_SEQ_NAME_OFF     0x0128
 #define NODE_SEQ_TIME_OFF     0x0138
 
+#define HERO_POSTURE_NODE_OFF   0x74F0     /* AnimNodes.BlendByPostureWalking of the body */
+#define HERO_POSTURE_SHADOW_OFF 0x76C8     /* the same node of the shadow copy */
+#define POSTURE_FLAGS_OFF       0x0164     /* bit 1 = UpdateInTick */
+#define POSTURE_BLEND_TIME_OFF  0x0168
+
+// The walking posture node picks stand or crouch only when it becomes relevant (the real hero
+// passes through a crouch move first). UpdateInTick makes it re-read the flag every frame.
+static void KeepPostureUpdated(BYTE* puppet)
+{
+    static const int kNodes[2] = { HERO_POSTURE_NODE_OFF, HERO_POSTURE_SHADOW_OFF };
+    for (int i = 0; i < 2; i++) {
+        BYTE* node = *(BYTE**)(puppet + kNodes[i]);
+        char cls[32];
+        if (!Readable(node, POSTURE_BLEND_TIME_OFF + 4)) continue;
+        if (!ObjName(*(void**)(node + UOBJECT_CLASS_OFF), cls, sizeof(cls)) || !StrEq(cls, "OLAnimBlendByPosture")) continue;
+        *(DWORD*)(node + POSTURE_FLAGS_OFF) |= 1;
+        *(float*)(node + POSTURE_BLEND_TIME_OFF) = 0.3f;     /* default is 1 s */
+    }
+}
+
 // The hero's animation tree picks idle, walk, run, strafe and crouch from these fields alone.
 // `velocity` is world space, units per second; keep z at 0 on the ground, because the walk/run
 // blend uses its full length.
@@ -448,7 +470,8 @@ static void AnimatePuppet(BYTE* puppet, const FVec* velocity, const FRot* view, 
     BYTE* mesh = *(BYTE**)(puppet + HERO_MESH_OFF);
     *(FVec*)(puppet + ACTOR_VELOCITY_OFF) = *velocity;
     *(FRot*)(puppet + HERO_EYE_ROTATION_OFF) = *view;
-    /* not bIsCrouched: the engine clears that again every frame on a pawn nobody controls */
+    /* bIsCrouched had no effect on a puppet; this flag alone selects the crouched pose */
+    KeepPostureUpdated(puppet);
     if (crouched) *(DWORD*)(puppet + HERO_FLAGS_OFF) |= HERO_FORCED_CROUCH;
     else          *(DWORD*)(puppet + HERO_FLAGS_OFF) &= ~HERO_FORCED_CROUCH;
     puppet[OLPAWN_LOCOMOTION_OFF] = locomotion;
@@ -477,6 +500,96 @@ static void LogAnimations(const BYTE* pawn, char* last)
         put(&l, " t="); put_int(&l, (int)(*(const float*)(n + NODE_SEQ_TIME_OFF) * 1000));
     }
     log_changed(&l, last);
+}
+
+// ================= Doors =================================================================
+#define DOOR_FLAGS_OFF        0x02DC
+#define DOOR_LOCKED           0x4u
+#define DOOR_STATE_OFF        0x03C3       /* 0 idle, 1 opening, 2 closing, 3 held by a player, 4 animating, 5 cutscene */
+#define DOOR_BREAK_OFF        0x03C4       /* 2 = broken */
+#define DOOR_RATIO_OFF        0x0430       /* 0 closed .. 1 open */
+#define DOOR_TARGET_OFF       0x0434
+#define DOOR_GUID_OFF         0x0558       /* same in every copy of the game's files */
+#define DOOR_SIZE             0x0574
+typedef void (*fn_StartOpening)(BYTE* door, BYTE* pawn, float speed, float angle);
+typedef void (*fn_StartClosing)(BYTE* door, BYTE* pawn, float speed, int sound);
+typedef void (*fn_DoorCall)(BYTE* door);
+#define START_OPENING_RVA     0x00E0F140
+#define START_CLOSING_RVA     0x00E0F650
+#define LOCK_DOOR_RVA         0x00E11960
+#define UNLOCK_DOOR_RVA       0x00E119C0
+#define MAX_DOORS             64
+
+// The loaded doors. Returns how many were stored.
+static int FindDoors(const BYTE* world, BYTE** out, int cap)
+{
+    static int doorName = -1;
+    CoopTArray levels, actors;
+    char name[32];
+    int n = 0;
+    if (!ReadArray(world + UWORLD_LEVELS_OFF, 4096, &levels)) return 0;
+    for (int li = 0; li < levels.Num; li++) {
+        const BYTE* level = (const BYTE*)levels.Data[li];
+        if (!Readable(level, ULEVEL_ACTORS_OFF + sizeof(CoopTArray))) continue;
+        if (!ReadArray(level + ULEVEL_ACTORS_OFF, 100000, &actors)) continue;
+        for (int ai = 0; ai < actors.Num && n < cap; ai++) {
+            BYTE* actor = (BYTE*)actors.Data[ai];
+            if (!actor || !Readable(actor, UOBJECT_CLASS_OFF + 8)) continue;
+            const BYTE* cls = *(const BYTE**)(actor + UOBJECT_CLASS_OFF);
+            if (!Readable(cls, UOBJECT_CLASS_OFF + 8)) continue;
+            int idx = *(const int*)(cls + UOBJECT_NAME_OFF);
+            if (doorName < 0 && NameByIndex(idx, name, sizeof(name)) && StrEq(name, "OLDoor")) doorName = idx;
+            if (idx == doorName && Readable(actor, DOOR_SIZE)) out[n++] = actor;
+        }
+    }
+    return n;
+}
+
+static void LogDoor(const char* tag, const BYTE* door)
+{
+    Line l;
+    l.n = 0;
+    const DWORD* guid = (const DWORD*)(door + DOOR_GUID_OFF);
+    const float* loc = (const float*)(door + ACTOR_LOCATION_OFF);
+    put(&l, tag);
+    put(&l, " id=");      for (int k = 0; k < 4; k++) put_hex(&l, guid[k], 8);
+    put(&l, " loc=");     for (int k = 0; k < 3; k++) { if (k) put_char(&l, ','); put_int(&l, (int)loc[k]); }
+    put(&l, " state=");   put_int(&l, door[DOOR_STATE_OFF]);
+    put(&l, " broken=");  put_int(&l, door[DOOR_BREAK_OFF]);
+    put(&l, " locked=");  put_int(&l, (*(const DWORD*)(door + DOOR_FLAGS_OFF) & DOOR_LOCKED) != 0);
+    put(&l, " ratio%=");  put_int(&l, (int)(*(const float*)(door + DOOR_RATIO_OFF) * 100));
+    put(&l, " target%="); put_int(&l, (int)(*(const float*)(door + DOOR_TARGET_OFF) * 100));
+    log_line(&l);
+}
+
+// Test: lists the doors, then opens, closes, locks and unlocks the first free one, 3 s each.
+static void DoorTest(DWORD elapsed)
+{
+    static BYTE* door = NULL;
+    static int step = -1;
+    static DWORD logMs = 0;
+    if (step < 0) {
+        BYTE* doors[MAX_DOORS];
+        int n = FindDoors(World(), doors, MAX_DOORS);
+        for (int i = 0; i < n; i++) {
+            LogDoor("[DOOR]", doors[i]);
+            if (!door && !doors[i][DOOR_STATE_OFF] && doors[i][DOOR_BREAK_OFF] != 2 &&
+                !(*(DWORD*)(doors[i] + DOOR_FLAGS_OFF) & DOOR_LOCKED)) door = doors[i];
+        }
+        log_write(door ? "[TEST] door test started" : "[TEST] no free door here");
+        step = 0;
+    }
+    if (!door || !ActorListed(World(), door)) return;
+    if (step < 4 && elapsed >= 3000u * (DWORD)step) {
+        static const char* const kStep[4] = { "[TEST] opening", "[TEST] closing", "[TEST] locking", "[TEST] unlocking" };
+        log_write(kStep[step]);
+        if (step == 0) ((fn_StartOpening)(g_moduleBase + START_OPENING_RVA))(door, NULL, 0.0f, 0.0f);
+        if (step == 1) ((fn_StartClosing)(g_moduleBase + START_CLOSING_RVA))(door, NULL, 0.0f, 0);
+        if (step == 2) ((fn_DoorCall)(g_moduleBase + LOCK_DOOR_RVA))(door);
+        if (step == 3) ((fn_DoorCall)(g_moduleBase + UNLOCK_DOOR_RVA))(door);
+        step++;
+    }
+    if (elapsed - logMs >= 500) { logMs = elapsed; LogDoor("[DOOR]", door); }
 }
 
 // ================= Co-op: the game side of coop_game.c ===================================
@@ -558,7 +671,12 @@ static void CoopTick(void)
     static int asked = 0;
     const BYTE* world = World();
     if (Readable(world, UWORLD_TICK_GROUP_OFF + 4) && WorldIsBusy(world)) return;
-    if (!asked) { asked = 1; coop_game_start_from_env(&g_game, &calls); }
+    if (!asked) {
+        asked = 1;
+        const char* error = coop_config_load(g_configPath);
+        if (error) log_write(error);
+        coop_game_start_from_env(&g_game, &calls);
+    }
     coop_game_tick(&g_game);
 }
 
@@ -566,6 +684,7 @@ static void CoopTick(void)
 // Start once the hero has stood still for 5 s.
 //   hop     throws the hero up and sideways, so the log shows whether location and velocity agree
 //   puppet  spawns a second OLHero in front of the hero; it stands, walks, runs and crouches on the spot
+//   door    opens, closes, locks and unlocks a door
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 #define PHYS_WALKING 1
 #define PHYS_FALLING 2
@@ -601,6 +720,7 @@ static void TestStep(BYTE* hero)
         }
         home = *(FVec*)(hero + ACTOR_LOCATION_OFF);
         home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
+        if (StrEq(test, "door")) return;
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
         log_write("[TEST] spawning a second OLHero");
         g_puppet = SpawnPuppet(hero, &home, (FRot*)(hero + ACTOR_ROTATION_OFF));
@@ -612,8 +732,9 @@ static void TestStep(BYTE* hero)
     }
 
     int pair = StrEq(test, "pair");
-    if (!pair && !g_puppet) { state = -1; return; }          /* a level change freed it */
+    if (!pair && !g_puppet && !StrEq(test, "door")) { state = -1; return; }          /* a level change freed it */
 
+    if (StrEq(test, "door")) { DoorTest(now - since); return; }
     int step = (int)((now - since) / 3000);
     const BYTE* shown = pair ? (const BYTE*)g_game.puppets[1] : g_puppet;
     if (pair && !g_game.relay.is_host) {
@@ -624,7 +745,7 @@ static void TestStep(BYTE* hero)
         to.y += (float)(back ? 4000 - phase : phase) * 0.1f;
         hero[ACTOR_PHYSICS_OFF] = 0;                         /* PHYS_None: we place it, gravity must not */
         MovePuppet(hero, &to, &rot);
-        AnimatePuppet(hero, &vel, &rot, 0, 0);
+        *(FVec*)(hero + ACTOR_VELOCITY_OFF) = vel;
         if ((now - since) / 4000 & 1) *(DWORD*)(hero + PAWN_FLAGS_OFF) |= PAWN_CROUCHED;
         else                          *(DWORD*)(hero + PAWN_FLAGS_OFF) &= ~PAWN_CROUCHED;
         return;
@@ -943,6 +1064,9 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
                 g_logPath[0] = '\0';
                 str_cat(g_logPath, modPath, 260);
                 str_cat(g_logPath, "outlast2_coop.log", 260);
+                g_configPath[0] = '\0';
+                str_cat(g_configPath, modPath, 260);
+                str_cat(g_configPath, "outlast2_coop.ini", 260);
             }
         }
 

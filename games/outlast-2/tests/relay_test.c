@@ -361,6 +361,84 @@ static void test_join_ack_and_recovery(void)
     net_stop(&t);
 }
 
+static void test_only_acks_lost(void)
+{
+    static TestNet t;
+    CoopPlayerState st;
+    CHECK(net_start(&t) == 0);
+    coop_relay_join(&t.a);
+    pump_host(&t, 3, 1000);
+    pump_client(&t.a, 3, 1000);
+    CHECK(t.a.slot == 1);
+    // The host never sees another JOIN, so it answers none, but its states keep coming.
+    fill_state(&st, 0, 1.0f);
+    for (unsigned int now = 1100; now < 1100 + 2 * COOP_RELAY_TIMEOUT_MS; now += 200) {
+        coop_relay_send_state(&t.host, &st);
+        pump_client(&t.a, 1, now);
+        CHECK(t.a.slot == 1);
+    }
+    net_stop(&t);
+}
+
+static void test_old_join_answer(void)
+{
+    static TestNet t;
+    CoopJoinAck ack;
+    CoopNetAddress to = { LOOPBACK_IP, 0 };
+    CHECK(net_start(&t) == 0);
+    coop_relay_join(&t.a);
+    pump_host(&t, 3, 1000);
+    pump_client(&t.a, 3, 1000);
+    unsigned int stream = t.a.peers[COOP_HOST_SLOT].stream;
+    CHECK(t.a.slot == 1 && stream != 0);
+
+    // An answer to an older JOIN, held up on the way, must not switch the connection back.
+    memset(&ack, 0, sizeof(ack));
+    ack.hdr.magic = COOP_MAGIC;
+    ack.hdr.version = COOP_PROTO_VERSION;
+    ack.hdr.type = COOP_PKT_JOIN_ACK;
+    ack.join_seq = t.a.acked_join_seq - 1;
+    ack.stream = stream + 1;
+    ack.slot = 3;
+    CHECK(coop_net_local_port(t.a.sock, &to.port) == 0);
+    coop_net_send(t.host.sock, &ack, (int)sizeof(ack), &to);
+    pump_client(&t.a, 3, 1010);
+    CHECK(t.a.slot == 1 && t.a.peers[COOP_HOST_SLOT].stream == stream);
+    net_stop(&t);
+}
+
+static int g_applied;
+static int count_apply(void* user, const CoopWorldEvent* ev, int catch_up)
+{
+    (void)user; (void)ev; (void)catch_up;
+    g_applied++;
+    return 1;
+}
+
+// A client stopped and started again numbers its events from 1 again; the first must arrive.
+static void test_events_after_restart(void)
+{
+    static TestNet t;
+    CoopWorldEvent ev = { 1, 0.5f, COOP_EVENT_DOOR, 0, 0 };
+    CHECK(net_start(&t) == 0);
+    coop_relay_set_apply(&t.host, count_apply);
+    unsigned int ip = t.a.host_addr.ip;
+    unsigned short port = t.a.host_addr.port;
+    unsigned int now = 1000;
+    for (int round = 1; round <= 2; round++) {
+        g_applied = 0;
+        coop_relay_join(&t.a);
+        for (int i = 0; i < 5; i++, now += 10) { pump_host(&t, 1, now); pump_client(&t.a, 1, now); }
+        CHECK(t.a.slot > 0);
+        for (int n = 0; n < round; n++) { ev.id = 1 + n; CHECK(coop_relay_send_event(&t.a, &ev) == 0); }
+        for (int i = 0; i < 5; i++, now += 10) { pump_client(&t.a, 1, now); pump_host(&t, 1, now); }
+        CHECK(g_applied == round);
+        coop_relay_stop(&t.a);
+        CHECK(coop_relay_client_start(&t.a, ip, port) == 0);
+    }
+    net_stop(&t);
+}
+
 static void test_session_full(void)
 {
     static TestNet t;
@@ -373,7 +451,7 @@ static void test_session_full(void)
         pump_host(&t, 2, 1000);
         pump_client(&extra[i], 2, 1000);
         CHECK(extra[i].slot == (i < COOP_MAX_PLAYERS - 1 ? i + 1 : -1));
-        CHECK(extra[i].full == (i == COOP_MAX_PLAYERS - 1));
+        CHECK(extra[i].answer == (i == COOP_MAX_PLAYERS - 1 ? COOP_JOIN_FULL : COOP_JOIN_OK));
     }
     CHECK(coop_relay_player_count(&t.host) == COOP_MAX_PLAYERS - 1);
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) coop_relay_stop(&extra[i]);
@@ -496,6 +574,9 @@ void test_entry(void)
     RUN(test_malformed_packets);
     RUN(test_expiry);
     RUN(test_join_ack_and_recovery);
+    RUN(test_only_acks_lost);
+    RUN(test_old_join_answer);
+    RUN(test_events_after_restart);
     RUN(test_session_full);
     RUN(test_authority);
     RUN(test_late_joiner_sees_motion);

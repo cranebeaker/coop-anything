@@ -9,8 +9,8 @@
 //   - A connected peer is sent the log: every event, in order.
 //   - A new peer, or one that fell behind the log, is sent the table first ("catch-up"):
 //     the current state only, oldest change first. Then the log.
-// A packet lists the next events after `prev`. The receiver takes it only if it has applied
-// everything up to `prev`, so a gap is noticed even where orders were skipped.
+// A packet always starts with the oldest event the receiver has not acknowledged, so the
+// receiver never sees a gap: it applies what is newer than the last one it applied.
 //
 // The host's feed holds everyone's events. A client's feed holds only its own, for the host.
 

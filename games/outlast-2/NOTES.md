@@ -345,8 +345,8 @@ the fix is removed:
   session is the host plus 7 clients.
 - Also: clock wraparound, senders above 80 Hz, reordered states on the host, restart after stop.
 
-Still open: no resend for world events, level barriers or enemy state; no room password (fine on
-a private VPN, not on the open internet); never run over a real network or inside the game.
+Still open: no resend for world events, level barriers or enemy state; no room password (events and
+password came later: §7.12, §7.13); never run over a real network or inside the game.
 
 `tests/run.bat` now builds with `/O2` like the DLL. Result: **PASS, 32 groups** (protocol 4, UDP 4,
 session 5, relay 10, interpolation 9).
@@ -355,19 +355,20 @@ session 5, relay 10, interpolation 9).
 
 `src/coop_game.c` joins the relay and interpolation to the game through six callbacks, and
 `dinput8proxy.c` implements them (find the hero, spawn, move and destroy a puppet). It ticks from
-the ProcessEvent hook, at most once per 16 ms clock step. Set all three to turn it on:
+the ProcessEvent hook, at most once per 16 ms clock step. Set the first three to turn it on:
 
 | Variable | Host | Client |
 |---|---|---|
 | `COOP_ROLE` | `host` | `client` |
 | `COOP_ADDRESS` | own address to listen on (`0.0.0.0` = every adapter) | the host's IPv4 address |
 | `COOP_PORT` | UDP port | the same port |
+| `COOP_PASSWORD` | optional, up to 63 characters (§7.13) | the same |
 
 - A puppet is removed after 2 s without states (crash, level load), or at once on a `LEAVE` (§7.12).
-- Only position, velocity, yaw, pitch and "dead" are sent. Crouch, stamina and the rest stay 0.
+- Only position, velocity, yaw, pitch, crouched and "dead" are sent.
 
 `tests/coop_game_test.c` runs a host and a client over loopback with fake games. `tests/run.bat`:
-**PASS, 37 groups**. 
+**PASS, 37 groups**. Two real copies: §16.4. NOT TESTED: `DestroyActor` on a puppet.
 
 ### 7.12 Reliable world events, leaving, level id (2026-12-24)
 
@@ -391,7 +392,31 @@ reorder packets (up to 25% loss each way).
 NOT TESTED in the game: the level id, and world events (no door, story or checkpoint code yet).
 Limits: an event whose ack was lost just before a dropped connection can arrive twice after the
 reconnect. The state table holds 512 different things; changes beyond that reach connected
-players but not late joiners. No password.
+players but not late joiners.
+
+### 7.13 Session password and review fixes (2026-12-24)
+
+Password (`src/coop_auth.c`, Windows' own cryptography): the host answers a JOIN with a challenge
+made for that address and session. The client returns HMAC-SHA256 over the challenge and its nonce,
+with a key made from the password (PBKDF2, 100,000 rounds). A wrong one logs `wrong password`.
+
+- Protects against: strangers joining, reading the password off the network, and using a recorded
+  JOIN from another address or in a later session.
+- Does NOT protect against: guessing a short password offline from recorded traffic, or forging
+  packets from a player's address, because nothing after the JOIN is encrypted or signed. The client
+  gets no proof of who the host is. A VPN covers these. The settings file holds it in plain text.
+
+Fixed after a review, each with a test that fails without the fix:
+
+- A client dropped a live host when only the JOIN answers were lost. Any host packet counts now.
+- A player whose packet numbers restarted stayed frozen for good; now for at most 2 s.
+- Positions are limited to +/-262144 and speed to 5000 per axis; extrapolation stays in the world.
+  The sender slows a faster hero down to the limit instead of being ignored.
+- A puppet stands still when packets stop, instead of walking on the spot.
+- A puppet the game destroys comes back after 1 s, not on the next frame.
+- Joining players no longer get states older than 2 s, and a client never shows its own puppet.
+
+`tests/run.bat`: **PASS, 55 groups**. The password was NOT TESTED in the game or between two PCs.
 
 ---
 
@@ -886,7 +911,7 @@ An "isolated" copy is not isolated by default. Static findings:
 
 ### 15.3 Next steps
 
-See §16.4.
+See §16.7.
 
 ---
 
@@ -925,17 +950,52 @@ and works on the invisible desktop.
 After the spawn the only actor field still pointing at the puppet is the world's pawn list
 (`WorldInfo+0x6F4`), which is normal.
 
-### 16.3 Known gaps
+Third, 13 of `OLHero`'s own slots (412, 413, 415, 422, 433 to 435, 437, 441, 443, 465, 470, 476) still
+use the controller; on a puppet they point at an empty engine function (`0x4DA0`).
 
-- **No head**: the first-person body hides it.
-- **No animation**: it slides in a standing pose. The hero's animation is driven by the update the
-  puppet no longer runs.
-- Its physics is set to none, so it does not fall or collide on its own.
-- Untested: level changes, dying, enemies reacting to it, saving with it present, removing it.
+The puppet must not block players (`bBlockActors`, `+0xF8` bit 4, cleared): both players load at the
+same checkpoint spot, and a solid puppet kept pushing the real hero off its feet (OBSERVED).
 
-### 16.4 Next steps
+### 16.3 Head and animation (OBSERVED in the game)
 
-1. Animate the puppet (walk, run, crouch) from speed and state; show the head.
-2. Connect it to the networking code (§7): one process sends its hero, the other shows a puppet.
-3. Look the puppet up each time instead of caching it, and remove it with `DestroyActor`.
-4. Reach a checkpoint and confirm the `.sav` lands in the copy's `OLGame\SaveData`.
+- **Head**: `OLHero.HeadMesh` (`+0x66A4`) is a full head that the game only uses for shadows.
+  `0xEF1D60(hero, 1)` moves it to the visible body, then it is unhidden. It ships without a material and
+  no face texture was found, so it borrows the arm skin.
+- **Walk and run**: the animation tree reads fields of the pawn that owns the mesh. Velocity `+0x194`
+  gives idle, walk and run (blend 0 to 450); view rotation is `+0x7E80`; locomotion mode `+0x7F0` is 0.
+- **Crouch**: `bForcedCrouch` (`+0x68CC` bit `0x8000`), and `UpdateInTick` on the posture nodes
+  (`+0x74F0` and `+0x76C8`, flags `+0x164` bit 1), which otherwise read it only once.
+- Animation events are off on the puppet (mesh `+0x808` bit 1), because some call code that needs a
+  controller. So it makes no footstep sounds.
+
+### 16.4 Two copies (OBSERVED in the game)
+
+`run_test_client.ps1 -Pair -Test pair -Map ...` runs a host and a client from two install folders
+(`make_second_install.ps1`; the game data is hard-linked, so the second costs about 70 MB). They connect
+on 127.0.0.1, each spawns the other, and the host shows the client's hero walking and crouching.
+No network loss or real internet connection has been tried with the game itself.
+
+Test runs replace the exe's `ClipCursor`, `SetCursorPos`, `SendInput`, `SetCapture`,
+`SetForegroundWindow` and `SetWindowsHookExW` imports: a separate desktop does not stop `ClipCursor`,
+and earlier runs did lock the owner's mouse. The launcher also stops the run if the mouse is locked.
+
+### 16.5 Doors (OBSERVED in the game)
+
+`-Test door -Map 'Crash_Persistent#CP_Crash_EnterVillage'` lists six doors and works one. `OLDoor`:
+id `DoorGuid` `+0x558` (16 bytes, from the level file), locked `+0x2DC` bit 4, state `+0x3C3`, broken
+`+0x3C4`, open ratio `+0x430`, target `+0x434`. Calls: open `0xE0F140`, close `0xE0F650`, lock `0xE11960`,
+unlock `0xE119C0`. Not sent over the network yet.
+
+### 16.6 Enemies (DERIVED, not tried in the game)
+
+Each `OLBot` has one target (`TargetPlayer` `+0x4BC`), taken from the player controller's hero, so enemies
+ignore a puppet until the mod sets that field. Plain hits on a puppet do nothing; eight grab and kill
+functions would crash without a controller. Planned: the host runs the enemies and points each at the
+nearest player, and guests show copies (`bBrainDead`, `OLBot+0xC14` bit 15).
+
+### 16.7 Known gaps and next steps
+
+- Crawling, falling, climbing, hiding and dying are not shown on the puppet.
+- Untested with a puppet: level changes, death and respawn, enemies, saving, `DestroyActor`.
+- Next: send doors, story flags and checkpoints; then enemies; then death and level changes.
+- Reach a checkpoint and confirm the `.sav` lands in the copy's `OLGame\SaveData`.

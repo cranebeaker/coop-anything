@@ -47,19 +47,21 @@ typedef struct CoopGame {
     unsigned int  level;       // of the local hero
     int           applying;
     int           logged_slot; // client: last connection state logged
-    int           logged_full;
+    int           logged_answer;
 } CoopGame;
 
 // Host: listens on ip:port (ip 0 = every network adapter, port 0 = any free port).
 // Client: joins the host at ip:port. ip is in network byte order. Returns 0 on success.
+// password: the client's must match the host's; a host with "" lets anyone in.
 int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
-                    unsigned int ip, unsigned short port);
+                    unsigned int ip, unsigned short port, const char* password);
 
-// Same, from the environment. All three are needed:
+// Same, from the environment. The first three are needed:
 //   COOP_ROLE     "host" or "client"; unset = co-op off
 //   COOP_ADDRESS  host: its own address to listen on, or 0.0.0.0 for every adapter
 //                 client: the host's address (IPv4, no names)
 //   COOP_PORT     UDP port, 1 to 65535
+//   COOP_PASSWORD up to 63 characters, the same on every PC; unset = none (see coop_auth.h)
 // Returns 0 when started, -1 when off or invalid (logged).
 int coop_game_start_from_env(CoopGame* g, const CoopGameCalls* calls);
 

@@ -63,7 +63,7 @@ static void test_capacity_and_reuse(void)
     // Free slot 1, then a new player reuses it without inheriting the old state.
     CoopPlayerState st;
     memset(&st, 0, sizeof(st));
-    CHECK(coop_session_update_state(&s, 1, &st) == 0);
+    CHECK(coop_session_update_state(&s, 1, &st, 1000) == 0);
     CHECK(coop_session_remove(&s, 1) == 0);
     CHECK(coop_session_count(&s) == COOP_SESSION_MAX - 2);
     CHECK(coop_session_add(&s, &overflow) == 1);
@@ -136,31 +136,42 @@ static void test_snapshot(void)
     st.hdr.type = COOP_PKT_PLAYER_STATE;
 
     st.hdr.seq = 11;
-    CHECK(coop_session_update_state(&s, 1, &st) == 0);
+    CHECK(coop_session_update_state(&s, 1, &st, 1000) == 0);
     st.hdr.seq = 22;
-    CHECK(coop_session_update_state(&s, 2, &st) == 0);
+    CHECK(coop_session_update_state(&s, 2, &st, 1000) == 0);
     // slot 3 has joined but sent no state yet
 
     CoopPlayerState out[COOP_SESSION_MAX];
-    int n = coop_session_snapshot(&s, 1, out, COOP_SESSION_MAX);
+    int n = coop_session_snapshot(&s, 1, 1000, out, COOP_SESSION_MAX);
     CHECK(n == 1); // only slot 2 has state, slot 1 excluded
     CHECK(out[0].hdr.seq == 22);
 
     st.hdr.seq = 33;
-    CHECK(coop_session_update_state(&s, 3, &st) == 0);
-    n = coop_session_snapshot(&s, 2, out, COOP_SESSION_MAX);
+    CHECK(coop_session_update_state(&s, 3, &st, 1000) == 0);
+    n = coop_session_snapshot(&s, 2, 1000, out, COOP_SESSION_MAX);
     CHECK(n == 2); // slots 1 (11) and 3 (33), slot 2 excluded
     CHECK(out[0].hdr.seq == 11);
     CHECK(out[1].hdr.seq == 33);
 
     // A reordered older state never replaces a newer one.
     st.hdr.seq = 32;
-    CHECK(coop_session_update_state(&s, 3, &st) == -1);
+    CHECK(coop_session_update_state(&s, 3, &st, 1000) == -1);
     CHECK(s.players[3].state.hdr.seq == 33);
 
     // Snapshot honours the output cap.
-    n = coop_session_snapshot(&s, -1, out, 1);
+    n = coop_session_snapshot(&s, -1, 1000, out, 1);
     CHECK(n == 1);
+
+    // Restarted behind the same address: its low seq counts once the old state is stale.
+    st.hdr.seq = 1;
+    CHECK(coop_session_update_state(&s, 3, &st, 1000 + COOP_STATE_STALE_MS - 1) == -1);
+    CHECK(coop_session_update_state(&s, 3, &st, 1000 + COOP_STATE_STALE_MS) == 0);
+    st.hdr.seq = 2;
+    CHECK(coop_session_update_state(&s, 3, &st, 1001 + COOP_STATE_STALE_MS) == 0);
+
+    // Stale states (1 and 2, from 1000) are not shown to a joining player.
+    n = coop_session_snapshot(&s, -1, 1001 + COOP_STATE_STALE_MS, out, COOP_SESSION_MAX);
+    CHECK(n == 1 && out[0].hdr.seq == 2);
 }
 
 void test_entry(void)

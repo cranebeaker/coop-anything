@@ -8,6 +8,7 @@ EXPORTS
     FlushInstructionCache
     GetCurrentProcessId
     GetEnvironmentVariableA
+    GetLastError
     GetLocalTime
     GetModuleFileNameA
     GetModuleHandleA
@@ -16,6 +17,7 @@ EXPORTS
     GetSystemDirectoryA
     GetTickCount
     LoadLibraryA
+    ReadFile
     SetEnvironmentVariableA
     SetFilePointer
     Sleep

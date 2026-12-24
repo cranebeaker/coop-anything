@@ -23,6 +23,8 @@ static void on_packet(void* user, const void* packet, int len, const CoopNetAddr
 {
     CoopGame* g = (CoopGame*)user;
     if (((const CoopPacketHeader*)packet)->type == COOP_PKT_PLAYER_STATE) {
+        // Our own, from before our address changed and the host gave us a new slot.
+        if (!g->relay.is_host && ((const CoopPlayerState*)packet)->slot == g->relay.slot) return;
         coop_interp_push(&g->interp, (const CoopPlayerState*)packet, g->relay.now_ms);
     } else if (((const CoopPacketHeader*)packet)->type == COOP_PKT_LEAVE) {
         int left = ((const CoopLeave*)packet)->slot;
@@ -47,7 +49,7 @@ int coop_game_send_event(CoopGame* g, const CoopWorldEvent* ev)
 }
 
 int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
-                    unsigned int ip, unsigned short port)
+                    unsigned int ip, unsigned short port, const char* password)
 {
     g->calls = *calls;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
@@ -58,12 +60,16 @@ int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
     g->level = 0;
     g->applying = 0;
     g->logged_slot = -1;
-    g->logged_full = 0;
+    g->logged_answer = COOP_JOIN_OK;
     coop_interp_init(&g->interp, COOP_INTERP_DELAY_MS);
     coop_relay_init(&g->relay, is_host);
     coop_relay_set_sink(&g->relay, on_packet, g);
     coop_relay_set_apply(&g->relay, on_event);
 
+    if (coop_relay_set_password(&g->relay, password) != 0) {
+        log_text(g, "[COOP ERROR] Windows cryptography did not start");
+        return -1;
+    }
     if (coop_net_init() != 0) {
         log_text(g, "[COOP ERROR] Windows sockets did not start");
         return -1;
@@ -76,7 +82,7 @@ int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
         return -1;
     }
     if (!is_host) coop_relay_join(&g->relay);
-    log_text(g, is_host ? "[COOP] hosting" : "[COOP] joining");
+    log_text(g, !is_host ? "[COOP] joining" : password[0] ? "[COOP] hosting, with a password" : "[COOP] hosting, no password");
     return 0;
 }
 
@@ -119,7 +125,7 @@ static int same(const char* a, const char* b)
 
 int coop_game_start_from_env(CoopGame* g, const CoopGameCalls* calls)
 {
-    char role[8], address[16], digits[8];
+    char role[8], address[16], digits[8], password[COOP_PASSWORD_MAX + 1];
     const char* s = digits;
     unsigned int ip;
     int port, is_host;
@@ -140,7 +146,12 @@ int coop_game_start_from_env(CoopGame* g, const CoopGameCalls* calls)
         calls->log(calls->user, "[COOP ERROR] COOP_PORT must be 1 to 65535");
         return -1;
     }
-    return coop_game_start(g, calls, is_host, ip, (unsigned short)port);
+    if (GetEnvironmentVariableA("COOP_PASSWORD", password, sizeof(password)) == 0) password[0] = '\0';
+    else if (!read_env("COOP_PASSWORD", password, sizeof(password))) {
+        calls->log(calls->user, "[COOP ERROR] COOP_PASSWORD is longer than 63 characters");
+        return -1;
+    }
+    return coop_game_start(g, calls, is_host, ip, (unsigned short)port, password);
 }
 
 static void remove_puppet(CoopGame* g, int slot)
@@ -174,6 +185,10 @@ static void send_hero(CoopGame* g, unsigned int now)
     memset(&state, 0, sizeof(state));
     if (!g->calls.read_hero(g->calls.user, &state)) return;
     g->level = state.level;
+    for (int i = 0; i < 3; i++) { // receivers refuse anything faster (a scripted fall or teleport)
+        if (state.vel[i] > COOP_SPEED_LIMIT) state.vel[i] = COOP_SPEED_LIMIT;
+        if (state.vel[i] < -COOP_SPEED_LIMIT) state.vel[i] = -COOP_SPEED_LIMIT;
+    }
     coop_relay_send_state(&g->relay, &state);
 }
 
@@ -188,6 +203,8 @@ static void update_puppet(CoopGame* g, int slot, unsigned int now)
         if (g->calls.move(g->calls.user, g->puppets[slot], &state)) return;
         g->puppets[slot] = NULL;
         log_slot(g, "[COOP] player # puppet was destroyed by the game", slot);
+        g->spawn_failed[slot] = 1; // it may do so again: do not spawn one every frame
+        g->spawn_failed_ms[slot] = now;
     }
     if (g->spawn_failed[slot] && now - g->spawn_failed_ms[slot] < COOP_GAME_SPAWN_RETRY_MS) return;
     g->puppets[slot] = g->calls.spawn(g->calls.user, slot, &state);
@@ -204,12 +221,14 @@ void coop_game_tick(CoopGame* g)
     coop_relay_pump(&g->relay, now);
     if (g->relay.slot != g->logged_slot) {
         g->logged_slot = g->relay.slot;
+        coop_interp_remove(&g->interp, g->relay.slot); // whoever had this slot, it is ours now
         if (g->relay.slot < 0) log_text(g, "[COOP] lost the host, retrying");
         else log_slot(g, "[COOP] connected as player #", g->relay.slot);
     }
-    if (g->relay.full != g->logged_full) {
-        g->logged_full = g->relay.full;
-        if (g->relay.full) log_text(g, "[COOP] the session is full, retrying");
+    if (g->relay.answer != g->logged_answer) {
+        g->logged_answer = g->relay.answer;
+        if (g->relay.answer == COOP_JOIN_FULL) log_text(g, "[COOP] the session is full, retrying");
+        if (g->relay.answer == COOP_JOIN_WRONG_PASSWORD) log_text(g, "[COOP ERROR] wrong password");
     }
 
     send_hero(g, now);

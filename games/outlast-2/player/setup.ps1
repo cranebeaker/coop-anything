@@ -1,0 +1,160 @@
+<#
+  Installs, sets up or removes the Outlast 2 co-op mod. Players double-click Outlast2-Coop-Setup.bat.
+  It adds three files to <game>\Binaries\Win64 (dinput8.dll, outlast2_coop.ini, and the log the mod
+  writes) and removes only those. It never opens or changes saves.
+  Giving -Action skips every question, for scripts and tests.
+#>
+param(
+  [ValidateSet('', 'install', 'uninstall')][string]$Action = '',
+  [string]$GameDir = '',      # the folder that contains Binaries and OLGame
+  [ValidateSet('', 'host', 'client')][string]$Role = '',
+  [string]$Address = '',      # host: this PC's own address to listen on; client: the host's address
+  [string]$Port = '27777',
+  [string]$Password = '',     # the same on both PCs; empty = none
+  [string]$SteamDir = ''      # instead of asking the registry
+)
+$ErrorActionPreference = 'Stop'
+$ExeHash = 'F7993204F4A865AAE46473A7B5AF59D6D0F1F8DD134158157CD95AA726554107'
+if ($env:COOP_SETUP_TEST_HASH) { $ExeHash = $env:COOP_SETUP_TEST_HASH }   # tests use a fake exe; the DLL checks the real one again
+$Ask = -not $Action
+
+function Stop-Setup([string]$What, [string]$Do) {
+  Write-Host "`nNOT DONE: $What" -ForegroundColor Red
+  Write-Host "What to do: $Do"
+  exit 1
+}
+
+function Test-GameDir([string]$Dir) { $Dir -and (Test-Path -LiteralPath (Join-Path $Dir 'Binaries\Win64\Outlast2.exe') -PathType Leaf) }
+
+# Every Steam library is listed in one file; the game's own manifest names its folder.
+function Find-Game {
+  $steam = $SteamDir
+  if (-not $steam) { $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath }
+  if (-not $steam) { $steam = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -ErrorAction SilentlyContinue).InstallPath }
+  if (-not $steam) { return }
+  $libraries = @($steam)
+  $list = Join-Path $steam 'steamapps\libraryfolders.vdf'
+  if (Test-Path -LiteralPath $list) {
+    $libraries += [regex]::Matches([IO.File]::ReadAllText($list), '"path"\s+"([^"]+)"') | ForEach-Object { $_.Groups[1].Value.Replace('\\', '\') }
+  }
+  foreach ($library in $libraries) {
+    $manifest = Join-Path $library 'steamapps\appmanifest_414700.acf'
+    if (-not (Test-Path -LiteralPath $manifest)) { continue }
+    if ([IO.File]::ReadAllText($manifest) -notmatch '"installdir"\s+"([^"]+)"') { continue }
+    $dir = Join-Path $library ('steamapps\common\' + $Matches[1])
+    if (Test-GameDir $dir) { return $dir }
+  }
+}
+
+# The mod's own start-up line is inside the DLL, in every version of it.
+function Test-OurDll([string]$Path) {
+  [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Path)).Contains('Outlast 2 Co-op Proxy DLL')
+}
+
+# Same rule as the mod: four numbers, nothing else.
+function Test-Address([string]$Text) {
+  $parts = $Text.Split('.')
+  $parts.Count -eq 4 -and -not ($parts | Where-Object { $_ -notmatch '^[0-9]{1,3}$' -or [int]$_ -gt 255 }) -and [int]$parts[0] -ne 0
+}
+
+Write-Host "Outlast 2 co-op setup`n"
+if ($Ask) {
+  Write-Host '  1  Host a game (your friend joins you)'
+  Write-Host '  2  Join a friend who hosts'
+  Write-Host '  3  Remove the mod'
+  Write-Host '  4  Quit, change nothing'
+  switch (Read-Host 'Type a number') {
+    '1' { $Action = 'install'; $Role = 'host' }
+    '2' { $Action = 'install'; $Role = 'client' }
+    '3' { $Action = 'uninstall' }
+    default { Write-Host 'Nothing changed.'; exit 0 }
+  }
+}
+
+if (-not $GameDir) { $GameDir = Find-Game }
+if (-not $GameDir -and $Ask) {
+  Write-Host "`nI could not find Outlast 2. In Steam: right-click the game > Manage > Browse local files,"
+  $GameDir = Read-Host 'then paste the folder path here'
+}
+$GameDir = $GameDir.Trim().Trim('"')
+if (-not (Test-GameDir $GameDir)) {
+  Stop-Setup "this is not an Outlast 2 folder: '$GameDir'" 'Give the folder that contains Binaries and OLGame.'
+}
+$bin = (Get-Item -LiteralPath (Join-Path $GameDir 'Binaries\Win64')).FullName
+$dll = Join-Path $bin 'dinput8.dll'
+$ini = Join-Path $bin 'outlast2_coop.ini'
+$log = Join-Path $bin 'outlast2_coop.log'
+Write-Host "Game folder: $GameDir"
+$dllIsOurs = (Test-Path -LiteralPath $dll) -and (Test-OurDll $dll)
+
+$locked = 'Close Outlast 2 and try again. If it is closed, right-click the setup file and choose Run as administrator.'
+
+if ($Action -eq 'uninstall') {
+  $mine = @($ini, $log | Where-Object { Test-Path -LiteralPath $_ })
+  if ($dllIsOurs) { $mine = @($dll) + $mine }   # first: while the game runs this one fails, before anything is gone
+  elseif (Test-Path -LiteralPath $dll) { Write-Host 'The dinput8.dll there is not from this mod, so it stays.' }
+  if (-not $mine) { Write-Host 'The mod is not installed. Nothing changed.'; exit 0 }
+  try { foreach ($file in $mine) { [IO.File]::Delete($file) } } catch { Stop-Setup "cannot remove the mod: $($_.Exception.InnerException.Message)" $locked }
+  Write-Host "`nREMOVED. The game uses Steam cloud saves again, starting from your progress before the mod."
+  Write-Host 'Progress made with the mod was left alone, in the game folder.'
+  exit 0
+}
+
+# ---- install: check everything first, then write ----
+$source = Join-Path $PSScriptRoot 'dinput8.dll'
+if (-not (Test-Path -LiteralPath $source) -or -not (Test-OurDll $source)) {
+  Stop-Setup 'the mod file dinput8.dll is missing beside this setup.' 'Unzip the whole download into one folder and run the setup from there.'
+}
+if ((Get-FileHash -LiteralPath (Join-Path $bin 'Outlast2.exe') -Algorithm SHA256).Hash -ne $ExeHash) {
+  Stop-Setup 'this is a different version of Outlast 2 than the mod supports.' 'In Steam: right-click the game > Properties > Installed Files > Verify integrity, then try again.'
+}
+if ((Test-Path -LiteralPath $dll) -and -not $dllIsOurs) {
+  Stop-Setup 'another mod already uses dinput8.dll in the game folder.' "Remove that mod first. The file is $dll"
+}
+
+Write-Host @'
+
+ABOUT YOUR SAVES
+  While the mod is installed, the game saves to files in its own folder and does not use Steam cloud.
+  So it starts without your existing progress. The mod does not change or delete that progress: it
+  stays in Steam cloud, and the game uses it again after you remove the mod.
+  Progress made with the mod stays in the game folder and does not carry over to Steam cloud.
+  To be safe, make your own backup of any save you care about.
+
+'@
+if ($Ask -and (Read-Host 'Install? (y/n)') -notmatch '^\s*y') { Write-Host 'Nothing changed.'; exit 0 }
+
+if ($Ask -and $Role -eq 'host') {
+  $mine = @(Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred | Where-Object { $_.IPAddress -notmatch '^(127|169\.254)\.' })
+  if (-not $mine) { Stop-Setup 'this PC has no network address.' 'Connect to your network or VPN, then run the setup again.' }
+  Write-Host "`nWhich network will your friend use? Over the internet, pick your VPN (Tailscale, Radmin...)."
+  for ($i = 0; $i -lt $mine.Count; $i++) { Write-Host ('  {0}  {1,-15}  {2}' -f ($i + 1), $mine[$i].IPAddress, $mine[$i].InterfaceAlias) }
+  $pick = Read-Host 'Type a number'
+  if ($pick -notmatch '^\d{1,3}$' -or [int]$pick -lt 1 -or [int]$pick -gt $mine.Count) { Stop-Setup 'that number is not in the list.' 'Run the setup again.' }
+  $Address = $mine[[int]$pick - 1].IPAddress
+}
+if ($Ask -and $Role -eq 'client') { $Address = Read-Host "`nType the address your friend gave you (like 100.64.0.1)" }
+if ($Ask -and $Role -eq 'host') { $Password = Read-Host "`nChoose a password your friend must type too (Enter = no password)" }
+if ($Ask -and $Role -eq 'client') { $Password = Read-Host "`nType the password your friend gave you (Enter = none)" }
+$Address = $Address.Trim()
+$Password = $Password.Trim()
+if (-not $Role) { Stop-Setup 'no role given.' 'Add -Role host or -Role client.' }
+if (-not (Test-Address $Address)) { Stop-Setup "'$Address' is not an address." 'It must be four numbers with dots, like 100.64.0.1.' }
+if ($Port -notmatch '^\d{1,5}$' -or [int]$Port -lt 1 -or [int]$Port -gt 65535) { Stop-Setup "'$Port' is not a port." 'Use a number from 1 to 65535, the same on both PCs.' }
+if ($Password -notmatch '\A[!-~]{0,63}\z') { Stop-Setup 'the password cannot be used.' 'Use up to 63 English letters, digits or signs, without spaces.' }
+
+$passwordLine = if ($Password) { "password=$Password`r`n" }
+try {
+  [IO.File]::Copy($source, $dll, $true)
+  [IO.File]::WriteAllText($ini, "# Outlast 2 co-op. Run the setup again to change this.`r`nrole=$Role`r`naddress=$Address`r`nport=$Port`r`n$passwordLine")
+} catch { Stop-Setup "cannot write to the game folder: $($_.Exception.InnerException.Message)" $locked }
+
+Write-Host "`nINSTALLED." -ForegroundColor Green
+if ($Role -eq 'host') {
+  Write-Host "Tell your friend this address:  $Address"
+  if ($Port -ne '27777') { Write-Host "and this port:  $Port" }
+  if ($Password) { Write-Host "and this password:  $Password" } else { Write-Host 'There is no password: anyone who can reach this address can join.' }
+} else { Write-Host "You will join:  $Address" }
+Write-Host 'Start Outlast 2 from Steam as usual. Both of you must load the same chapter to see each other.'
+Write-Host 'If Windows asks about the firewall, allow it. Run this setup again to switch between host and join.'
+exit 0

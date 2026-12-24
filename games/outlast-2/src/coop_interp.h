@@ -15,7 +15,8 @@
 //     bracket it (positions linear, yaw/pitch along the shortest arc);
 //   - before the oldest snapshot the oldest is held;
 //   - after the newest snapshot the last velocity is extrapolated for at most
-//     COOP_INTERP_MAX_EXTRAP_MS, then the puppet holds still;
+//     COOP_INTERP_MAX_EXTRAP_MS, then the puppet stands still (velocity 0, so it does not
+//     walk on the spot); it is never carried out of the world;
 //   - a player silent for COOP_INTERP_SILENCE_MS is forgotten: its puppet disappears and
 //     the next state is accepted whatever its seq (new player in the slot, host restart);
 //   - states arriving faster than COOP_INTERP_MIN_GAP_MS replace the newest snapshot, so
@@ -32,7 +33,7 @@
 #define COOP_INTERP_DELAY_MS      100   // jitter-buffer playback delay
 #define COOP_INTERP_MAX_EXTRAP_MS 150   // stop extrapolating after this
 #define COOP_INTERP_MIN_GAP_MS    15    // 8 snapshots must span more than the delay
-#define COOP_INTERP_SILENCE_MS    2000  // must stay below COOP_RELAY_TIMEOUT_MS
+#define COOP_INTERP_SILENCE_MS    COOP_STATE_STALE_MS // must stay below COOP_RELAY_TIMEOUT_MS
 #define COOP_INTERP_TELEPORT_DIST 800.0f // UE3 units (~8 m); larger = teleport
 
 typedef struct CoopInterpSnapshot {

@@ -16,8 +16,9 @@
 // Delivery: PLAYER_STATE is sent constantly and never resent. WORLD_EVENT is resent until
 // acknowledged and applied once, in order (coop_events.h).
 //
-// shortcut: JOIN carries no room password, so anyone who can reach the port can take a
-// slot. Fine on a private VPN; add a token before exposing a host to the internet.
+// Joining can need a password, see coop_auth.h for what that does and does not protect.
+
+#include "coop_auth.h"
 
 #define COOP_MAGIC          0x4F4C // 'OL'
 #define COOP_PROTO_VERSION  3
@@ -25,6 +26,9 @@
 #define COOP_HOST_SLOT      0      // clients get 1..7
 #define COOP_SLOT_NONE      0xFF
 #define COOP_TICK_RATE      25     // Hz, player state broadcast
+#define COOP_STATE_STALE_MS 2000   // a player state older than this no longer counts
+#define COOP_WORLD_LIMIT    262144.0f // the UE3 world is +/- this
+#define COOP_SPEED_LIMIT    5000.0f   // per axis; faster is not a player
 
 // Packet types
 #define COOP_PKT_PLAYER_STATE  0x01 // COOP_TICK_RATE, client -> host -> other clients
@@ -32,7 +36,7 @@
 #define COOP_PKT_EVENT_ACK     0x03 // either way: last world event applied
 #define COOP_PKT_ENEMY_STATE   0x04 // host -> clients only (AI state, chase target)
 #define COOP_PKT_JOIN          0x05 // client -> host, repeated every second (keep-alive)
-#define COOP_PKT_JOIN_ACK      0x06 // host -> client: your slot, or COOP_SLOT_NONE = full
+#define COOP_PKT_JOIN_ACK      0x06 // host -> client: your slot, or why not
 #define COOP_PKT_LEAVE         0x07 // client -> host; host -> clients: this slot has left
 
 // Player movement / state flags (u8 flags byte)
@@ -61,6 +65,12 @@
 #define COOP_DOOR_BROKEN         0x02
 #define COOP_DOOR_BROKEN_FORWARD 0x04 // which way it broke
 
+// Answers to a JOIN
+#define COOP_JOIN_OK             0
+#define COOP_JOIN_FULL           1
+#define COOP_JOIN_PROVE          2 // join again with a proof for this challenge
+#define COOP_JOIN_WRONG_PASSWORD 3
+
 #pragma pack(push, 1)
 
 typedef struct CoopPacketHeader {
@@ -73,14 +83,18 @@ typedef struct CoopPacketHeader {
 typedef struct CoopJoin {
     CoopPacketHeader hdr;
     unsigned int   nonce;    // new for every client start: tells a restarted client from a repeat
+    unsigned char  challenge[COOP_PROOF_SIZE]; // the host's, zero until it has sent one
+    unsigned char  proof[COOP_PROOF_SIZE];     // HMAC(password key, challenge + nonce)
 } CoopJoin;
 
 typedef struct CoopJoinAck {
     CoopPacketHeader hdr;
     unsigned int   join_seq; // hdr.seq of the JOIN answered, so an old answer is recognised
     unsigned int   stream;   // id of this connection's event stream
-    unsigned char  slot;    // COOP_SLOT_NONE when the session is full
-    unsigned char  reserved[3];
+    unsigned char  slot;     // COOP_SLOT_NONE = not in, see answer
+    unsigned char  answer;   // COOP_JOIN_*
+    unsigned char  reserved[2];
+    unsigned char  challenge[COOP_PROOF_SIZE]; // with COOP_JOIN_PROVE
 } CoopJoinAck;
 
 typedef struct CoopPlayerState {
@@ -119,11 +133,10 @@ typedef struct CoopEventEntry {
 typedef struct CoopEventPacket {
     CoopPacketHeader hdr;
     unsigned int   stream;
-    unsigned int   prev;     // the receiver must have applied everything up to here
     unsigned int   count;    // 1 to COOP_EVENTS_PER_PACKET
     CoopEventEntry entry[COOP_EVENTS_PER_PACKET];
 } CoopEventPacket;
-#define COOP_EVENT_PACKET_HEAD 20
+#define COOP_EVENT_PACKET_HEAD 16
 
 typedef struct CoopEventAck {
     CoopPacketHeader hdr;
@@ -170,11 +183,10 @@ static __inline unsigned int coop_packet_size(unsigned char type)
     }
 }
 
-// Finite and of a believable size (the UE3 world is +/-262144 units). NaN fails too,
-// because it compares false with everything.
-static __inline int coop_float_ok(float v)
+// Finite and within +/- limit. NaN fails too, because it compares false with everything.
+static __inline int coop_float_ok(float v, float limit)
 {
-    return v > -1.0e6f && v < 1.0e6f;
+    return v >= -limit && v <= limit;
 }
 
 // A known kind with values the game code can use without checking again.
@@ -203,7 +215,7 @@ static __inline int coop_packet_validate(const void* buf, int len)
         if (len < COOP_EVENT_PACKET_HEAD || pkt->count < 1 || pkt->count > COOP_EVENTS_PER_PACKET ||
             len != coop_event_packet_size(pkt->count)) return 0;
         for (unsigned int i = 0; i < pkt->count; i++)
-            if (!coop_event_ok(&pkt->entry[i].ev) || pkt->entry[i].order <= (i ? pkt->entry[i - 1].order : pkt->prev)) return 0;
+            if (!coop_event_ok(&pkt->entry[i].ev) || pkt->entry[i].order <= (i ? pkt->entry[i - 1].order : 0)) return 0;
         return 1;
     }
     expected = coop_packet_size(hdr->type);
@@ -214,8 +226,8 @@ static __inline int coop_packet_validate(const void* buf, int len)
     if (hdr->type == COOP_PKT_PLAYER_STATE) {
         const CoopPlayerState* st = (const CoopPlayerState*)buf;
         for (int i = 0; i < 3; i++)
-            if (!coop_float_ok(st->pos[i]) || !coop_float_ok(st->vel[i])) return 0;
-        return coop_float_ok(st->yaw) && coop_float_ok(st->pitch);
+            if (!coop_float_ok(st->pos[i], COOP_WORLD_LIMIT) || !coop_float_ok(st->vel[i], COOP_SPEED_LIMIT)) return 0;
+        return coop_float_ok(st->yaw, 360.0f) && coop_float_ok(st->pitch, 360.0f);
     }
     return 1;
 }

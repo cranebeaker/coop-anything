@@ -21,12 +21,12 @@ static void test_wire_layout(void)
     CHECK(sizeof(CoopPacketHeader) == 8);
     CHECK(sizeof(CoopPlayerState) == 48);
     CHECK(sizeof(CoopWorldEvent) == 12);
-    CHECK(sizeof(CoopEventPacket) == 20 + 16 * 24);
+    CHECK(sizeof(CoopEventPacket) == 16 + 16 * 24);
     CHECK(sizeof(CoopEventAck) == 16);
     CHECK(sizeof(CoopLeave) == 12);
-    CHECK(sizeof(CoopJoin) == 12);
+    CHECK(sizeof(CoopJoin) == 44);
     CHECK(sizeof(CoopEnemyState) == 12);
-    CHECK(sizeof(CoopJoinAck) == 20);
+    CHECK(sizeof(CoopJoinAck) == 36);
 
     CHECK(OFFSET_OF(CoopPacketHeader, magic) == 0);
     CHECK(OFFSET_OF(CoopPacketHeader, version) == 2);
@@ -45,6 +45,7 @@ static void test_wire_layout(void)
 
     CHECK(OFFSET_OF(CoopEventPacket, entry) == COOP_EVENT_PACKET_HEAD);
     CHECK(OFFSET_OF(CoopEventEntry, catch_up) == 20);
+    CHECK(sizeof(CoopJoinAck) <= sizeof(CoopJoin)); // the host cannot be used to flood someone
     CHECK(OFFSET_OF(CoopEnemyState, hdr) == 0);
 }
 
@@ -82,12 +83,19 @@ static void test_validate(void)
         *(float*)(raw + off) = 0.0f;
     }
 
+    // The edge of the world and the speed limit.
+    st->pos[1] = -262144.0f; CHECK(coop_packet_validate(raw, len));
+    st->pos[1] = -262145.0f; CHECK(!coop_packet_validate(raw, len));
+    st->pos[1] = 0.0f;
+    st->vel[2] = 5000.0f;    CHECK(coop_packet_validate(raw, len));
+    st->vel[2] = 5001.0f;    CHECK(!coop_packet_validate(raw, len));
+    st->vel[2] = 0.0f;
+
     CoopEventPacket pkt;
     memset(&pkt, 0, sizeof(pkt));
     pkt.hdr = st->hdr;
     pkt.hdr.type = COOP_PKT_WORLD_EVENT;
     pkt.count = 2;
-    pkt.prev = 3;
     pkt.entry[0].order = 4;
     pkt.entry[1].order = 6;
     static const struct { CoopWorldEvent ev; int ok; } events[] = {

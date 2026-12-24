@@ -55,13 +55,18 @@ typedef struct CoopRelay {
     unsigned int     now_ms;    // last pumped time
     int              joining;       // client only: keep sending JOIN
     int              slot;          // client only: slot from the host, -1 = not connected
-    int              full;          // client only: the host's last answer was "full"
+    int              answer;        // client only: the host's last answer, COOP_JOIN_*
     unsigned int     last_join_ms;  // client only
-    unsigned int     last_ack_ms;   // client only
+    unsigned int     last_heard_ms; // client only: any packet from the host
+    int              has_password;  // host only: joining needs a proof
+    unsigned char    key[COOP_KEY_SIZE];          // from the password
+    unsigned char    secret[COOP_KEY_SIZE];       // host only: makes the challenges
+    unsigned char    challenge[COOP_PROOF_SIZE];  // client only
     unsigned int     nonce;          // client only
     unsigned int     acked_join_seq; // client only: newest JOIN the host has answered
     CoopFeed         feed;
     CoopFeedPeer     peers[COOP_MAX_PLAYERS]; // host: by client slot; client: [COOP_HOST_SLOT] only
+    unsigned int     next_stream;                  // host only
     unsigned int     peer_nonce[COOP_MAX_PLAYERS]; // host only
     CoopRelayStats   stats;
     CoopRelayApply   apply;     // NULL = events are taken and ignored
@@ -70,6 +75,10 @@ typedef struct CoopRelay {
 } CoopRelay;
 
 void coop_relay_init(CoopRelay* r, int is_host);
+
+// Call before starting. Host: what a client needs to join, "" = anyone. Client: what to
+// answer with. Takes a few hundredths of a second. Returns 0, or -1 if Windows' cryptography failed.
+int coop_relay_set_password(CoopRelay* r, const char* password);
 
 // Host: bind a UDP socket (ip 0 = every adapter, port 0 = ephemeral). Returns 0 on success.
 int coop_relay_host_start(CoopRelay* r, unsigned int bind_ip, unsigned short bind_port);

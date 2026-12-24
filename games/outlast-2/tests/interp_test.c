@@ -124,8 +124,19 @@ static void test_gap_and_extrapolation(void)
     CoopPlayerState m = make_state(0, 1, 0.0f, 10.0f, 0, 0.0f, 0.0f); // 10 units/s
     CHECK(coop_interp_push(&ex, &m, 0) == 1);
 
+    CHECK(coop_interp_sample(&ex, 0, 100, &out) == 1);
+    CHECK(out.vel[0] == 10.0f);
     CHECK(coop_interp_sample(&ex, 0, 200, &out) == 1);
     CHECK(near_f(out.pos[0], 1.5f, 0.001f)); // 10 * 0.15 s, not 10 * 0.2 s
+    CHECK(out.vel[0] == 0.0f); // stands still, so it must not play a walk
+
+    // Extrapolating never leaves the world.
+    static CoopInterp edge;
+    coop_interp_init(&edge, 0);
+    m = make_state(0, 1, COOP_WORLD_LIMIT - 1.0f, 5000.0f, 0, 0.0f, 0.0f);
+    CHECK(coop_interp_push(&edge, &m, 0) == 1);
+    CHECK(coop_interp_sample(&edge, 0, 100, &out) == 1);
+    CHECK(out.pos[0] == COOP_WORLD_LIMIT - 1.0f);
 
     CHECK(coop_interp_sample(&ex, 0, 1000, &out) == 1);
     CHECK(near_f(out.pos[0], 1.5f, 0.001f)); // holds once the cap is reached
