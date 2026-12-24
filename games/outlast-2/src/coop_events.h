@@ -12,6 +12,9 @@
 // A packet always starts with the oldest event the receiver has not acknowledged, so the
 // receiver never sees a gap: it applies what is newer than the last one it applied.
 //
+// Messages (CoopMessage) go through a second feed whose table stays empty: there is no state to
+// catch up on, so a new peer, or one that falls behind the log, misses the old ones.
+//
 // The host's feed holds everyone's events. A client's feed holds only its own, for the host.
 
 #include "coop_protocol.h"
@@ -24,7 +27,8 @@ typedef struct CoopFeedEntry {
     unsigned int   order;
     unsigned int   seen;    // see CoopEventEntry
     unsigned char  origin;  // slot that made it and does not need it back
-    CoopWorldEvent ev;
+    unsigned char  to;      // slot, or COOP_SLOT_ALL
+    union { CoopWorldEvent ev; CoopMessage msg; };
 } CoopFeedEntry;
 
 typedef struct CoopFeed {
@@ -53,6 +57,8 @@ void coop_feed_init(CoopFeed* f);
 // Records an event. If someone else changed the same thing and the sender had not seen that
 // yet, the sender gets its own event back too, so that all copies end in the same state.
 void coop_feed_add(CoopFeed* f, const CoopWorldEvent* ev, unsigned char origin, unsigned int seen);
+
+void coop_feed_add_message(CoopFeed* f, const CoopMessage* msg);
 
 // Call before coop_feed_next. A peer that is behind the log, or not finished catching up,
 // catches up to the present: live events may only follow a complete state, or it would see
