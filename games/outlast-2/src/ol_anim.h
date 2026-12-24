@@ -252,11 +252,19 @@ static void ForgetPose(const BYTE* puppet)
     for (int k = 0; k <= COOP_MAX_PLAYERS; k++) if (g_shown[k].puppet == puppet) g_shown[k].puppet = NULL;
 }
 
+// A place in g_shown that no present player uses. There is always one: it has more places than players.
+static int FreeShown(void)
+{
+    for (int k = 0, i; ; k++) {
+        for (i = 0; i < COOP_MAX_PLAYERS && (!g_shown[k].puppet || g_game.puppets[i] != g_shown[k].puppet); i++) {}
+        if (i == COOP_MAX_PLAYERS) return k;
+    }
+}
+
 // Call after AnimatePuppet, which has set the walking part. `s` may come from the network;
 // the caller has checked its floats.
 static void ApplyPose(BYTE* puppet, const CoopPlayerState* s)
 {
-    static int next = 0;
     const char* loopName;
     int k = 0, anim = s->pose.anim <= HERO_ANIM_NAMES ? s->pose.anim : 0;
     int mode = SafeMode(s->pose.mode, &loopName);
@@ -264,7 +272,7 @@ static void ApplyPose(BYTE* puppet, const CoopPlayerState* s)
 
     while (k <= COOP_MAX_PLAYERS && g_shown[k].puppet != puppet) k++;   /* one more than players: the test's puppet */
     if (k > COOP_MAX_PLAYERS) {
-        k = next++ % (COOP_MAX_PLAYERS + 1);
+        k = FreeShown();
         g_shown[k].puppet = puppet; g_shown[k].shown = 0; g_shown[k].swims = 0; g_shown[k].walked = 0.0f;
         g_shown[k].at = *(const FVec*)s->pos;
     }
