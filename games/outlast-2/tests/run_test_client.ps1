@@ -41,8 +41,11 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool GetClipCursor(out Rect r);
   [DllImport("user32.dll")] static extern bool ClipCursor(IntPtr none);
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
-  // Is the mouse locked to less than the whole desktop?
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+  // Is the mouse locked to less than the whole desktop? Not while a mouse button is held: then
+  // the owner is dragging something in an editor that holds the mouse still (Roblox Studio does).
   public static bool MouseLocked() {
+    if (GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0 || GetAsyncKeyState(4) < 0) return false;
     Rect r; if (!GetClipCursor(out r)) return false;
     return r.right - r.left < GetSystemMetrics(78) || r.bottom - r.top < GetSystemMetrics(79); }
   public static void FreeMouse() { ClipCursor(IntPtr.Zero); }
@@ -101,6 +104,7 @@ $failures = @()
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test
 $lockedBefore = [Win]::MouseLocked()   # by the owner's own game
+$locked = 0   # checks in a row: one may fall between letting go of the button and the editor letting go of the mouse
 try {
   foreach ($c in $copies) {
     $env:COOP_ROLE = $c.role
@@ -114,7 +118,8 @@ try {
   while (-not $failures -and (Get-Date) -lt $end) {
     if ($Test -eq 'menu' -and -not @($copies | Where-Object { -not ((Test-Path $_.log) -and (Select-String $testPassed.menu $_.log -Quiet)) })) { break }   # nothing left to see
     Start-Sleep -Milliseconds 100
-    if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse(); $failures += 'the mouse was locked; freed it and stopped' }
+    $locked = if ([Win]::MouseLocked()) { $locked + 1 } else { 0 }
+    if (-not $lockedBefore -and $locked -ge 2) { [Win]::FreeMouse(); $failures += 'the mouse was locked; freed it and stopped' }
     $front = [Win]::ForegroundPid()
     foreach ($c in $copies) {
       if ($c.p.HasExited) {
