@@ -34,6 +34,24 @@ void coop_feed_add(CoopFeed* f, const CoopWorldEvent* ev, unsigned char origin, 
     if (i == f->table_count) f->table_count++;
 }
 
+int coop_feed_accepts(const CoopFeed* f, const CoopWorldEvent* ev, unsigned int seen)
+{
+    if (ev->kind != COOP_EVENT_CHECKPOINT) return 1;
+    if (ev->flags) return 0; // only the host may go back
+    for (int i = 0; i < f->table_count; i++) {
+        const CoopFeedEntry* e = &f->table[i];
+        if (e->ev.kind == COOP_EVENT_CHECKPOINT)
+            return ev->id >= e->ev.id && !(e->ev.flags && seen < e->order);
+    }
+    return 1;
+}
+
+void coop_feed_new_player(CoopFeed* f, int slot)
+{
+    for (int i = 0; i < f->table_count; i++)
+        if (f->table[i].origin == slot) f->table[i].origin = COOP_ORIGIN_NONE;
+}
+
 void coop_feed_add_message(CoopFeed* f, const CoopMessage* msg)
 {
     CoopFeedEntry* e = &f->log[f->head % COOP_FEED_LOG];
@@ -57,7 +75,7 @@ const CoopFeedEntry* coop_feed_next(const CoopFeed* f, const CoopFeedPeer* p, in
         const CoopFeedEntry* next = 0;
         for (int i = 0; i < f->table_count; i++) {
             const CoopFeedEntry* e = &f->table[i];
-            if (e->order > *at && e->order <= p->catch_up_to && (!next || e->order < next->order)) next = e;
+            if (e->origin != slot && e->order > *at && e->order <= p->catch_up_to && (!next || e->order < next->order)) next = e;
         }
         *at = next ? next->order : p->catch_up_to;
         if (next) return next;

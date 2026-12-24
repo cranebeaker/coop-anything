@@ -65,6 +65,7 @@ typedef struct CoopGame {
     int           applying;
     int           logged_slot; // client: last connection state logged
     int           logged_answer;
+    int           logged_version;
 } CoopGame;
 
 // Host: listens on ip:port (ip 0 = every network adapter, port 0 = any free port).

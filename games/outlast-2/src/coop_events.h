@@ -8,7 +8,9 @@
 // COOP_FEED_LOG events, and in a table with the newest event per door, flag or checkpoint.
 //   - A connected peer is sent the log: every event, in order.
 //   - A new peer, or one that fell behind the log, is sent the table first ("catch-up"):
-//     the current state only, oldest change first. Then the log.
+//     the current state only, oldest change first, without its own changes. Then the log.
+//   - The host's own game reads the feed too, as peer COOP_HOST_SLOT. While it refuses events,
+//     they still go out to the others, and it catches up from the table afterwards.
 // A packet always starts with the oldest event the receiver has not acknowledged, so the
 // receiver never sees a gap: it applies what is newer than the last one it applied.
 //
@@ -59,6 +61,13 @@ void coop_feed_init(CoopFeed* f);
 void coop_feed_add(CoopFeed* f, const CoopWorldEvent* ev, unsigned char origin, unsigned int seen);
 
 void coop_feed_add_message(CoopFeed* f, const CoopMessage* msg);
+
+// Host: may this change from a client be recorded? A checkpoint may not be lower than the current
+// one, nor come from before the host went back to an earlier one.
+int coop_feed_accepts(const CoopFeed* f, const CoopWorldEvent* ev, unsigned int seen);
+
+// Host: a new player has this slot. What was done from it before is news to them.
+void coop_feed_new_player(CoopFeed* f, int slot);
 
 // Call before coop_feed_next. A peer that is behind the log, or not finished catching up,
 // catches up to the present: live events may only follow a complete state, or it would see

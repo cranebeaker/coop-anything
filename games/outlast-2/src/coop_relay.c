@@ -37,6 +37,7 @@ void coop_relay_init(CoopRelay* r, int is_host)
     r->stats.rx_invalid = 0;
     r->stats.rx_unknown = 0;
     r->stats.rx_full = 0;
+    r->stats.rx_version = 0;
     r->stats.tx_relay = 0;
     r->stats.tx_snapshot = 0;
     r->stats.expired = 0;
@@ -232,6 +233,7 @@ static void handle_join(CoopRelay* r, const CoopJoin* join, const CoopNetAddress
                 r->msg_peers[slot].stream = p->stream;
                 r->msg_peers[slot].pos = r->msg_feed.head; // no old messages
                 r->peer_nonce[slot] = join->nonce;
+                coop_feed_new_player(&r->feed, slot);
             }
             ack.slot = (unsigned char)slot;
             ack.stream = p->stream;
@@ -255,14 +257,32 @@ static void handle_event(CoopRelay* r, CoopFeedPeer* p, int slot, const CoopEven
     for (unsigned int i = 0; i < pkt->count; i++) {
         const CoopEventEntry* e = &pkt->entry[i];
         if (e->order <= p->applied) continue;
-        if (r->is_host && e->ev.kind == COOP_EVENT_REVIVE && e->ev.id != (unsigned int)slot) {
-            p->applied = e->order; // players speak only for themselves
+        if (r->is_host) { // its own game gets it from the feed, see apply_own
+            p->applied = e->order;
+            if (e->ev.kind == COOP_EVENT_REVIVE && e->ev.id != (unsigned int)slot) continue; // players speak only for themselves
+            if (coop_feed_accepts(&r->feed, &e->ev, e->seen)) coop_feed_add(&r->feed, &e->ev, (unsigned char)slot, e->seen);
             continue;
         }
         if (r->apply && !r->apply(r->sink_user, &e->ev, e->catch_up)) return; // it will be resent
         p->applied = e->order;
-        if (r->is_host) coop_feed_add(&r->feed, &e->ev, (unsigned char)slot, e->seen);
     }
+}
+
+// Host: gives its own game the clients' changes.
+static void apply_own(CoopRelay* r)
+{
+    CoopFeedPeer* p = &r->peers[COOP_HOST_SLOT];
+    const CoopFeedEntry* e;
+    int catch_up;
+    if (p->pos < p->catch_up_to && r->now_ms - p->last_send_ms < COOP_RELAY_RESEND_MS) return; // refused just now
+    coop_feed_update_peer(&r->feed, p);
+    for (unsigned int at = p->pos; (e = coop_feed_next(&r->feed, p, COOP_HOST_SLOT, &at, &catch_up)) != 0; p->pos = at) {
+        if (!r->apply || r->apply(r->sink_user, &e->ev, catch_up)) continue;
+        p->catch_up_to = r->feed.head; // later the current state is enough
+        p->last_send_ms = r->now_ms;
+        return;
+    }
+    p->pos = r->feed.head;
 }
 
 static void handle_message(CoopRelay* r, CoopFeedPeer* p, const CoopEventPacket* pkt)
@@ -439,6 +459,26 @@ static void handle_client_packet(CoopRelay* r, const void* data, int len,
         r->sink(r->sink_user, data, len, from, -1);
 }
 
+// The host answers a JOIN from another version with a bare header, and a client that gets one
+// from its host knows why it cannot join. Every version must keep to this. 1 = that is what it was.
+static int handle_other_version(CoopRelay* r, const void* data, int len, const CoopNetAddress* from)
+{
+    const CoopPacketHeader* hdr = (const CoopPacketHeader*)data;
+    if (len < (int)sizeof(*hdr) || hdr->magic != COOP_MAGIC || hdr->version == COOP_PROTO_VERSION) return 0;
+    if (r->is_host && hdr->type == COOP_PKT_JOIN) {
+        CoopPacketHeader answer;
+        default_header(r, &answer, COOP_PKT_JOIN_ACK);
+        send_to(r, &answer, (int)sizeof(answer), from);
+        r->stats.rx_version++;
+        return 1;
+    }
+    if (!r->is_host && hdr->type == COOP_PKT_JOIN_ACK && r->slot < 0 && coop_net_same_addr(from, &r->host_addr)) {
+        r->answer = COOP_JOIN_VERSION;
+        return 1;
+    }
+    return 0;
+}
+
 int coop_relay_pump(CoopRelay* r, unsigned int now_ms)
 {
     if (!r->started) return 0;
@@ -462,6 +502,7 @@ int coop_relay_pump(CoopRelay* r, unsigned int now_ms)
         }
         r->stats.rx_packets++;
 
+        if (handle_other_version(r, buf, n, &from)) continue;
         if (!coop_packet_validate(buf, n))
             r->stats.rx_invalid++;
         else if (r->is_host)
@@ -483,6 +524,7 @@ int coop_relay_pump(CoopRelay* r, unsigned int now_ms)
     }
 
     if (r->is_host) {
+        apply_own(r);
         for (int i = 0; i < COOP_MAX_PLAYERS; i++)
             if (r->session.players[i].active && i != COOP_HOST_SLOT)
                 exchange_events(r, i, i, &r->session.players[i].addr);
@@ -511,7 +553,7 @@ int coop_relay_send_event(CoopRelay* r, const CoopWorldEvent* ev)
     const CoopFeedPeer* host = &r->peers[COOP_HOST_SLOT];
     if (!r->started || !ev || !coop_event_ok(ev)) return -1;
     if (!r->is_host && host->stream == 0) return -1;
-    coop_feed_add(&r->feed, ev, COOP_HOST_SLOT, r->is_host ? 0 : host->applied);
+    coop_feed_add(&r->feed, ev, COOP_HOST_SLOT, r->is_host ? host->pos : host->applied);
     return 0;
 }
 

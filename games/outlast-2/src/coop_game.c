@@ -77,6 +77,7 @@ int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
     g->applying = 0;
     g->logged_slot = -1;
     g->logged_answer = COOP_JOIN_OK;
+    g->logged_version = 0;
     coop_interp_init(&g->interp, COOP_INTERP_DELAY_MS);
     coop_enemies_reset(&g->enemies);
     coop_relay_init(&g->relay, is_host);
@@ -277,6 +278,11 @@ void coop_game_tick(CoopGame* g)
         g->logged_answer = g->relay.answer;
         if (g->relay.answer == COOP_JOIN_FULL) log_text(g, "[COOP] the session is full, retrying");
         if (g->relay.answer == COOP_JOIN_WRONG_PASSWORD) log_text(g, "[COOP ERROR] wrong password");
+        if (g->relay.answer == COOP_JOIN_VERSION) log_text(g, "[COOP ERROR] the host has another version of the mod");
+    }
+    if (g->relay.stats.rx_version && !g->logged_version) {
+        g->logged_version = 1;
+        log_text(g, "[COOP ERROR] a player with another version of the mod tried to join");
     }
 
     send_hero(g, now);

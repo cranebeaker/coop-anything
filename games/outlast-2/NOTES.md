@@ -385,10 +385,21 @@ the ProcessEvent hook, at most once per 16 ms clock step. Set the first three to
 - Late joiners, and players more than 256 events behind, get the current state (`catch_up` = 1)
   instead of the history. Live events only start after that, so no checkpoint is skipped live.
 - `apply` may answer "not now" (loading): the event is offered again and later ones wait.
+- The host's own game takes changes from the same list as everybody else. While it is loading or in
+  the main menu, the others' changes and revives still reach each other; it catches up afterwards.
+- A guest cannot take the checkpoint back (an old save), only the host can (`COOP_CHECKPOINT_BACK`).
+  Late joiners get the host's.
+- A player who takes over a slot, or returns to it, gets everything done from it before. Without
+  that, a door it changed while catching up could stay different.
+- Another version of the mod: the host logs it and answers with a bare header, and the client then
+  says so. Copies older than this only see no answer. Keep the header and JOIN_ACK's number as they are.
 - Player states carry a level id (hash of the map's name). Puppets show only in the same level.
 
 `tests/coop_events_test.c`: a host and three clients behind proxies that drop, duplicate, delay and
 reorder packets (up to 25% loss each way).
+`tests/revive_net_test.c`: the revive rules on that same network: everybody revives everybody at 20%
+loss, nobody left, and (once `COOP_REVIVE_GRACE_MS` exists) 2 to 4 s without the helper, the one who
+is down, or the host.
 
 NOT TESTED in the game: the level id, and world events (no door, story or checkpoint code yet).
 Limits: an event whose ack was lost just before a dropped connection can arrive twice after the

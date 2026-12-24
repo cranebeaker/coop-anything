@@ -364,6 +364,19 @@ static void test_password_on_the_wire(void)
     run_ms(50, 0);
     CHECK(coop_relay_player_count(&g_host.relay) == 1);
 
+    // One wrong byte anywhere in the proof is a wrong password.
+    while (coop_net_recv(far_sock, buf, sizeof(buf), &from) != COOP_NET_EMPTY) {}
+    for (int i = 0; i < COOP_PROOF_SIZE; i++) {
+        CoopJoin bad = good;
+        bad.proof[i] ^= 1;
+        coop_net_send(far_sock, &bad, (int)sizeof(bad), &host);
+        run_ms(50, 0);
+        int answer = -1;
+        while ((n = coop_net_recv(far_sock, buf, sizeof(buf), &from)) != COOP_NET_EMPTY)
+            if (n == (int)sizeof(CoopJoinAck) && ((CoopJoinAck*)buf)->hdr.type == COOP_PKT_JOIN_ACK) answer = ((CoopJoinAck*)buf)->answer;
+        CHECK(answer == COOP_JOIN_WRONG_PASSWORD);
+    }
+
     // In a later session on the same ports it is worthless.
     coop_game_stop(&g_host);
     CHECK(coop_game_start(&g_host, &h, 1, LOOPBACK_IP, host.port, password) == 0);
@@ -400,6 +413,50 @@ static void test_levels_and_death(void)
     run_ms(500, 1);
     CHECK(g_host_fake.live == 0 && g_client_fake.live == 0);
     stop_pair();
+}
+
+// ================= another version =================
+
+static void test_other_version(void)
+{
+    CoopGameCalls h = fake_calls(&g_host_fake, 0.0f), c = fake_calls(&g_client_fake, 0.0f);
+    unsigned char buf[COOP_PACKET_MAX];
+    CoopPacketHeader old = { COOP_MAGIC, COOP_PROTO_VERSION - 1, COOP_PKT_JOIN, 1 };
+    CoopNetAddress host = { LOOPBACK_IP, 0 }, from;
+    int n = 0;
+
+    CHECK(coop_net_init() == 0); // our own socket outlives the host
+    // An older client: the host says so once, and answers.
+    CHECK(coop_game_start(&g_host, &h, 1, LOOPBACK_IP, 0, "") == 0);
+    CHECK(coop_net_local_port(g_host.relay.sock, &host.port) == 0);
+    unsigned long long sock = coop_net_open(LOOPBACK_IP, 0);
+    coop_net_send(sock, &old, (int)sizeof(old), &host);
+    run_ms(50, 0);
+    CHECK(text_is(g_host_fake.last_log, "[COOP ERROR] a player with another version of the mod tried to join"));
+    CHECK(coop_net_recv(sock, buf, sizeof(buf), &from) == (int)sizeof(CoopPacketHeader));
+    CHECK(((CoopPacketHeader*)buf)->type == COOP_PKT_JOIN_ACK && ((CoopPacketHeader*)buf)->version == COOP_PROTO_VERSION);
+    g_host_fake.last_log[0] = 0;
+    coop_net_send(sock, &old, (int)sizeof(old), &host);
+    run_ms(50, 0);
+    CHECK(g_host_fake.last_log[0] == 0);
+    CHECK(coop_relay_player_count(&g_host.relay) == 0);
+    coop_game_stop(&g_host);
+
+    // A host of another version: the client knows why it cannot join, and keeps trying.
+    CHECK(coop_net_local_port(sock, &host.port) == 0);
+    CHECK(coop_game_start(&g_client, &c, 0, LOOPBACK_IP, host.port, "") == 0);
+    old.type = COOP_PKT_JOIN_ACK;
+    for (int t = 0; t < 1500; t += 10) {
+        g_clock += 10;
+        coop_game_tick(&g_client);
+        while (coop_net_recv(sock, buf, sizeof(buf), &from) > 0) { n++; coop_net_send(sock, &old, (int)sizeof(old), &from); }
+        Sleep(1);
+    }
+    CHECK(n > 2); // one at once, one in the first frame, then one a second
+    CHECK(text_is(g_client_fake.last_log, "[COOP ERROR] the host has another version of the mod"));
+    coop_net_close(sock);
+    coop_game_stop(&g_client);
+    coop_net_shutdown();
 }
 
 // ================= environment =================
@@ -473,6 +530,7 @@ void test_entry(void)
     RUN(test_never_shows_itself);
     RUN(test_password);
     RUN(test_password_on_the_wire);
+    RUN(test_other_version);
     RUN(test_environment);
     finish("coop_game_test");
 }

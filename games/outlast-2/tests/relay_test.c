@@ -439,6 +439,94 @@ static void test_events_after_restart(void)
     net_stop(&t);
 }
 
+static void test_leave_is_passed_on(void)
+{
+    static TestNet t;
+    CHECK(net_start(&t) == 0);
+    coop_relay_join(&t.a);
+    pump_host(&t, 3, 1000);
+    coop_relay_join(&t.b);
+    pump_host(&t, 3, 1010);
+    pump_client(&t.a, 3, 1010);
+    pump_client(&t.b, 3, 1010);
+    const int left = t.a.slot;
+    CHECK(left > 0 && t.b.slot > 0);
+    recorder_init(&t.rb);
+    coop_relay_stop(&t.a);
+    pump_host(&t, 3, 1020);
+    pump_client(&t.b, 3, 1020);
+    CHECK(t.rb.count == 1 && ((const CoopPacketHeader*)t.rb.data[0])->type == COOP_PKT_LEAVE);
+    CHECK(((const CoopLeave*)t.rb.data[0])->slot == left);
+    CHECK(coop_relay_player_count(&t.host) == 1);
+    net_stop(&t);
+}
+
+// Acks that are not for this connection, or for more than was sent, must not make the host skip events.
+static void test_wrong_acks(void)
+{
+    static TestNet t;
+    CHECK(net_start(&t) == 0);
+    coop_relay_set_apply(&t.a, count_apply);
+    coop_relay_join(&t.a);
+    pump_host(&t, 3, 1000);
+    pump_client(&t.a, 3, 1000);
+    CHECK(t.a.slot == 1);
+    CoopEventAck ack;
+    memset(&ack, 0, sizeof(ack));
+    ack.hdr.magic = COOP_MAGIC;
+    ack.hdr.version = COOP_PROTO_VERSION;
+    ack.hdr.type = COOP_PKT_EVENT_ACK;
+    ack.stream = t.a.peers[COOP_HOST_SLOT].stream;
+    ack.order = 1000;
+    coop_net_send(t.a.sock, &ack, (int)sizeof(ack), &t.a.host_addr); // nothing has been sent yet
+    pump_host(&t, 3, 1010);
+
+    g_applied = 0;
+    CoopWorldEvent ev = { 1, 0.5f, COOP_EVENT_DOOR, 0, 0 };
+    CHECK(coop_relay_send_event(&t.host, &ev) == 0);
+    pump_host(&t, 1, 1020);
+    unsigned char lost[COOP_PACKET_MAX];
+    CoopNetAddress from;
+    Sleep(2);
+    int n = 0;
+    while (coop_net_recv(t.a.sock, lost, sizeof(lost), &from) != COOP_NET_EMPTY) n++; // lost on the way
+    CHECK(n > 0);
+    ack.stream--; // the connection before this one
+    ack.order = 1;
+    coop_net_send(t.a.sock, &ack, (int)sizeof(ack), &t.a.host_addr);
+    pump_host(&t, 3, 1030);
+    pump_host(&t, 3, 1200);
+    pump_client(&t.a, 3, 1200);
+    CHECK(g_applied == 1);
+    net_stop(&t);
+}
+
+// The client's own game stood still for longer than the timeout; the host was there all along.
+static void test_client_hitch(void)
+{
+    static TestNet t;
+    CoopPlayerState st;
+    CHECK(net_start(&t) == 0);
+    coop_relay_join(&t.a);
+    pump_host(&t, 3, 1000);
+    pump_client(&t.a, 3, 1000);
+    CHECK(t.a.slot == 1);
+    fill_state(&st, 0, 1.0f);
+    // The queue starts with a pump's worth of something that is not from the host.
+    unsigned long long raw = coop_net_open(LOOPBACK_IP, 0);
+    CoopNetAddress to = { LOOPBACK_IP, 0 };
+    CHECK(coop_net_local_port(t.a.sock, &to.port) == 0);
+    for (int i = 0; i < COOP_RELAY_MAX_PACKETS_PER_PUMP; i++) coop_net_send(raw, "x", 1, &to);
+    coop_relay_send_state(&t.host, &st);
+    Sleep(5);
+    coop_relay_pump(&t.a, 1000 + COOP_RELAY_TIMEOUT_MS + 1000);
+    CHECK(t.a.slot == 1);
+    coop_relay_pump(&t.a, 1000 + COOP_RELAY_TIMEOUT_MS + 1000);
+    CHECK(t.a.slot == 1);
+    coop_net_close(raw);
+    net_stop(&t);
+}
+
 static void test_session_full(void)
 {
     static TestNet t;
@@ -580,6 +668,9 @@ void test_entry(void)
     RUN(test_only_acks_lost);
     RUN(test_old_join_answer);
     RUN(test_events_after_restart);
+    RUN(test_leave_is_passed_on);
+    RUN(test_wrong_acks);
+    RUN(test_client_hitch);
     RUN(test_session_full);
     RUN(test_authority);
     RUN(test_late_joiner_sees_motion);

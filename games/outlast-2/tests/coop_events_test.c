@@ -4,20 +4,12 @@
 
 #include "test_util.h"
 #include "coop_game.h"
+#include "bad_network.h"
 
-#define LOOPBACK_IP 0x0100007Fu
 #define CLIENTS     3
 #define DOORS       8
 #define FLAGS       12
 #define HIST        2048
-
-static unsigned int g_clock, g_rng;
-
-static unsigned int rnd(unsigned int n)
-{
-    g_rng = g_rng * 1664525u + 1013904223u;
-    return (g_rng >> 8) % n;
-}
 
 // ================= fake game world =================
 
@@ -25,8 +17,9 @@ typedef struct World {
     CoopWorldEvent door[DOORS + 1]; // ids 1 to DOORS
     unsigned char  flag[FLAGS];
     unsigned int   checkpoint;
+    int            went_back;
     int            busy;     // refuse events, as while loading
-    int            applied, live, skipped_checkpoint;
+    int            applied, live, skipped_checkpoint, checkpoints;
     unsigned int   hist[HIST]; // ids of story events, in the order they arrived
     int            hist_count;
     CoopEnemy      horde[COOP_ENEMY_MAX], seen[COOP_ENEMY_MAX]; // host: its enemies; client: drawn last
@@ -41,7 +34,7 @@ static void set_world(World* w, const CoopWorldEvent* ev)
 {
     if (ev->kind == COOP_EVENT_DOOR && ev->id <= DOORS) w->door[ev->id] = *ev;
     if (ev->kind == COOP_EVENT_STORY && ev->id < FLAGS) w->flag[ev->id] = ev->flags;
-    if (ev->kind == COOP_EVENT_CHECKPOINT) w->checkpoint = ev->id;
+    if (ev->kind == COOP_EVENT_CHECKPOINT) { w->checkpoint = ev->id; w->went_back |= ev->flags; }
 }
 
 static unsigned int fake_now(void* user) { return g_clock; }
@@ -58,6 +51,7 @@ static int fake_apply(void* user, const CoopWorldEvent* ev, int catch_up)
     // The real game does this: changing something makes it report a change.
     CHECK(coop_game_send_event(&g_game[w - g_world], ev) == 0);
     w->applied++;
+    w->checkpoints += ev->kind == COOP_EVENT_CHECKPOINT;
     if (!catch_up) {
         w->live++;
         if (ev->kind == COOP_EVENT_CHECKPOINT && ev->id > w->checkpoint + 1) w->skipped_checkpoint++;
@@ -113,56 +107,7 @@ static void act_random(int who)
     else        act(who, COOP_EVENT_STORY, rnd(FLAGS), (unsigned char)rnd(2), 0.0f);
 }
 
-// ================= bad network =================
-
-typedef struct Held { int used, len, to_host; unsigned int due; unsigned char data[COOP_PACKET_MAX]; } Held;
-typedef struct Proxy {
-    unsigned long long near_sock, far_sock; // near = the client talks to it
-    CoopNetAddress client;
-    Held held[1024];
-} Proxy;
-
 static Proxy g_proxy[CLIENTS + 1];
-static CoopNetAddress g_host_addr;
-static unsigned int g_drop, g_dup, g_delay; // percent, percent, up to ms
-static unsigned int g_dropped, g_doubled, g_overflow;
-
-static void hold(Proxy* p, const void* data, int len, int to_host)
-{
-    if (rnd(100) < g_drop) { g_dropped++; return; }
-    int copies = rnd(100) < g_dup ? 2 : 1;
-    g_doubled += copies - 1;
-    for (int i = 0; i < 1024 && copies; i++) {
-        Held* h = &p->held[i];
-        if (h->used) continue;
-        h->used = 1;
-        h->len = len;
-        h->to_host = to_host;
-        h->due = g_clock + (g_delay ? rnd(g_delay) : 0);
-        memcpy(h->data, data, (size_t)len);
-        copies--;
-    }
-    g_overflow += copies;
-}
-
-static void run_proxy(Proxy* p)
-{
-    unsigned char buf[COOP_PACKET_MAX];
-    CoopNetAddress from;
-    int n;
-    while ((n = coop_net_recv(p->near_sock, buf, sizeof(buf), &from)) != COOP_NET_EMPTY)
-        if (n > 0) { p->client = from; hold(p, buf, n, 1); }
-    while ((n = coop_net_recv(p->far_sock, buf, sizeof(buf), &from)) != COOP_NET_EMPTY)
-        if (n > 0) hold(p, buf, n, 0);
-    for (int i = 0; i < 1024; i++) {
-        Held* h = &p->held[i];
-        if (!h->used || (int)(g_clock - h->due) < 0) continue;
-        if (h->to_host) coop_net_send(p->far_sock, h->data, h->len, &g_host_addr);
-        else            coop_net_send(p->near_sock, h->data, h->len, &p->client);
-        h->used = 0;
-    }
-}
-
 static int g_frozen[CLIENTS + 1];
 
 static void run_ms(int ms)
@@ -171,7 +116,7 @@ static void run_ms(int ms)
         g_clock += 10;
         for (int i = 0; i <= CLIENTS; i++) {
             if (!g_frozen[i]) coop_game_tick(&g_game[i]);
-            if (i) run_proxy(&g_proxy[i]);
+            if (i) run_proxy(&g_proxy[i], 0);
         }
         if (t % 1000 == 990) Sleep(1);
     }
@@ -196,9 +141,7 @@ static void begin(int clients, unsigned int drop, unsigned int dup, unsigned int
     g_host_addr.ip = LOOPBACK_IP;
     CHECK(coop_net_local_port(g_game[0].relay.sock, &g_host_addr.port) == 0);
     for (int i = 1; i <= CLIENTS; i++) {
-        memset(&g_proxy[i], 0, sizeof(Proxy));
-        g_proxy[i].near_sock = coop_net_open(LOOPBACK_IP, 0);
-        g_proxy[i].far_sock = coop_net_open(LOOPBACK_IP, 0);
+        open_proxy(&g_proxy[i]);
         g_game[i].relay.started = 0;
         if (i <= clients) CHECK(start(i) == 0);
     }
@@ -209,10 +152,7 @@ static void begin(int clients, unsigned int drop, unsigned int dup, unsigned int
 static void end(void)
 {
     for (int i = CLIENTS; i >= 0; i--) coop_game_stop(&g_game[i]);
-    for (int i = 1; i <= CLIENTS; i++) {
-        coop_net_close(g_proxy[i].near_sock);
-        coop_net_close(g_proxy[i].far_sock);
-    }
+    for (int i = 1; i <= CLIENTS; i++) close_proxy(&g_proxy[i]);
     CHECK(g_overflow == 0);
 }
 
@@ -438,6 +378,8 @@ static void test_messages_are_moments(void)
     CHECK(g_world[1].hit_count == 6 && g_world[2].hit_count == 6);
     CHECK(same_world(&g_world[0], &g_world[3]));
 
+    CHECK(g_world[3].checkpoints <= 1);
+
     // Client 1 hangs before its hit arrives. By the time it is back, the hit is old.
     int slot = g_game[1].relay.slot;
     g_frozen[1] = 1;
@@ -562,6 +504,115 @@ static void test_revive_only_yourself(void)
     end();
 }
 
+// One checkpoint is current: a newcomer is not taken through the earlier ones, and a client
+// cannot take anybody back. The host can.
+static void test_checkpoints(void)
+{
+    begin(2, 0, 0, 0);
+    for (unsigned int i = 1; i <= 10; i++) CHECK(act(0, COOP_EVENT_CHECKPOINT, i, 0, 0.0f));
+    run_ms(300);
+    CHECK(act(1, COOP_EVENT_CHECKPOINT, 4, 0, 0.0f));                     // it loaded an old save
+    CHECK(act(1, COOP_EVENT_CHECKPOINT, 12, COOP_CHECKPOINT_BACK, 0.0f)); // not from a client
+    run_ms(300);
+    CHECK(g_world[0].checkpoint == 10 && g_world[2].checkpoint == 10);
+    CHECK(start(3) == 0);
+    run_ms(500);
+    CHECK(g_world[3].checkpoint == 10 && g_world[3].checkpoints == 1);
+    coop_game_stop(&g_game[3]);
+
+    // The host goes back to 4 and announces its state, just as client 1 reaches 11.
+    CHECK(act(1, COOP_EVENT_CHECKPOINT, 11, 0, 0.0f));
+    CHECK(act(0, COOP_EVENT_CHECKPOINT, 4, COOP_CHECKPOINT_BACK, 0.0f));
+    CHECK(act(0, COOP_EVENT_STORY, 3, 1, 0.0f));
+    run_ms(500);
+    for (int i = 0; i <= 2; i++) CHECK(g_world[i].checkpoint == 4 && g_world[i].flag[3] == 1);
+    CHECK(start(3) == 0);
+    run_ms(500);
+    CHECK(g_world[3].checkpoint == 4 && g_world[3].checkpoints == 1 && g_world[3].went_back);
+
+    CHECK(act(2, COOP_EVENT_CHECKPOINT, 5, 0, 0.0f)); // and from there on together
+    run_ms(500);
+    for (int i = 0; i <= 3; i++) CHECK(g_world[i].checkpoint == 5);
+
+    // The host knew about 5, so its own next one does not come back to it.
+    int before = g_world[0].applied;
+    CHECK(act(0, COOP_EVENT_CHECKPOINT, 6, 0, 0.0f));
+    run_ms(500);
+    CHECK(g_world[0].applied == before && g_world[3].checkpoint == 6);
+    end();
+}
+
+// The host sits in the main menu: the others go on, and it catches up when its level is there.
+static void test_host_not_ready(void)
+{
+    begin(3, 20, 10, 60);
+    g_world[0].busy = 1;
+    CHECK(act(1, COOP_EVENT_DOOR, 1, 0, 0.25f));
+    CHECK(act(1, COOP_EVENT_REVIVE, (unsigned)g_game[1].relay.slot, 0xF1, 0.0f));
+    run_ms(2000);
+    CHECK(g_world[0].applied == 0 && g_world[2].applied == 2 && g_world[3].applied == 2);
+    for (int i = 0; i < 400; i++) { act_random(1 + (int)rnd(3)); run_ms(20); } // more than the log keeps
+    CHECK(act(1, COOP_EVENT_DOOR, 2, 0, 0.5f));
+    run_ms(3000);
+    CHECK(g_world[0].applied == 0);
+    CHECK(act(0, COOP_EVENT_DOOR, 2, 0, 0.75f)); // it speaks last, so this one counts
+    g_world[0].busy = 0;
+    run_ms(4000);
+    CHECK(g_world[0].applied > 0 && g_world[0].door[2].value == 0.75f);
+    for (int i = 1; i <= CLIENTS; i++) CHECK(same_world(&g_world[0], &g_world[i]));
+
+    // What it was not ready for is old news by then, not something happening now.
+    int live = g_world[0].live, applied = g_world[0].applied;
+    g_world[0].busy = 1;
+    CHECK(act(1, COOP_EVENT_DOOR, 3, 0, 0.125f));
+    run_ms(1000);
+    CHECK(act(0, COOP_EVENT_DOOR, 4, 0, 0.375f)); // its own is not among it
+    run_ms(500);
+    g_world[0].busy = 0;
+    run_ms(1000);
+    CHECK(g_world[0].applied == applied + 1 && g_world[0].live == live);
+    end();
+}
+
+// A player who is back, or a new one in the same slot, changes something while the old
+// state is still on its way.
+static void test_change_right_after_joining(void)
+{
+    int differ = 0;
+    for (int round = 0; round < 60; round++) {
+        begin(2, 0, 0, 0);
+        g_delay = 60;
+        for (unsigned int d = 1; d <= DOORS; d++) CHECK(act(1, COOP_EVENT_DOOR, d, 0, 0.25f));
+        run_ms(300);
+        coop_game_stop(&g_game[1]);
+        run_ms(200);
+        CHECK(start(1) == 0);
+        for (int t = 0; t < 3000 && g_game[1].relay.slot < 0; t += 10) run_ms(10);
+        run_ms(10 * (int)rnd(12));
+        for (int k = 0; k < 3; k++) { act(1, COOP_EVENT_DOOR, 1 + rnd(DOORS), 0, 0.5f + 0.1f * (float)k); run_ms(10 * (int)rnd(4)); }
+        run_ms(1500);
+        differ += !same_world(&g_world[0], &g_world[1]) || !same_world(&g_world[0], &g_world[2]);
+        end();
+    }
+    CHECK(differ == 0);
+}
+
+// More different things than the table holds: the rest is counted, not written behind it.
+static void test_full_table(void)
+{
+    static struct { CoopFeed feed; unsigned int behind[64]; } t;
+    int damaged = 0;
+    memset(&t, 0, sizeof(t));
+    coop_feed_init(&t.feed);
+    for (unsigned int i = 1; i <= COOP_FEED_TABLE + 50; i++) {
+        CoopWorldEvent ev = { i, 0.5f, COOP_EVENT_DOOR, 0, 0 };
+        coop_feed_add(&t.feed, &ev, 1, 0);
+    }
+    for (int i = 0; i < 64; i++) damaged += t.behind[i] != 0;
+    CHECK(damaged == 0 && t.feed.table_count == COOP_FEED_TABLE && t.feed.table_full == 50);
+    CHECK(t.feed.head == COOP_FEED_TABLE + 50); // those connected still get them
+}
+
 static void test_door_id(void)
 {
     unsigned char guid[16];
@@ -590,6 +641,10 @@ void test_entry(void)
     RUN(test_messages_are_moments);
     RUN(test_enemies);
     RUN(test_revive_only_yourself);
+    RUN(test_checkpoints);
+    RUN(test_host_not_ready);
+    RUN(test_change_right_after_joining);
+    RUN(test_full_table);
     RUN(test_door_id);
     coop_net_shutdown();
     finish("coop_events_test");

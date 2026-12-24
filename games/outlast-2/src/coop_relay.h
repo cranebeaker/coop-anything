@@ -30,6 +30,7 @@ typedef struct CoopRelayStats {
     unsigned int rx_invalid;    // malformed, or a type the sender may not send
     unsigned int rx_unknown;    // valid packet from an address that is not in the session
     unsigned int rx_full;       // JOIN rejected, session full
+    unsigned int rx_version;    // host: JOINs from another version of the mod
     unsigned int tx_relay;      // packets forwarded to other players
     unsigned int tx_snapshot;   // snapshot packets sent to a joining player
     unsigned int expired;       // players dropped for silence
@@ -68,7 +69,7 @@ typedef struct CoopRelay {
     unsigned int     nonce;          // client only
     unsigned int     acked_join_seq; // client only: newest JOIN the host has answered
     CoopFeed         feed;
-    CoopFeedPeer     peers[COOP_MAX_PLAYERS]; // host: by client slot; client: [COOP_HOST_SLOT] only
+    CoopFeedPeer     peers[COOP_MAX_PLAYERS]; // host: by client slot, [COOP_HOST_SLOT] = its own game; client: [COOP_HOST_SLOT] only
     CoopFeed         msg_feed;                     // the same two for messages; the host's feed only
     CoopFeedPeer     msg_peers[COOP_MAX_PLAYERS];
     unsigned int     next_stream;                  // host only
