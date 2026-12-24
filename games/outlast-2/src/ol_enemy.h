@@ -58,6 +58,13 @@ typedef void  (*fn_SetStyle)(BYTE* bot, int style);
 #define HERO_EYE_OFF          0x7E74       /* EyeLocation: enemies look for this, not for the body */
 #define HERO_EYE_HEIGHT       60.0f
 
+#define ACTOR_IGNORES_ENCROACHERS 0x1000u  /* in ACTOR_FLAGS1_OFF, like ACTOR_HIDDEN */
+#define ACTOR_FLAGS2_OFF      0x00F4
+#define ACTOR_COLLIDES        0x80000000u
+#define ACTOR_FLAGS3_OFF      0x00F8
+#define ACTOR_BLOCKS          0x4u
+#define PHYS_WALKING          1
+
 #define ENEMY_MAX             32
 #define ENEMY_HITS            16
 #define ENEMY_SWITCH_RATIO    0.6f         /* change target only for a clearly nearer one (squared: 23 % nearer) */
@@ -74,7 +81,10 @@ typedef struct {
     BYTE*        pawn;                     /* NULL = free */
     int          name, number;             /* so a new pawn at an old address is not mistaken for it */
     unsigned int base, id;
-    unsigned int anim;                     /* guest: animation started last */
+    unsigned int anim;                     /* guest: animation started last, and how far the host was in it */
+    int          anim_ms;
+    int          taken;                    /* guest: the host runs it; "was" holds what it was before */
+    struct { FVec at; DWORD hidden, brain_dead; int collide, block, ignore; BYTE physics; } was;
     int          listed;
 } Enemy;
 static Enemy g_enemies[ENEMY_MAX];
@@ -149,7 +159,7 @@ static void ListEnemies(void)
         Enemy* e = &g_enemies[empty];
         e->pawn = pawn; e->name = name; e->number = number;
         e->base = HashPath(spawner ? spawner : pawn);
-        e->id = 0; e->anim = 0;
+        e->id = 0; e->anim = 0; e->taken = 0;
         e->listed = 1;
         if (!e->base) e->pawn = NULL;
     }
@@ -414,34 +424,77 @@ static int EnemiesRead(CoopEnemy* out, int cap)
 
 static int InRange(float v, float limit) { return v > -limit && v < limit; }   /* false for NaN */
 
-// Stops the enemy's own mind, once. The game also does this to enemies it has put aside.
-static void EnemyStopThinking(BYTE* bot)
+// Guest: from now on the host runs this enemy. Its own mind stops, the way the game itself
+// stops the ones it has put aside.
+static void EnemyTake(Enemy* e, BYTE* bot)
 {
-    if (*(DWORD*)(bot + BOT_FLAGS_OFF) & BOT_BRAIN_DEAD) return;
+    BYTE* pawn = e->pawn;
+    DWORD flags = *(DWORD*)(pawn + ACTOR_FLAGS1_OFF);
+    if (e->taken && IsCopy(bot)) return;                     /* else new, or the game itself woke it */
+    e->taken = 1;
+    e->was.at = *(const FVec*)(pawn + ACTOR_LOCATION_OFF);
+    e->was.hidden = flags & ACTOR_HIDDEN;
+    e->was.ignore = (flags & ACTOR_IGNORES_ENCROACHERS) != 0;
+    e->was.collide = (*(DWORD*)(pawn + ACTOR_FLAGS2_OFF) & ACTOR_COLLIDES) != 0;
+    e->was.block = (*(DWORD*)(pawn + ACTOR_FLAGS3_OFF) & ACTOR_BLOCKS) != 0;
+    e->was.physics = pawn[ACTOR_PHYSICS_OFF];
+    e->was.brain_dead = *(DWORD*)(bot + BOT_FLAGS_OFF) & BOT_BRAIN_DEAD;
+    if (e->was.brain_dead) return;
     ((fn_BotCall)(g_moduleBase + BOT_STOP_RVA))(bot);
     *(DWORD*)(bot + BOT_FLAGS_OFF) |= BOT_BRAIN_DEAD;
 }
 
-static void EnemyShow(BYTE* pawn, int show)
+static void EnemyShow(Enemy* e, int show)
 {
-    BYTE* bot = EnemyBot(pawn);
-    if (!bot || !(*(DWORD*)(pawn + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN) == show) return;
-    EnemyStopThinking(bot);
-    HidePuppet(pawn, !show);                                 /* works on any actor */
-    (*(fn_SetCollision*)(*(BYTE**)pawn + SET_COLLISION_VTBL))(pawn, show, show, 1);
+    if (!(*(DWORD*)(e->pawn + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN) == show) return;
+    HidePuppet(e->pawn, !show);                              /* works on any actor */
+    (*(fn_SetCollision*)(*(BYTE**)e->pawn + SET_COLLISION_VTBL))(e->pawn, show, show && e->was.block, 1);
 }
 
+// Guest: the host is silent, gone or in another level. Every enemy becomes this game's own
+// again, where the host had it last. One the game had put aside goes back there.
+static int g_handedBack = 0;                                 /* the test reads it */
+static void EnemiesHandBack(void)
+{
+    int before = g_handedBack;
+    ListEnemies();
+    for (int i = 0; i < ENEMY_MAX; i++) {
+        Enemy* e = &g_enemies[i];
+        BYTE* pawn = e->pawn;
+        BYTE* bot = pawn && e->taken ? EnemyBot(pawn) : NULL;
+        if (!bot) continue;
+        BYTE* slot = *(BYTE**)(pawn + OLPAWN_SLOT_OFF);
+        if (e->anim && Readable(slot, SLOT_CHILD_OFF + 4)) ((fn_SlotStop)(g_moduleBase + SLOT_STOP_RVA))(slot, 0.2f);
+        if (e->was.brain_dead) ((fn_FarMoveActor)(g_moduleBase + FAR_MOVE_ACTOR_RVA))(World(), pawn, &e->was.at, 0, 1, 0);
+        else *(DWORD*)(bot + BOT_FLAGS_OFF) &= ~BOT_BRAIN_DEAD;
+        HidePuppet(pawn, e->was.hidden != 0);
+        (*(fn_SetCollision*)(*(BYTE**)pawn + SET_COLLISION_VTBL))(pawn, e->was.collide, e->was.block, e->was.ignore);
+        /* any other physics belonged to a move that ended when it was taken over */
+        pawn[ACTOR_PHYSICS_OFF] = e->was.brain_dead ? e->was.physics : PHYS_WALKING;
+        e->anim = 0;
+        e->taken = 0;
+        g_handedBack++;
+    }
+    if (g_handedBack != before) log_write("[COOP] no enemies from the host, this game runs its own");
+}
+
+#define ENEMY_REPLAY_MS       300          /* the host's place in a move jumped back this far: the move began again */
+static int g_moves = 0;                                      /* the test reads it */
 static void EnemyPlay(Enemy* e, const CoopEnemy* s)
 {
     BYTE* slot = *(BYTE**)(e->pawn + OLPAWN_SLOT_OFF);
-    if (!Readable(slot, SLOT_CHILD_OFF + 4) || s->anim == e->anim) return;
+    int again = !s->anim_loops && s->anim_ms + ENEMY_REPLAY_MS < e->anim_ms;
+    e->anim_ms = s->anim_ms;
+    if (!Readable(slot, SLOT_CHILD_OFF + 4) || (s->anim == e->anim && !(s->anim && again))) return;
     if (!s->anim) ((fn_SlotStop)(g_moduleBase + SLOT_STOP_RVA))(slot, 0.2f);
     else {
         const BYTE* seq = FindSequence(e->pawn, s->anim);
         float start = s->anim_ms * 0.001f;
-        if (seq && start < *(const float*)(seq + ANIMSEQ_LENGTH_OFF))
+        if (seq && start < *(const float*)(seq + ANIMSEQ_LENGTH_OFF)) {
             ((fn_SlotPlay)(g_moduleBase + SLOT_PLAY_RVA))(slot, *(const uintptr_t*)(seq + ANIMSEQ_NAME_OFF),
                                                           1.0f, 0.15f, 0.2f, s->anim_loops, 1, start, 0.0f);
+            g_moves++;
+        }
     }
     e->anim = s->anim;                                       /* also when not found: do not search every frame */
 }
@@ -449,7 +502,8 @@ static void EnemyPlay(Enemy* e, const CoopEnemy* s)
 // Guest: places its own copies where the host says. Call every frame with the interpolated
 // states: position, velocity and yaw feed the enemy's own walk, run and turn animations.
 // Unknown ids and bad values are skipped. A copy the host does not list (dead there, or not
-// there yet) is hidden until it does. Returns how many were placed.
+// there yet) is hidden until it does: left to itself, it could hurt this player while nobody
+// else sees it. Returns how many were placed.
 static int EnemiesApply(const CoopEnemy* states, int count)
 {
     BYTE* world = World();
@@ -459,7 +513,10 @@ static int EnemiesApply(const CoopEnemy* states, int count)
     for (int k = 0; k < ENEMY_MAX; k++) {
         int listed = 0;
         for (int i = 0; i < count; i++) listed |= states[i].id == g_enemies[k].id;
-        if (g_enemies[k].pawn) EnemyShow(g_enemies[k].pawn, listed);
+        BYTE* bot = g_enemies[k].pawn ? EnemyBot(g_enemies[k].pawn) : NULL;
+        if (!bot) continue;
+        EnemyTake(&g_enemies[k], bot);
+        EnemyShow(&g_enemies[k], listed);
     }
     for (int i = 0; i < count; i++) {
         const CoopEnemy* s = &states[i];
@@ -469,7 +526,6 @@ static int EnemiesApply(const CoopEnemy* states, int count)
         BYTE* bot = e ? EnemyBot(e->pawn) : NULL;
         if (!bot) continue;
         BYTE* pawn = e->pawn;
-        EnemyStopThinking(bot);
         pawn[ACTOR_PHYSICS_OFF] = 0;                         /* PHYS_None: we place it */
         *(FRot*)(pawn + ACTOR_ROTATION_OFF) = (FRot){ 0, s->yaw, 0 };
         UpdateFacing(pawn);
@@ -525,7 +581,17 @@ static void EnemiesForget(const BYTE* puppet)
 }
 
 static int  GameReadEnemies(void* user, CoopEnemy* out, int cap) { return EnemiesRead(out, cap); }
-static void GameEnemies(void* user, const CoopEnemy* list, int count) { EnemiesApply(list, count); }
+
+// Guest: the network calls this every frame while the host is in this level and heard.
+static int g_hostRuns = 0;                                   /* 2 = called this frame, 1 = in an earlier one */
+static void GameEnemies(void* user, const CoopEnemy* list, int count) { g_hostRuns = 2; EnemiesApply(list, count); }
+
+// Guest, every frame, after the network.
+static void EnemiesGuestTick(void)
+{
+    if (g_hostRuns == 1) EnemiesHandBack();
+    if (g_hostRuns) g_hostRuns--;
+}
 
 // Guest: an enemy on the host hit this player's puppet, so the real hero takes it here.
 #define HERO_TAKE_HIT_VTBL    0x0CB8       /* OLHero.NativeTakeDamage, the puppet's slot 407 */
@@ -712,6 +778,13 @@ static void EnemyTest(BYTE* hero, BYTE** puppet, DWORD elapsed)
             int hides = (*(DWORD*)(pawn + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN) != 0;
             EnemiesApply(&g_rec[0], 1);                      /* ...until it does */
             hides = hides && !(*(DWORD*)(pawn + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN);
+            CoopEnemy move = g_rec[0];                       /* one attack, then the same again */
+            move.anim = attack; move.anim_loops = 0; move.anim_ms = 0;
+            g_moves = 0;
+            EnemiesApply(&move, 1); move.anim_ms = 700;
+            EnemiesApply(&move, 1); move.anim_ms = 100;
+            EnemiesApply(&move, 1); move.anim_ms = 150;
+            EnemiesApply(&move, 1);
             put(&l, "[TEST] enemy done: ignored first=");    put_int(&l, !wrong);
             put(&l, " chased=");                  put_int(&l, chased > 0);
             put(&l, " hits=");                    put_int(&l, hits);
@@ -722,6 +795,7 @@ static void EnemyTest(BYTE* hero, BYTE** puppet, DWORD elapsed)
             put(&l, " blocked=");                 put_int(&l, g_copyHitsBlocked);
             put(&l, " bad states refused=");      put_int(&l, refused); put(&l, " of 2");
             put(&l, " hidden while not listed="); put_int(&l, hides);
+            put(&l, " repeated moves=");          put_int(&l, g_moves); put(&l, " of 2");
             log_line(&l);
             stage = 0;
             playMs = elapsed;
@@ -812,7 +886,40 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
         return;
     }
 
+    /* The host fell silent: its enemies must hunt this player on their own, then be the host's again. */
+    static int back = 0, ownSteps = 0, ownHits = 0, ownChase = 0, before = 0;
+    static FVec own;
+    if (g_handedBack && !IsCopy(bot)) {
+        const DWORD* f = (const DWORD*)(pawn + ACTOR_FLAGS1_OFF);
+        *(DWORD*)(pawn + ENEMY_CONFIG_OFF) &= ~(DWORD)ENEMY_IGNORES_PLAYER;   /* as on the host, see below */
+        int h = *(int*)(hero + PAWN_HEALTH_OFF);
+        if (!back) {
+            back = 1; own = *at;
+            spot = *at; spot.x += fwd->x * 300.0f; spot.y += fwd->y * 300.0f;
+            put(&l, "[TEST] handed back: hidden="); put_int(&l, (f[0] & ACTOR_HIDDEN) != 0);
+            put(&l, " collides=");  put_int(&l, (f[1] & ACTOR_COLLIDES) != 0);
+            put(&l, " blocks=");    put_int(&l, (f[2] & ACTOR_BLOCKS) != 0);
+            put(&l, " physics=");   put_int(&l, pawn[ACTOR_PHYSICS_OFF]);
+            log_line(&l);
+        } else if (h + 5 < before) ownHits++;
+        before = h;
+        float ox = at->x - own.x, oy = at->y - own.y;
+        if (ox * ox + oy * oy > 400.0f) { ownSteps++; own = *at; }
+        if (bot[BOT_ACTIVITY_OFF] == 5) ownChase = 1;
+        hero[ACTOR_PHYSICS_OFF] = 0;
+        MovePuppet(hero, &spot, &face);
+        if (elapsed - logMs >= 500) { logMs = elapsed; LogEnemy(pawn, hero, NULL); }
+        return;
+    }
     if (!IsCopy(bot)) return;                                /* nothing from the host yet */
+    if (back == 1) {
+        back = 2;
+        put(&l, "[TEST] taken over again: meanwhile it moved="); put_int(&l, ownSteps * 20);
+        put(&l, " chased=");       put_int(&l, ownChase);
+        put(&l, " hit the hero="); put_int(&l, ownHits);
+        log_line(&l);
+        l.n = 0;
+    }
     int now = *(int*)(hero + PAWN_HEALTH_OFF);
     if (now <= 0) return;                                    /* dead: the test is over */
     if (!health) {

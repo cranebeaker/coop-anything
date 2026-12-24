@@ -731,6 +731,7 @@ static int CoopTick(void)
     }
     if (g_game.relay.started && g_game.relay.is_host) EnemiesHostTick();
     coop_game_tick(&g_game);
+    EnemiesGuestTick();
     ReviveTick();
     return 1;
 }
@@ -747,7 +748,6 @@ static int CoopTick(void)
 //   revive  the hero goes down, is revived, and dies when nobody comes; alone or with two copies, see ol_revive.h
 //   hunted  a real enemy attacks a weak hero whose friend is near; needs a map with an enemy
 #include "ol_life.h"
-#define PHYS_WALKING 1
 #define PHYS_FALLING 2
 static BYTE* g_puppet = NULL;
 
