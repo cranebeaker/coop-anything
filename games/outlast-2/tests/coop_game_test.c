@@ -71,6 +71,7 @@ static CoopGameCalls fake_calls(Fake* f, float x)
     memset(f, 0, sizeof(*f));
     f->has_hero = f->spawn_works = 1;
     f->hero.pos[0] = x;
+    f->hero.level = 1;
     return c;
 }
 
@@ -261,6 +262,7 @@ static void test_never_shows_itself(void)
     start_pair();
     memset(&st, 0, sizeof(st));
     st.slot = 1; // the client's own
+    st.level = 1;
     from_host(&st, (int)sizeof(st), COOP_PKT_PLAYER_STATE);
     run_ms(200, 1);
     CHECK(g_client_fake.spawns == 1 && g_client_fake.last_slot == 0);
@@ -374,6 +376,32 @@ static void test_password_on_the_wire(void)
     stop_pair();
 }
 
+static void test_levels_and_death(void)
+{
+    start_pair();
+    g_client_fake.hero.level = 8; // another map: neither sees the other
+    run_ms(500, 1);
+    CHECK(g_host_fake.live == 0 && g_client_fake.live == 0);
+    g_host_fake.hero.level = 8;   // the host follows
+    run_ms(500, 1);
+    CHECK(g_host_fake.live == 1 && g_client_fake.live == 1);
+
+    // Dead: no puppet beside the dead player; the others keep the puppet and see the flag.
+    g_client_fake.hero.flags = COOP_FLAG_DEAD;
+    run_ms(500, 1);
+    CHECK(g_client_fake.live == 0 && g_host_fake.live == 1);
+    CHECK(g_host_fake.drawn.flags & COOP_FLAG_DEAD);
+    CHECK(g_client.level == 8);   // still in the level: its enemies go on
+    g_client_fake.hero.flags = 0;
+    run_ms(500, 1);
+    CHECK(g_client_fake.live == 1 && g_host_fake.live == 1);
+
+    g_host_fake.hero.level = g_client_fake.hero.level = 0; // unknown never matches
+    run_ms(500, 1);
+    CHECK(g_host_fake.live == 0 && g_client_fake.live == 0);
+    stop_pair();
+}
+
 // ================= environment =================
 
 static int start_env(CoopGame* g, Fake* f, const char* role, const char* address, const char* port)
@@ -441,6 +469,7 @@ void test_entry(void)
     RUN(test_host_gone);
     RUN(test_levels);
     RUN(test_game_side_trouble);
+    RUN(test_levels_and_death);
     RUN(test_never_shows_itself);
     RUN(test_password);
     RUN(test_password_on_the_wire);

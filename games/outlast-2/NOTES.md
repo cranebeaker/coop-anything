@@ -1052,3 +1052,43 @@ DERIVED, not proven:
 
 Still shown as something else: ledge hang, barrel, raft and inventory (one fixed loop); door peeking, cutscenes and
 paired walking (standing or walking); arm-only moves and the night-vision light (not at all).
+
+### 16.9 Death, checkpoints, map changes and quitting (src/ol_life.h, 2026-12-24)
+
+Test: `run_test_client.ps1 -Pair -Test life -Map 'Crash_Persistent#CP_Crash_CrashSiteToChopper' -Seconds 55`
+
+The client destroys its puppet, forces garbage collection, reaches a checkpoint, dies, loads a checkpoint in the same
+chapter, one in another chapter, then does a full map load back. The host only watches its puppet.
+- DestroyActor (`0x56A1E0`) works; the puppet leaves the actor list at once, and a new one survives a forced collection
+  (`World+0x258` = 1). OBSERVED
+- Death: the hero dies through its damage call (vtable `+0xCB8`), and 7 s later a new OLHero appears. While the local hero is dead
+  its copy shows no puppets, so none stands on the respawn point. OBSERVED
+- Dead remote player: its puppet stops and is hidden (`bHidden`, then `0x3C3550`) until the respawn. OBSERVED (flag, no screenshot)
+- **Level id**: a chapter change (`StartNewGameAtCheckpoint`, vtable `+0xAD0`) does not load a new world. The world stays
+  `Crash_Persistent` and the next chapter is streamed into it. The id is therefore a hash of `OLCheckpoint.PersistentLevelName` (`+0x378`)
+  of the checkpoint named at `OLGame+0x4F0`. The game's own list of checkpoints (`0x219F9E8`) becomes null after a second full
+  map load, so the actors are searched. States carry the id (protocol 4); 0 is never drawn. OBSERVED
+- Touch: OLHero's start-up turns collision on whatever the class defaults say. The puppet is made 50000 units up, gets
+  SetCollision(0,0,1) (vtable `+0x3D8`), then moves into place. On a trigger it then touches 0 actors, and 2 with collision on. OBSERVED
+- Saves: reaching a checkpoint with a puppet present writes `OLGame\SaveData\OL2_<time>.sav` in the test copy. OBSERVED
+  `StartNewGameAtCheckpoint` with its last argument 0 logs "SAVING CHECKPOINT" but writes no file. OBSERVED
+- `open <map>` for a chapter package other than Crash_Persistent stops the game with "Could not find a starting spot". OBSERVED
+
+Later changes, which replace anything above that disagrees:
+- Level id: hash of the chapter's name (OLCheckpoint.PersistentLevelName, lower case). The world package's name is no use: OBSERVED it stays Crash_Persistent after StartNewGameAtCheckpoint into BurntForest.
+- Death: hero+0x7F68 (time of death) > 0, not health 0; a player who is down may have 0 health. The dead player's copy has no puppets (`alive`), but keeps its level so enemies go on.
+- Quit: hook on the engine's exit, 0xD02350, called once after the main loop (caller 0xCFB8AD) with the world still loaded. coop_game_stop there: the friend's puppet is gone within the same second (run9).
+- OBSERVED (run7, run8 + dumps): quitting in the middle of a loading movie crashes the render thread at 0x1CB78C in the movie player, and the process then hangs (main thread waits in 0x2CB060). No co-op object is in that stack; not tried without the mod. The leave message had already gone out.
+- OBSERVED (run8): Readable() without main's two-region fix made a dead hero look alive.
+
+### 16.10 Two copies on a bad connection (tools/chaos between them, 2026-12-24)
+
+All OBSERVED on one PC, client started with `-ClientPort` pointing at the relay, seed 7:
+- `bad_wifi` (35 ms, 28 of 948 packets lost): connected, walking and crouching shown.
+- `hell` (200 ms, 214 of 943 lost): connected; the client removed and respawned the host's puppet once, 2 s after joining.
+- 8 s cut: both puppets removed, the client logged "lost the host, retrying", and both were back 7 s after they went.
+  The launcher reports this run as FAILED because any lost connection is a failure to it.
+- `bad_wifi` with the life test: every client check passed. The host failed one check, that a quitting player is gone at
+  once: it took 2 s. DERIVED: the single LEAVE packet was lost and the silence timeout did the job, as designed.
+- 12 two-copy starts in a row without the relay: both puppets every time. The start without a hero was not seen again.
+Not tested this way yet: doors, story, enemies, reviving.

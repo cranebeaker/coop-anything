@@ -129,7 +129,7 @@ typedef struct CoopPlayerState {
     float          vel[3];  // velocity, for interpolation/physics prediction
     float          yaw;     // rotation, degrees
     float          pitch;   // head / camera pitch, degrees
-    unsigned int   level;   // same value = same level; a puppet is shown only then
+    unsigned int   level;   // hash of the chapter name; a puppet is shown only when equal. 0 = none
     CoopPose       pose;
 } CoopPlayerState;
 

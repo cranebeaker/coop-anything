@@ -9,6 +9,7 @@
 #define UWORLD_LEVEL_OFF      0x88         /* PersistentLevel; its first actor is the WorldInfo */
 #define WORLDINFO_PAWNS_OFF   0x06F4       /* first pawn, then Pawn.NextPawn */
 #define PAWN_NEXT_OFF         0x0274
+#define UOBJECT_OUTER_OFF     0x48
 #define UOBJECT_NUMBER_OFF    0x54         /* FName number of the object's name */
 
 #define ENEMY_BOT_OFF         0x6698
@@ -421,19 +422,13 @@ static void EnemyStopThinking(BYTE* bot)
     *(DWORD*)(bot + BOT_FLAGS_OFF) |= BOT_BRAIN_DEAD;
 }
 
-#define ENEMY_FLAGS1_OFF       0x00F0
-#define ENEMY_HIDDEN           0x2u        /* bHidden */
-#define ENEMY_UPDATE_RVA       0x003C3550  /* what Actor.SetHidden calls after changing the flag */
-#define ENEMY_COLLISION_VTBL   0x03D8      /* AActor.SetCollision(collide, block, ignore encroachers) */
 static void EnemyShow(BYTE* pawn, int show)
 {
-    DWORD* flags = (DWORD*)(pawn + ENEMY_FLAGS1_OFF);
     BYTE* bot = EnemyBot(pawn);
-    if (!bot || !(*flags & ENEMY_HIDDEN) == show) return;
+    if (!bot || !(*(DWORD*)(pawn + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN) == show) return;
     EnemyStopThinking(bot);
-    *flags ^= ENEMY_HIDDEN;
-    ((void (*)(BYTE*, int))(g_moduleBase + ENEMY_UPDATE_RVA))(pawn, 0);
-    (*(void (**)(BYTE*, int, int, int))(*(BYTE**)pawn + ENEMY_COLLISION_VTBL))(pawn, show, show, 1);
+    HidePuppet(pawn, !show);                                 /* works on any actor */
+    (*(fn_SetCollision*)(*(BYTE**)pawn + SET_COLLISION_VTBL))(pawn, show, show, 1);
 }
 
 static void EnemyPlay(Enemy* e, const CoopEnemy* s)
@@ -515,13 +510,17 @@ static void EnemiesHostTick(void)
     }
 }
 
-// Host: before a puppet is destroyed, so no enemy keeps a pointer to it.
+// Host: before a puppet is destroyed, or once the game itself did that. So no enemy keeps a
+// pointer to it. Only compares the pointer, so the puppet may be gone already.
+static int g_forgotten = 0;                                  /* the test reads it */
 static void EnemiesForget(const BYTE* puppet)
 {
     ListEnemies();
     for (int i = 0; i < ENEMY_MAX; i++) {
         BYTE* bot = g_enemies[i].pawn ? EnemyBot(g_enemies[i].pawn) : NULL;
-        if (bot && *(BYTE**)(bot + BOT_TARGET_OFF) == puppet) *(BYTE**)(bot + BOT_TARGET_OFF) = Hero();
+        if (!bot || *(BYTE**)(bot + BOT_TARGET_OFF) != puppet) continue;
+        *(BYTE**)(bot + BOT_TARGET_OFF) = Hero();
+        g_forgotten++;
     }
 }
 
@@ -710,9 +709,9 @@ static void EnemyTest(BYTE* hero, BYTE** puppet, DWORD elapsed)
             bad = g_rec[0]; bad.id ^= 1;
             refused += !EnemiesApply(&bad, 1);
             EnemiesApply(NULL, 0);                           /* the host lists none: out of sight... */
-            int hides = (*(DWORD*)(pawn + ENEMY_FLAGS1_OFF) & ENEMY_HIDDEN) != 0;
+            int hides = (*(DWORD*)(pawn + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN) != 0;
             EnemiesApply(&g_rec[0], 1);                      /* ...until it does */
-            hides = hides && !(*(DWORD*)(pawn + ENEMY_FLAGS1_OFF) & ENEMY_HIDDEN);
+            hides = hides && !(*(DWORD*)(pawn + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN);
             put(&l, "[TEST] enemy done: ignored first=");    put_int(&l, !wrong);
             put(&l, " chased=");                  put_int(&l, chased > 0);
             put(&l, " hits=");                    put_int(&l, hits);
@@ -771,11 +770,21 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
     if (g_game.relay.is_host) {
         BYTE* puppet = (BYTE*)g_game.puppets[1];
         const BYTE* target = *(BYTE**)(bot + BOT_TARGET_OFF);
-        static BYTE* ghostly = NULL;
-        if (puppet && puppet != ghostly) {                   /* puppets touch nothing; enemies must see and hit them all the same */
-            ghostly = puppet;
-            (*(void (**)(BYTE*, int, int, int))(*(BYTE**)puppet + ENEMY_COLLISION_VTBL))(puppet, 0, 0, 1);
-            log_write("[TEST] puppet collision off");
+        static BYTE* gone = NULL;
+        DWORD* heroFlags = (DWORD*)(hero + HERO_FLAGS_OFF);
+        if (g_hitsSent && !gone && puppet && target == puppet) {   /* behind the co-op code's back, with nobody else to hunt */
+            gone = puppet;
+            *heroFlags |= HERO_IS_GHOST;
+            log_write("[TEST] the game destroys the client's puppet");
+            DestroyPuppet(puppet);
+            return;
+        }
+        if (gone && *heroFlags & HERO_IS_GHOST) {
+            if (puppet == gone) return;                      /* not noticed yet */
+            *heroFlags &= ~HERO_IS_GHOST;
+            put(&l, "[TEST] enemies that let go of it="); put_int(&l, g_forgotten); put(&l, target == gone ? ", ERROR] still a target" : "");
+            log_line(&l);
+            l.n = 0;
         }
         *(DWORD*)(pawn + ENEMY_CONFIG_OFF) &= ~(DWORD)ENEMY_IGNORES_PLAYER;   /* set by the story here, see EnemyTest */
         if (puppet && target == puppet && bot[BOT_ACTIVITY_OFF] == 5) hunted = 1;
@@ -789,7 +798,7 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
         }
         float away = 0.0f;
         if (puppet) away = ((FVec*)(puppet + ACTOR_LOCATION_OFF))->x - at->x;
-        if (g_hitsSent && !wasAttacked && (away > 1500.0f || away < -1500.0f)) {
+        if (g_forgotten && !wasAttacked && (away > 1500.0f || away < -1500.0f)) {
             wasAttacked = 1;
             spot = *at; spot.x += fwd->x * 250.0f; spot.y += fwd->y * 250.0f;
             MovePuppet(hero, &spot, &face);
