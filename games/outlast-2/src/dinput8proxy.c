@@ -7,6 +7,8 @@
 #include "coop_game.h"
 #include "coop_config.h"
 #include "coop_revive.h"
+#include "coop_net.h"
+#include "coop_auth.h"
 
 long _InterlockedIncrement(long volatile*);
 long _InterlockedExchange(long volatile*, long);
@@ -719,22 +721,29 @@ static int GameApply(void* user, const CoopWorldEvent* ev, int catch_up)
     return 1;
 }
 
+static const CoopGameCalls kCoopCalls = { NULL, GameNow, GameLog, GameReadHero, GameSpawnPuppet, GameMovePuppet, GameRemovePuppet,
+                                          GameApply, GameReadEnemies, GameEnemies, GameMessage };
+
+typedef void (__fastcall *fn_ProcessEvent)(void* pObject, void* pFunction, void* pParms, void* pResult);
+static fn_ProcessEvent g_originalProcessEvent = NULL;
+static void TakeScreenshot(BYTE* hero);
+#include "ol_menu.h"
+
 // 0 = the engine is mid-way through its frame; call again.
 static int CoopTick(void)
 {
-    static const CoopGameCalls calls = { NULL, GameNow, GameLog, GameReadHero, GameSpawnPuppet, GameMovePuppet, GameRemovePuppet,
-                                         GameApply, GameReadEnemies, GameEnemies, GameMessage };
     static int asked = 0;
     const BYTE* world = World();
     if (Readable(world, UWORLD_TICK_GROUP_OFF + 4) && WorldIsBusy(world)) return 0;
     if (!asked) {
         asked = 1;
-        coop_game_start_from_env(&g_game, &calls);
+        coop_game_start_from_env(&g_game, &kCoopCalls);
     }
     if (g_game.relay.started && g_game.relay.is_host) EnemiesHostTick();
     coop_game_tick(&g_game);
     EnemiesGuestTick();
     ReviveTick();
+    MenuTick();
     WldTick();   /* last: it can start a map load */
     return 1;
 }
@@ -752,6 +761,7 @@ static int CoopTick(void)
 //   wdeath  two copies: each player dies once while the other changes doors and flags
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 //   anims   a second OLHero goes through every state a player can be in, see ol_anim.h
+//   menu    at the main menu: walks through the CO-OP pages with real key presses
 //   life    two copies: the client destroys its puppet, dies, reloads and changes map; the host watches
 //   revive  the hero goes down, is revived, and dies when nobody comes; alone or with two copies, see ol_revive.h
 //   revlag, revgone  two copies with a line that gets cut while someone is down, see ol_revive.h
@@ -789,6 +799,7 @@ static void TestStep(BYTE* hero)
     if (!state) state = GetEnvironmentVariableA("COOP_TEST", test, sizeof(test)) ? 1 : -1;
     if (state < 0 || WorldIsBusy(World())) return;
     l.n = 0;
+    if (StrEq(test, "menu")) { MenuTest(hero); return; }
 
     if (state == 1) {
         if (hero[ACTOR_PHYSICS_OFF] != PHYS_WALKING) { since = 0; return; }
@@ -939,8 +950,6 @@ static void ReportHero(void)
 // ================= UObject::ProcessEvent hook ============================================
 #define REPORT_INTERVAL_MS 50
 
-typedef void (__fastcall *fn_ProcessEvent)(void* pObject, void* pFunction, void* pParms, void* pResult);
-static fn_ProcessEvent g_originalProcessEvent = NULL;
 static volatile long g_calls = 0;
 static volatile long g_reporting = 0;
 static DWORD g_lastReport = 0, g_lastTick = 0;
@@ -978,6 +987,7 @@ static void __fastcall Hook_ProcessEvent(void* pObject, void* pFunction, void* p
         if (g_layoutOk && now != g_lastTick && CoopTick()) g_lastTick = now;
         _InterlockedExchange(&g_reporting, 0);
     }
+    if (MenuEvent(pObject, pFunction, (BYTE*)pParms)) return;
     g_originalProcessEvent(pObject, pFunction, pParms, pResult);
 }
 
@@ -1139,25 +1149,30 @@ static int DisableCloudSaves(void)
 
 // Who joins gets the host's checkpoints, and the game would write them into whatever save that
 // player continued. So it keeps its saves in another folder, and its own ones stay as they are.
-static int SeparateGuestSaves(void)
+static int SeparateGuestSaves(int guest)                     /* 0 = back to the player's own saves */
 {
     static const DWORD kPaths[6] = { 0x019C0ABC, 0x019C9454, 0x019C983C, 0x019C9C3C, 0x019C9CE4, 0x01BE4D8C };  /* L"...SaveData\\..." */
-    static const WORD from[9] = { 'S','a','v','e','D','a','t','a','\\' }, to[8] = { 'S','a','v','e','C','o','o','p' };
-    char role[8];
+    static const WORD own[9] = { 'S','a','v','e','D','a','t','a','\\' }, coop[9] = { 'S','a','v','e','C','o','o','p','\\' };
+    static int now = 0;
+    const WORD *from = guest ? own : coop, *to = guest ? coop : own;
     DWORD oldProtect = 0;
-    if (!GetEnvironmentVariableA("COOP_ROLE", role, sizeof(role)) || !StrEq(role, "client")) return 1;
+    if (guest == now) return 1;
     for (int i = 0; i < 6; i++) {
         BYTE* at = g_moduleBase + kPaths[i];
         int same = 0;
-        if (ReadableBytes(at) < sizeof(from)) break;
+        if (ReadableBytes(at) < sizeof(own)) break;
         while (same < 9 && ((const WORD*)at)[same] == from[same]) same++;
         if (same < 9) break;
-        if (!VirtualProtect(at, sizeof(to), PAGE_READWRITE, &oldProtect)) break;
-        memcpy(at, to, sizeof(to));
-        VirtualProtect(at, sizeof(to), oldProtect, &oldProtect);
-        if (i == 5) { log_write("[SAVES] joining: saves go to OLGame\\SaveCoop"); return 1; }
+        if (!VirtualProtect(at, sizeof(own), PAGE_READWRITE, &oldProtect)) break;
+        memcpy(at, to, sizeof(own));
+        VirtualProtect(at, sizeof(own), oldProtect, &oldProtect);
+        if (i == 5) {
+            now = guest;
+            log_write(guest ? "[SAVES] joining: saves go to OLGame\\SaveCoop" : "[SAVES] saves go to OLGame\\SaveData again");
+            return 1;
+        }
     }
-    log_write("[SAVES ERROR] cannot keep your own saves apart (wrong build?); closing the game");
+    log_write("[SAVES ERROR] cannot keep your own saves apart (wrong build?)");
     return 0;
 }
 
@@ -1273,7 +1288,9 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         log_hex("[INIT] module base ", (uintptr_t)g_moduleBase);
         const char* error = coop_config_load(g_configPath);
         if (error) log_write(error);
-        if (!DisableCloudSaves() || !SeparateGuestSaves()) return FALSE;   /* Windows then refuses to start the game */
+        char role[8];
+        int guest = GetEnvironmentVariableA("COOP_ROLE", role, sizeof(role)) && StrEq(role, "client");
+        if (!DisableCloudSaves() || !SeparateGuestSaves(guest)) return FALSE;   /* Windows then refuses to start the game */
         if (!LeaveInputAlone()) return FALSE;
         KeepTestWindowSize();
         InstallHooks();

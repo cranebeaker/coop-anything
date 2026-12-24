@@ -1,0 +1,9 @@
+LIBRARY user32.dll
+EXPORTS
+    CloseClipboard
+    EmptyClipboard
+    GetActiveWindow
+    GetClipboardData
+    OpenClipboard
+    PostMessageA
+    SetClipboardData

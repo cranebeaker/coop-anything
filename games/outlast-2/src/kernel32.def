@@ -16,6 +16,11 @@ EXPORTS
     GetStdHandle
     GetSystemDirectoryA
     GetTickCount
+    GlobalAlloc
+    GlobalFree
+    GlobalLock
+    GlobalSize
+    GlobalUnlock
     LoadLibraryA
     ReadFile
     SetEnvironmentVariableA
