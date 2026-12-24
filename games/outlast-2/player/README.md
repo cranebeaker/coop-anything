@@ -1,6 +1,6 @@
 # Outlast 2 co-op: how to install and play
 
-**Early test version.** Two copies on one PC have played together. Two PCs, and play over the internet,
+**Early test version.** Only automatic tests with two copies on one PC have been run. Two PCs, and play over the internet,
 have not been tried yet. Expect problems, and tell us what happened.
 
 There is no download yet: someone has to build `dinput8.dll` first (last section).
@@ -21,7 +21,7 @@ There is no download yet: someone has to build `dinput8.dll` first (last section
 3. One player chooses **Host**, the other **Join**. The host's setup shows the address to give the friend.
 4. Start Outlast 2 from Steam. If Windows Firewall asks about it, tick the network you use and
    choose **Allow access**. A VPN often counts as a public network.
-5. Both load the **same chapter**. The other player appears once both are in the level.
+5. The host loads a game first, then the friend. The other player appears once both are in the level.
 
 To switch between host and join, or when an address changes, run the setup again. To remove the mod, run it
 and choose **Remove the mod**.
@@ -36,13 +36,18 @@ The host can choose a password in the setup. Pick a long one that you use nowher
 as plain text in `outlast2_coop.ini`. It keeps strangers out, but it does not encrypt the game's traffic, so
 still use a VPN or a network you trust, and do not forward UDP port 27777 on your router.
 
-## What works, and what doesn't yet
+## What to expect
 
-- You see each other stand, walk, run and crouch.
-- Not shared yet: doors, items, enemies, deaths, cutscenes and story progress. Enemies ignore the other
-  player.
-- Climbing, crawling and falling do not show, and the other player's face is only a stand-in.
-- In different chapters you do not see each other.
+- You see each other walk, run, crouch, crawl, fall, climb, swim and use the camcorder. The other player's
+  face is only a stand-in, and some moves look simpler than they are.
+- **The host leads the story.** Whoever joins is moved to the host's checkpoint, and when one of you
+  reaches a new chapter, the other is taken there too, after a few seconds of loading.
+- Doors, story progress and key items are shared. Batteries, bandages and notes are not.
+- **Reviving:** if damage would kill you while your friend is up, you go down instead. Your friend has 30
+  seconds to stand beside you and hold use or crouch for 4 seconds. If you are both down, you both die.
+- Some deaths are final: long falls, drowning, scripted deaths and being killed in an enemy's grip. You also cannot
+  be revived if it happened on a ladder or ledge, in a hiding place or while swimming.
+- Not shared yet: enemies, cutscenes and recordings.
 
 ## If you don't see each other
 

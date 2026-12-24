@@ -100,6 +100,17 @@ try {
   Check 'menu: answering no changes nothing' ($out -match 'Nothing changed' -and (Get-State $game) -eq $clean)
   $out = ("1`ny`n1`n`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String); $code = $LASTEXITCODE
   Check 'menu: host picks a listed address' ($code -eq 0 -and $out -match 'Tell your friend this address:  \d+\.\d+\.\d+\.\d+' -and [IO.File]::ReadAllText("$bin\outlast2_coop.ini") -match 'role=host' -and [IO.File]::ReadAllText("$bin\outlast2_coop.ini") -notmatch 'password' -and $out -match 'no password')
+
+  $game = New-Game 'half'; $bin = "$game\Binaries\Win64"
+  [void][IO.Directory]::CreateDirectory("$bin\outlast2_coop.ini")   # a folder there, so the settings cannot be written
+  Setup '-Action', 'install', '-GameDir', $game, '-Role', 'host', '-Address', '1.2.3.4'
+  Check 'settings cannot be written: no DLL left behind' ($code -eq 1 -and $out -match 'NOT DONE' -and -not (Test-Path -LiteralPath "$bin\dinput8.dll"))
+
+  $game = New-Game 'unzipped'; $bin = "$game\Binaries\Win64"
+  foreach ($f in 'setup.ps1', 'dinput8.dll') { [IO.File]::Copy("$pkg\$f", "$bin\$f") }
+  $out = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$bin\setup.ps1" -Action install -GameDir $game -Role host -Address 1.2.3.4 | Out-String); $code = $LASTEXITCODE
+  Check 'download unzipped into the game folder: installs' ($code -eq 0 -and (Test-Path -LiteralPath "$bin\dinput8.dll") -and (Test-Path -LiteralPath "$bin\outlast2_coop.ini"))
+
   [IO.File]::Delete("$pkg\dinput8.dll")
   Setup '-Action', 'install', '-GameDir', $game, '-Role', 'host', '-Address', '1.2.3.4'
   Check 'half-unzipped download: refused' ($code -eq 1 -and $out -match 'Unzip')

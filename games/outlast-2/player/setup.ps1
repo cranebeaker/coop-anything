@@ -145,9 +145,13 @@ if ($Password -notmatch '\A[!-~]{0,63}\z') { Stop-Setup 'the password cannot be 
 
 $passwordLine = if ($Password) { "password=$Password`r`n" }
 try {
-  [IO.File]::Copy($source, $dll, $true)
+  if ($source -ne $dll) { [IO.File]::Copy($source, $dll, $true) }   # same file when unzipped into the game folder
   [IO.File]::WriteAllText($ini, "# Outlast 2 co-op. Run the setup again to change this.`r`nrole=$Role`r`naddress=$Address`r`nport=$Port`r`n$passwordLine")
-} catch { Stop-Setup "cannot write to the game folder: $($_.Exception.InnerException.Message)" $locked }
+} catch {
+  $why = $_.Exception.InnerException.Message
+  if (-not $dllIsOurs) { Remove-Item -LiteralPath $dll -ErrorAction SilentlyContinue }   # no half install
+  Stop-Setup "cannot write to the game folder: $why" $locked
+}
 
 Write-Host "`nINSTALLED." -ForegroundColor Green
 if ($Role -eq 'host') {
@@ -155,6 +159,6 @@ if ($Role -eq 'host') {
   if ($Port -ne '27777') { Write-Host "and this port:  $Port" }
   if ($Password) { Write-Host "and this password:  $Password" } else { Write-Host 'There is no password: anyone who can reach this address can join.' }
 } else { Write-Host "You will join:  $Address" }
-Write-Host 'Start Outlast 2 from Steam as usual. Both of you must load the same chapter to see each other.'
+Write-Host 'Start Outlast 2 from Steam as usual. The friend who joins is moved to the host''s checkpoint.'
 Write-Host 'If Windows asks about the firewall, allow it. Run this setup again to switch between host and join.'
 exit 0
