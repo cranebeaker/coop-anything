@@ -679,13 +679,11 @@ static FRot PuppetRotation(const CoopPlayerState* s)
     return rot;
 }
 
-static void PuppetGone(const BYTE* puppet) { EnemiesForget(puppet); ForgetPose(puppet); }
-
 static int GameMovePuppet(void* user, void* puppet, const CoopPlayerState* to)
 {
     BYTE* p = (BYTE*)puppet;
     FRot rot = PuppetRotation(to);
-    if (!ActorListed(World(), p) || !IsPuppet(p)) { PuppetGone(p); return 0; }  /* level change or clean-up took it */
+    if (!ActorListed(World(), p) || !IsPuppet(p)) { EnemiesForget(p); return 0; }  /* level change or clean-up took it */
     p[ACTOR_PHYSICS_OFF] = 0;                                /* PHYS_None: we place it, gravity must not */
     MovePuppet(p, (const FVec*)to->pos, &rot);
     int dead = (to->flags & COOP_FLAG_DEAD) != 0;
@@ -708,7 +706,7 @@ static void* GameSpawnPuppet(void* user, int slot, const CoopPlayerState* at)
 
 static void GameRemovePuppet(void* user, void* puppet)
 {
-    PuppetGone((BYTE*)puppet);
+    EnemiesForget((BYTE*)puppet);
     DestroyPuppet((BYTE*)puppet);
 }
 
