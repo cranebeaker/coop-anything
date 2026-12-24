@@ -75,7 +75,7 @@ static BYTE* MenuField(BYTE* obj, const char* name)
     if (!Readable(obj, UOBJECT_CLASS_OFF + 8)) return NULL;
     const BYTE* p = MenuFind(obj, name);
     BYTE* at = p ? obj + *(const int*)(p + UPROPERTY_OFFSET_OFF) : NULL;
-    return ReadableBytes(at) >= 16 ? at : NULL;
+    return ReadableSpan(at, 16) ? at : NULL;
 }
 
 static BYTE* MenuObject(BYTE* obj, const char* name)
@@ -86,12 +86,15 @@ static BYTE* MenuObject(BYTE* obj, const char* name)
 
 typedef struct { const void* data; int size; } MenuArg;
 
+static const char* g_menuFailed = "nothing";                 /* what to name in the log */
+
 // Calls a script function; the arguments go in the order of its parameters. Returns 0 if there is none.
 static int MenuCall(BYTE* obj, const char* name, const MenuArg* args, int count, void* ret, int retSize)
 {
     __declspec(align(8)) BYTE parms[256];
     BYTE* fn = obj ? MenuFind(obj, name) : NULL;
     int retAt = -1;
+    g_menuFailed = name;                                     /* the last one tried is the one that failed */
     if (!fn) return 0;
     memset(parms, 0, sizeof(parms));
     for (int a = 0, after = -1; a <= count; a++) {           /* the next parameter is the one with the next offset */
@@ -530,7 +533,8 @@ static int MenuLook(void)
 static void MenuTick(void)
 {
     static int failed = 0, loaded = 0;
-    if (failed >= 5) return;
+    static DWORD failedAt = 0;
+    if (failed && GetTickCount() - failedAt < 500) return;
     if (!MenuLook()) {
         g_menu.view = NULL;
         g_menu.page = PAGE_GAME;
@@ -563,10 +567,16 @@ static void MenuTick(void)
     g_menu.dirty = 0;
     if (!MenuShowGame() || (g_menu.page != PAGE_GAME && !MenuShowCoop())) {
         g_menu.dirty = again;
-        if (++failed < 5) return;
-        g_menu.view = NULL;                                  /* the game's own menu keeps working */
-        log_write("[MENU ERROR] cannot fill the menu; the co-op menu is off");
-    } else failed = 0;
+        failedAt = GetTickCount();
+        if (++failed != 1 && failed != 10) return;           /* it keeps trying; the game's own menu works all the while */
+        Line l;
+        l.n = 0;
+        put(&l, failed == 1 ? "[MENU] trying again, last call: " : "[MENU ERROR] cannot fill the menu, last call: "); put(&l, g_menuFailed);
+        log_line(&l);
+    } else {
+        if (failed) log_write("[MENU] filled after all");
+        failed = 0;
+    }
 }
 
 // Called for every script event. The controller's own tick is a moment when neither the movie nor

@@ -91,7 +91,11 @@ foreach ($c in $copies) {
 if ($Pair -and $copies[0].dir -eq $copies[1].dir) { throw 'the two copies need separate install folders' }
 
 # A running copy locks the DLL and the log.
-if (Get-Process Outlast2 -ErrorAction SilentlyContinue) { throw 'Outlast 2 is already running; close it first.' }
+# Test runs in other install folders beside these may go on at the same time, with another -Port; the owner's own game may not.
+$tests = Split-Path (Resolve-Path $Install).Path
+foreach ($other in @(Get-Process Outlast2 -ErrorAction SilentlyContinue)) {
+  if (-not $other.Path -or -not $other.Path.StartsWith("$tests\") -or ($copies | Where-Object { $_.exe -eq $other.Path })) { throw "Outlast 2 is already running (process $($other.Id)); close it first." }
+}
 if ($Pair) { Copy-Item (Join-Path $copies[0].dir 'dinput8.dll') $copies[1].dir -Force }   # the build deploys to the first only
 if ($Test -in 'menu', 'menupair') { $copies | ForEach-Object { Join-Path $_.dir 'outlast2_coop.ini' } | Where-Object { Test-Path $_ } | Remove-Item }   # the last run's, it would replace the settings below
 $copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } | Remove-Item
@@ -110,7 +114,7 @@ try {
     $env:COOP_TEST_SIDE = $c.role
     $env:COOP_PASSWORD = if ($Test -eq 'menupair') { 'menupair1' } else { '' }
     $env:COOP_ADDRESS = if ($Pair) { '127.0.0.1' } else { '' }
-    $env:COOP_PORT = if ($Pair) { if ($c.role -eq 'client') { "$ClientPort" } else { "$Port" } } else { '' }
+    $env:COOP_PORT = if ($Pair) { if ($c.role -eq 'client') { "$ClientPort" } else { "$Port" } } elseif ($Test -eq 'menu') { "$Port" } else { '' }
     $c.p = Get-Process -Id ([Win]::StartHidden($c.exe, ($gameArgs -join ' '), $c.dir))
     $null = $c.p.Handle   # without this, ExitCode is empty after an early exit
     if (-not $KeepRunning) { [Win]::DieWithScript($c.p.Handle) }

@@ -56,7 +56,7 @@ static int g_reviveFriend = 0;                               /* tests: pretend p
 static BYTE* HeroController(const BYTE* hero)
 {
     BYTE* pc = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
-    return (uintptr_t)pc > 0x10000 && ReadableBytes(pc) >= PC_SIZE ? pc : NULL;
+    return (uintptr_t)pc > 0x10000 && ReadableSpan(pc, PC_SIZE) ? pc : NULL;
 }
 
 static float WorldTime(void)
@@ -197,7 +197,7 @@ static void ShowText(BYTE* hero, const char* text)
     WORD wide[96];
     BYTE* hud = *(BYTE**)(HeroController(hero) + PC_HUD_OFF);
     int n = 0;
-    if ((uintptr_t)hud < 0x10000 || ReadableBytes(hud) < HUD_SIZE) return;
+    if ((uintptr_t)hud < 0x10000 || !ReadableSpan(hud, HUD_SIZE)) return;
     for (; text[n] && n < 95; n++) wide[n] = (BYTE)text[n];
     wide[n++] = 0;
     FStr s = { wide, n, n };                                 /* the game copies it */
@@ -314,7 +314,7 @@ static void HoldForward(const BYTE* hero, int down)
     static uintptr_t key = 0;
     BYTE* pc = HeroController(hero);
     BYTE* input = pc ? *(BYTE**)(pc + PC_INPUT_OFF) : NULL;
-    if (!input || ReadableBytes(input) < 0x62C) return;
+    if (!input || !ReadableSpan(input, 0x62C)) return;
     char name[8];
     CoopTArray names;
     if (!key && ReadArray(g_moduleBase + GNAMES_RVA, 1 << 20, &names))

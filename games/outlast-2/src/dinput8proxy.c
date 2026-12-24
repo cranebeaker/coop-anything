@@ -170,10 +170,9 @@ static uintptr_t ReadableBytes(const void* p)
 
 // An object can lie across two regions, so the next one is asked too. Without that, doors and
 // the player's inventory were "unreadable" in some runs.
-static int Readable(const void* p, uintptr_t size)
+static int ReadableSpan(const void* p, uintptr_t size)      /* p need not be aligned */
 {
     const BYTE* at = (const BYTE*)p;
-    if ((uintptr_t)p & 7) return 0;
     for (;;) {
         uintptr_t n = ReadableBytes(at);
         if (n >= size) return 1;
@@ -181,6 +180,7 @@ static int Readable(const void* p, uintptr_t size)
         at += n; size -= n;
     }
 }
+static int Readable(const void* p, uintptr_t size) { return !((uintptr_t)p & 7) && ReadableSpan(p, size); }
 
 // Copies a TArray header and checks its contents are readable. Returns 0 if unusable.
 static int ReadArray(const void* at, int maxNum, CoopTArray* out)
@@ -197,11 +197,11 @@ static int NameByIndex(int idx, char* out, int cap)
     if (!ReadArray(g_moduleBase + GNAMES_RVA, 1 << 20, &names) || idx < 0 || idx >= names.Num) return 0;
     /* Entries are sized by string length and not always 8-aligned, so no alignment test. */
     const BYTE* entry = (const BYTE*)names.Data[idx];
-    uintptr_t avail = ReadableBytes(entry);
-    if (avail <= FNAME_STR_OFF || (*(const int*)(entry + FNAME_INDEX_OFF) & 1)) return 0;
+    if (!ReadableSpan(entry, FNAME_STR_OFF + 1) || (*(const int*)(entry + FNAME_INDEX_OFF) & 1)) return 0;
     const char* src = (const char*)entry + FNAME_STR_OFF;
-    avail -= FNAME_STR_OFF;
-    while (i < cap - 1 && (uintptr_t)i < avail && src[i] >= 0x20 && src[i] < 0x7F) { out[i] = src[i]; i++; }
+    uintptr_t avail = ReadableBytes(src);
+    /* a name can lie across two regions too: cut short, it would not be found for the whole session */
+    while (i < cap - 1 && ((uintptr_t)i < avail || (avail += ReadableBytes(src + i)) > (uintptr_t)i) && src[i] >= 0x20 && src[i] < 0x7F) { out[i] = src[i]; i++; }
     out[i] = '\0';
     return i > 0;
 }
