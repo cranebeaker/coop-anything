@@ -12,7 +12,6 @@
 //
 // World events (doors, story flags, checkpoints): the game reports a change with
 // coop_game_send_event, and every other player's game gets it once, in order, through `apply`.
-
 //
 // Enemies: the host's game lists its own through `read_enemies`; the clients' games get them,
 // interpolated, through `enemies`. Hits on a client: coop_game_send_message and `message`.
