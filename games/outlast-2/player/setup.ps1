@@ -1,8 +1,9 @@
 <#
-  Installs, sets up or removes the Outlast 2 co-op mod. Players double-click Outlast2-Coop-Setup.bat.
-  It adds three files to <game>\Binaries\Win64 (dinput8.dll, outlast2_coop.ini, and the log the mod
-  writes) and removes only those. It never opens or changes saves.
-  Giving -Action skips every question, for scripts and tests.
+  Installs or removes the Outlast 2 co-op mod. Players double-click Outlast2-Coop-Setup.bat.
+  It adds dinput8.dll to <game>\Binaries\Win64. The mod itself writes outlast2_coop.ini and a log there;
+  removing takes away only those three. It never opens or changes saves.
+  Hosting and joining happen in the game's main menu, under CO-OP.
+  Giving -Action skips every question, for scripts and tests. With -Role too, co-op starts at every launch.
 #>
 param(
   [ValidateSet('', 'install', 'uninstall')][string]$Action = '',
@@ -62,14 +63,12 @@ function Test-Address([string]$Text) {
 
 Write-Host "Outlast 2 co-op setup`n"
 if ($Ask) {
-  Write-Host '  1  Host a game (your friend joins you)'
-  Write-Host '  2  Join a friend who hosts'
-  Write-Host '  3  Remove the mod'
-  Write-Host '  4  Quit, change nothing'
+  Write-Host '  1  Install'
+  Write-Host '  2  Remove the mod'
+  Write-Host '  3  Quit, change nothing'
   switch (Read-Host 'Type a number') {
-    '1' { $Action = 'install'; $Role = 'host' }
-    '2' { $Action = 'install'; $Role = 'client' }
-    '3' { $Action = 'uninstall' }
+    '1' { $Action = 'install' }
+    '2' { $Action = 'uninstall' }
     default { Write-Host 'Nothing changed.'; exit 0 }
   }
 }
@@ -128,29 +127,28 @@ ABOUT YOUR SAVES
 '@
 if ($Ask -and (Read-Host 'Install? (y/n)') -notmatch '^\s*y') { Write-Host 'Nothing changed.'; exit 0 }
 
-if ($Ask -and $Role -eq 'host') {
-  $mine = @(Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred | Where-Object { $_.IPAddress -notmatch '^(127|169\.254)\.' })
-  if (-not $mine) { Stop-Setup 'this PC has no network address.' 'Connect to your network or VPN, then run the setup again.' }
-  Write-Host "`nWhich network will your friend use? Over the internet, pick your VPN (Tailscale, Radmin...)."
-  for ($i = 0; $i -lt $mine.Count; $i++) { Write-Host ('  {0}  {1,-15}  {2}' -f ($i + 1), $mine[$i].IPAddress, $mine[$i].InterfaceAlias) }
-  $pick = Read-Host 'Type a number'
-  if ($pick -notmatch '^\d{1,3}$' -or [int]$pick -lt 1 -or [int]$pick -gt $mine.Count) { Stop-Setup 'that number is not in the list.' 'Run the setup again.' }
-  $Address = $mine[[int]$pick - 1].IPAddress
-}
-if ($Ask -and $Role -eq 'client') { $Address = Read-Host "`nType the address your friend gave you (like 100.64.0.1)" }
-if ($Ask -and $Role -eq 'host') { $Password = Read-Host "`nChoose a password your friend must type too (Enter = no password)" }
-if ($Ask -and $Role -eq 'client') { $Password = Read-Host "`nType the password your friend gave you (Enter = none)" }
 $Address = $Address.Trim()
 $Password = $Password.Trim()
-if (-not $Role) { Stop-Setup 'no role given.' 'Add -Role host or -Role client.' }
-if (-not (Test-Address $Address)) { Stop-Setup "'$Address' is not an address." 'It must be four numbers with dots, like 100.64.0.1.' }
-if ($Port -notmatch '^\d{1,5}$' -or [int]$Port -lt 1 -or [int]$Port -gt 65535) { Stop-Setup "'$Port' is not a port." 'Use a number from 1 to 65535, the same on both PCs.' }
-if ($Password -notmatch '\A[!-~]{0,63}\z') { Stop-Setup 'the password cannot be used.' 'Use up to 63 English letters, digits or signs, without spaces.' }
+$comment = '# Outlast 2 co-op. To change this: CO-OP in the main menu of the game.'
+$settings = ''   # what to write to the settings file; empty = leave it as it is
+if ($Role) {
+  if (-not (Test-Address $Address)) { Stop-Setup "'$Address' is not an address." 'It must be four numbers with dots, like 100.64.0.1.' }
+  if ($Port -notmatch '^\d{1,5}$' -or [int]$Port -lt 1 -or [int]$Port -gt 65535) { Stop-Setup "'$Port' is not a port." 'Use a number from 1 to 65535, the same on both PCs.' }
+  if ($Password -notmatch '\A[!-~]{0,63}\z') { Stop-Setup 'the password cannot be used.' 'Use up to 63 English letters, digits or signs, without spaces.' }
+  $passwordLine = if ($Password) { "password=$Password`r`n" }
+  $settings = "$comment`r`nrole=$Role`r`naddress=$Address`r`nport=$Port`r`n$passwordLine"
+} elseif ($Address -or $Password) {
+  Stop-Setup 'an address or password was given without a role.' 'Add -Role host or -Role client, or leave them out and use CO-OP in the main menu.'
+} elseif (Test-Path -LiteralPath $ini -PathType Leaf) {
+  # Older setups wrote a role here, which would start co-op by itself at every launch.
+  try { $old = [IO.File]::ReadAllText($ini) } catch { Stop-Setup "cannot read $ini`: $($_.Exception.InnerException.Message)" $locked }
+  $off = $old -replace '(?<![^\r\n])([ \t]*role[ \t]*=[ \t]*)(host|client)(?=[ \t]*([\r\n]|\z))', '$1off'
+  if ($off -ne $old) { $settings = $off.Replace('# Outlast 2 co-op. Run the setup again to change this.', $comment) }
+}
 
-$passwordLine = if ($Password) { "password=$Password`r`n" }
 try {
   if ($source -ne $dll) { [IO.File]::Copy($source, $dll, $true) }   # same file when unzipped into the game folder
-  [IO.File]::WriteAllText($ini, "# Outlast 2 co-op. Run the setup again to change this.`r`nrole=$Role`r`naddress=$Address`r`nport=$Port`r`n$passwordLine")
+  if ($settings) { [IO.File]::WriteAllText($ini, $settings) }
 } catch {
   $why = $_.Exception.InnerException.Message
   if (-not $dllIsOurs) { Remove-Item -LiteralPath $dll -ErrorAction SilentlyContinue }   # no half install
@@ -162,7 +160,11 @@ if ($Role -eq 'host') {
   Write-Host "Tell your friend this address:  $Address"
   if ($Port -ne '27777') { Write-Host "and this port:  $Port" }
   if ($Password) { Write-Host "and this password:  $Password" } else { Write-Host 'There is no password: anyone who can reach this address can join.' }
-} else { Write-Host "You will join:  $Address" }
-Write-Host 'Start Outlast 2 from Steam as usual. The friend who joins is moved to the host''s checkpoint.'
-Write-Host 'If Windows asks about the firewall, allow it. Run this setup again to switch between host and join.'
+} elseif ($Role) { Write-Host "You will join:  $Address" }
+else {
+  Write-Host 'Your friend needs to install it too. Then start Outlast 2 from Steam and choose CO-OP in the main menu:'
+  Write-Host '  HOST A GAME    then send your friend the invite'
+  Write-Host '  JOIN A FRIEND  with the invite your friend sent you'
+}
+Write-Host 'The friend who joins is moved to the host''s checkpoint. If Windows asks about the firewall, allow it.'
 exit 0
