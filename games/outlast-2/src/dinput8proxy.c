@@ -167,9 +167,18 @@ static uintptr_t ReadableBytes(const void* p)
     return (uintptr_t)mbi.BaseAddress + mbi.RegionSize - (uintptr_t)p;
 }
 
+// An object can lie across two regions, so the next one is asked too. Without that, doors and
+// the player's inventory were "unreadable" in some runs.
 static int Readable(const void* p, uintptr_t size)
 {
-    return ((uintptr_t)p & 7) == 0 && ReadableBytes(p) >= size;
+    const BYTE* at = (const BYTE*)p;
+    if ((uintptr_t)p & 7) return 0;
+    for (;;) {
+        uintptr_t n = ReadableBytes(at);
+        if (n >= size) return 1;
+        if (!n) return 0;
+        at += n; size -= n;
+    }
 }
 
 // Copies a TArray header and checks its contents are readable. Returns 0 if unusable.
