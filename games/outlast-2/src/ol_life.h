@@ -14,6 +14,10 @@
 typedef void (*fn_SetCollision)(BYTE* actor, int collide, int block, int ignoreEncroachers);
 typedef void (*fn_UpdateComponents)(BYTE* actor, int transformOnly);
 
+#define VTBL_CALL(type, obj, off) (*(type*)(*(BYTE**)(obj) + (off)))
+#define TAKE_DAMAGE_VTBL      0x0CB8       /* OLHero.NativeTakeDamage */
+typedef void (*fn_TakeDamage)(BYTE* hero, int amount, void* instigator, BYTE type, const FVec* momentum, int unknown);
+
 #define WORLDINFO_GAME_OFF    0x06C8
 #define GAME_CHECKPOINT_OFF   0x04F0       /* OLGame.CurrentCheckpointName */
 #define CHECKPOINT_NAME_OFF   0x0370       /* OLCheckpoint */
@@ -133,12 +137,9 @@ static void DestroyPuppet(BYTE* puppet)
 #define ACTOR_TOUCHING_OFF    0x0160       /* TArray<AActor*> */
 #define UWORLD_FORCE_GC_OFF   0x0258
 #define REACHED_VTBL          0x07B8       /* OLGame.CheckpointReached(name): writes the save */
-#define TAKE_DAMAGE_VTBL      0x0CB8       /* OLHero.NativeTakeDamage */
 #define START_AT_VTBL         0x0AD0       /* OLPlayerController.StartNewGameAtCheckpoint */
 typedef void (*fn_CheckpointReached)(BYTE* game, uintptr_t name);
-typedef void (*fn_TakeDamage)(BYTE* hero, int amount, void* instigator, BYTE type, const FVec* momentum, int unknown);
 typedef void (*fn_StartAtCheckpoint)(BYTE* controller, const FStr* name, int save);
-#define VTBL_CALL(type, obj, off) (*(type*)(*(BYTE**)(obj) + (off)))
 
 static int g_lifeFailures = 0;
 static void LifeCheck(const char* what, int ok)
