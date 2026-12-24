@@ -148,8 +148,8 @@ static uintptr_t Hook_HeroDeath(BYTE* hero, BYTE* killer, int flag)
 static uintptr_t Hook_HeroDamage(BYTE* hero, int amount, BYTE* attacker, const void* params, const FVec* dir)
 {
     if (hero == Hero()) {
-        g_finalHit = IsFinalHit(hero, amount, params) ? hero : NULL;
-        if (coop_revive_shielded(&g_revive) && !g_finalHit) return 0;
+        if (IsFinalHit(hero, amount, params)) g_finalHit = hero;    /* stays so: the game may take a second to act on it */
+        if (coop_revive_shielded(&g_revive) && g_finalHit != hero) return 0;
     }
     return g_originalHeroDamage(hero, amount, attacker, params, dir);
 }
@@ -413,11 +413,11 @@ static void ReviveAloneTest(BYTE* hero, BYTE* body, const FVec* home, DWORD ms)
         HitBy(hero, 6); next = 1; break;
     case 13: if (!IsDead(hero) && t < 1000) break;
         ReviveCheck("a scripted kill stays a death", hero != first && IsDead(hero)); first = hero; next = 1; break;
-    case 14: if ((hero == first || t < 7500) && t < 12000) break;
+    case 14: if ((hero == first || t < 8700) && t < 12000) break;    /* a new hero notices damage only after 1.1 s */
         Hurt(hero); next = 1; break;
     case 15: if (t < 500) break;
         ReviveCheck("down before the scripted kill", hero != first && g_revive.me.state == COOP_REVIVE_DOWN);
-        HitBy(hero, 6); next = 1; break;
+        HitBy(hero, 6); Hurt(hero); next = 1; break;
     case 16: if (!IsDead(hero) && t < 1000) break;
         ReviveCheck("a scripted kill also kills someone who is down", IsDead(hero));
         ReviveDone(); next = 1; break;
