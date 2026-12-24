@@ -56,14 +56,14 @@ void coop_net_shutdown(void)
     WSACleanup();
 }
 
-unsigned long long coop_net_open(unsigned short bind_port)
+unsigned long long coop_net_open(unsigned int bind_ip, unsigned short bind_port)
 {
     COOP_SOCKET s = socket(COOP_AF_INET, COOP_SOCK_DGRAM, COOP_IPPROTO_UDP);
     if (s == COOP_NET_INVALID_SOCKET)
         return COOP_NET_INVALID_SOCKET;
 
-    CoopNetAddress any = { 0, bind_port };
-    struct coop_sockaddr_in sa = make_addr(&any);
+    CoopNetAddress local = { bind_ip, bind_port };
+    struct coop_sockaddr_in sa = make_addr(&local);
     unsigned long nonblocking = 1; // a blocking receive would stall the game thread
     if (ioctlsocket(s, COOP_FIONBIO, &nonblocking) != 0 || bind(s, &sa, (int)sizeof(sa)) != 0) {
         closesocket(s);

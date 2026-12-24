@@ -21,9 +21,10 @@ static __inline int coop_net_same_addr(const CoopNetAddress* a, const CoopNetAdd
 int coop_net_init(void);
 void coop_net_shutdown(void);
 
-// Opens a non-blocking UDP socket bound to bind_port (0 = ephemeral).
+// Opens a non-blocking UDP socket bound to bind_ip (0 = every adapter) and
+// bind_port (0 = ephemeral).
 // Returns socket handle or COOP_NET_INVALID_SOCKET.
-unsigned long long coop_net_open(unsigned short bind_port);
+unsigned long long coop_net_open(unsigned int bind_ip, unsigned short bind_port);
 void coop_net_close(unsigned long long sock);
 
 // Sends len bytes to address. Returns bytes sent or -1.

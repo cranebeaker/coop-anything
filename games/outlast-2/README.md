@@ -12,7 +12,7 @@
 
 Outlast 2 does not currently have a playable co-op mod; it is documented here as an active gap. While the game shipped strictly as single-player, its binary retains Unreal Engine 3 replication structures and native network driver classes (`UNetDriver`, `TcpNetDriver`).
 
-A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (RVA `0x76FB0`) and intercepts live calls in an isolated copy of the game. The engine's name table, object table and reflection data have been read in the running process, which gives the memory offsets of the player's position, rotation, velocity and health. It boots straight into a level, finds the player object (`OLHero`), and reads position and speed that match real movement. In a test it also moved the player by writing the speed. It can also spawn a second, visible Blake and move him around, without a head or animation so far (NOTES §16). The networking code is not connected to the game yet.
+A proxy `dinput8.dll` in `games/outlast-2/src/` hooks `UObject::ProcessEvent` (RVA `0x76FB0`) and intercepts live calls in an isolated copy of the game. The engine's name table, object table and reflection data have been read in the running process, which gives the memory offsets of the player's position, rotation, velocity and health. It boots straight into a level, finds the player object (`OLHero`), and reads position and speed that match real movement. In a test it also moved the player by writing the speed. It can also spawn a second, visible Blake and move him around, without a head or animation so far (NOTES §16). The networking code is connected to the game code, but that has only run against fake games (NOTES §7.11).
 
 ## Existing work
 
@@ -50,9 +50,9 @@ In the game (isolated copy):
 - Saves: Steam cloud saves are turned off in the DLL; the profile is written inside the copy (NOTES §15.2). No `.sav` seen yet.
 - Not tested: player input, reaching a checkpoint, two clients.
 
-Offline, `tests/run.bat`: **PASS, 32 groups** (2026-12-24)
+Offline, `tests/run.bat`: **PASS, 37 groups** (2026-12-24)
 
-- Protocol 4, UDP loopback 4, session 5, relay 10 (real host and clients over loopback), interpolation 9.
+- Protocol 4, UDP loopback 4, session 5, relay 10 (real host and clients over loopback), interpolation 9, host and client with fake games 5.
 - Covers malformed and hostile packets, late join, rejoin, full session, dead host, slot reuse, host hitches, loss, reordering and clock wraparound.
 
 ## How to play
@@ -68,5 +68,5 @@ Not yet playable. Official co-op gameplay in the Outlast universe is available i
 ## Next steps
 
 1. Animate the second body and show its head.
-2. Connect it to the networking code and run two copies.
+2. Run two copies of the game against each other (`COOP_ROLE`, `COOP_ADDRESS`, `COOP_PORT`).
 3. Test level changes, death, enemies and saving with it present.

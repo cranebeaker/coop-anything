@@ -16,6 +16,7 @@ EXPORTS
     GetSystemDirectoryA
     GetTickCount
     LoadLibraryA
+    SetEnvironmentVariableA
     SetFilePointer
     Sleep
     VirtualAlloc

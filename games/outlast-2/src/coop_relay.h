@@ -59,8 +59,8 @@ typedef struct CoopRelay {
 
 void coop_relay_init(CoopRelay* r, int is_host);
 
-// Host: bind a UDP socket (port 0 = ephemeral). Returns 0 on success.
-int coop_relay_host_start(CoopRelay* r, unsigned short bind_port);
+// Host: bind a UDP socket (ip 0 = every adapter, port 0 = ephemeral). Returns 0 on success.
+int coop_relay_host_start(CoopRelay* r, unsigned int bind_ip, unsigned short bind_port);
 
 // Client: bind an ephemeral socket and record where the host is.
 // Returns 0 on success.

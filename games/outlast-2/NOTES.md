@@ -353,6 +353,26 @@ a private VPN, not on the open internet); never run over a real network or insid
 `tests/run.bat` now builds with `/O2` like the DLL. Result: **PASS, 32 groups** (protocol 4, UDP 4,
 session 5, relay 10, interpolation 9).
 
+### 7.11 Connected to the game code (2026-12-24)
+
+`src/coop_game.c` joins the relay and interpolation to the game through six callbacks, and
+`dinput8proxy.c` implements them (find the hero, spawn, move and destroy a puppet). It ticks from
+the ProcessEvent hook, at most once per 16 ms clock step. Set all three to turn it on:
+
+| Variable | Host | Client |
+|---|---|---|
+| `COOP_ROLE` | `host` | `client` |
+| `COOP_ADDRESS` | own address to listen on (`0.0.0.0` = every adapter) | the host's IPv4 address |
+| `COOP_PORT` | UDP port | the same port |
+
+- A puppet is removed after 2 s without states. There is no "leave" packet; a quit, a crash and a
+  level load all look like silence.
+- States carry no level id, so two players in different levels see misplaced puppets.
+- Only position, velocity, yaw, pitch and "dead" are sent. Crouch, stamina and the rest stay 0.
+
+`tests/coop_game_test.c` runs a host and a client over loopback with fake games. `tests/run.bat`:
+**PASS, 37 groups**. NOT TESTED: this code inside the game, and `DestroyActor` on a puppet.
+
 ---
 
 ## 8. Hook target was wrong: RVA 0x4DA80 is not `UObject::ProcessEvent` (2026-12-23)

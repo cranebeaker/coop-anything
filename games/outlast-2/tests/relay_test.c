@@ -95,7 +95,7 @@ static int net_start(TestNet* t)
     recorder_init(&t->ra);
     recorder_init(&t->rb);
 
-    if (coop_relay_host_start(&t->host, 0) != 0) return -1;
+    if (coop_relay_host_start(&t->host, LOOPBACK_IP, 0) != 0) return -1;
     if (coop_net_local_port(t->host.sock, &t->host_port) != 0) return -1;
     if (coop_relay_client_start(&t->a, LOOPBACK_IP, t->host_port) != 0) return -1;
     if (coop_relay_client_start(&t->b, LOOPBACK_IP, t->host_port) != 0) return -1;
@@ -261,7 +261,7 @@ static void test_malformed_packets(void)
         return;
     }
 
-    unsigned long long raw = coop_net_open(0);
+    unsigned long long raw = coop_net_open(LOOPBACK_IP, 0);
     CHECK(raw != COOP_NET_INVALID_SOCKET);
     if (raw == COOP_NET_INVALID_SOCKET) {
         net_stop(&t);
@@ -418,7 +418,7 @@ static void test_authority(void)
     CHECK(t.ra.count == 1 && t.rb.count == 1);
 
     // A stranger writes straight to B: ignored.
-    unsigned long long raw = coop_net_open(0);
+    unsigned long long raw = coop_net_open(LOOPBACK_IP, 0);
     CoopNetAddress to = { LOOPBACK_IP, 0 };
     CHECK(coop_net_local_port(t.b.sock, &to.port) == 0);
     CoopPlayerState st;
@@ -491,9 +491,9 @@ static void test_hitch_and_restart(void)
     CHECK(coop_relay_player_count(&t.host) == 2);
     CHECK(t.host.stats.expired == 0);
 
-    CHECK(coop_relay_host_start(&t.host, 0) == -1); // already running
+    CHECK(coop_relay_host_start(&t.host, LOOPBACK_IP, 0) == -1); // already running
     coop_relay_stop(&t.host);
-    CHECK(coop_relay_host_start(&t.host, 0) == 0);
+    CHECK(coop_relay_host_start(&t.host, LOOPBACK_IP, 0) == 0);
     CHECK(coop_relay_player_count(&t.host) == 0);
     net_stop(&t);
 }
