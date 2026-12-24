@@ -12,6 +12,8 @@ There is no download yet: someone has to build `dinput8.dll` first (last section
   Steam cloud. So it starts without your existing progress. The mod does not change or delete that
   progress, and the game should show it again once you remove the mod; we have not confirmed that on a normal
   Steam install, so back up any save you care about. Progress made with the mod does not move to Steam cloud.
+- **When you join a friend**, the game keeps those saves apart, in `OLGame\SaveCoop`, so the friend's progress never
+  overwrites yours. The host plays on their own save.
 
 ## Install
 

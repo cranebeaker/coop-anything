@@ -729,8 +729,6 @@ static int CoopTick(void)
     if (Readable(world, UWORLD_TICK_GROUP_OFF + 4) && WorldIsBusy(world)) return 0;
     if (!asked) {
         asked = 1;
-        const char* error = coop_config_load(g_configPath);
-        if (error) log_write(error);
         coop_game_start_from_env(&g_game, &calls);
     }
     if (g_game.relay.started && g_game.relay.is_host) EnemiesHostTick();
@@ -749,6 +747,8 @@ static int CoopTick(void)
 //   enemy   puts a puppet near an enemy: ignored, hunted, hit, then the enemy replayed with its mind off
 //   enemymap  two copies: enemies while the client dies, then while each copy loads the map again
 //   world   doors, story flags, checkpoints and the key: one copy alone, or two with -Pair; see ol_world.h
+//   wwipe   two copies: both die at once; wback: the host goes back to earlier checkpoints
+//   saves   two copies: which save files co-op writes to
 //   wdeath  two copies: each player dies once while the other changes doors and flags
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 //   anims   a second OLHero goes through every state a player can be in, see ol_anim.h
@@ -809,7 +809,8 @@ static void TestStep(BYTE* hero)
         home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
         if (StrEq(test, "door") || StrEq(test, "enemy") || StrEq(test, "enemymap")) return;
         if (StrEq(test, "world") || StrEq(test, "wdeath")) { g_worldPair = g_game.relay.started; return; }
-        if (StrEq(test, "life")) { g_wldOff = 1; return; }  /* it wants the players in different chapters */
+        if (StrEq(test, "wwipe") || StrEq(test, "wback")) return;
+        if (StrEq(test, "life") || StrEq(test, "saves")) { g_wldOff = 1; return; }  /* it wants the players in different chapters */
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
         if (StrEq(test, "anims") && AnimPair()) { log_write("[TEST] anims: two copies"); return; }
         if ((StrEq(test, "revive") && AnimPair()) || StrEq(test, "hunted") || StrEq(test, "revlag") || StrEq(test, "revgone")) return;
@@ -823,6 +824,9 @@ static void TestStep(BYTE* hero)
     }
 
     if (StrEq(test, "world")) { if (g_worldPair) WldPairTest(hero); else WldTest(hero); return; }
+    if (StrEq(test, "wwipe")) { WldWipeTest(hero); return; }
+    if (StrEq(test, "wback")) { WldBackTest(hero); return; }
+    if (StrEq(test, "saves")) { WldSavesTest(hero); return; }
     if (StrEq(test, "wdeath")) { WldDeathTest(hero); return; }
     if (StrEq(test, "life")) { LifeTest(hero, now - since); return; }
     if (StrEq(test, "enemymap")) { EnemyMapTest(hero, now - since); return; }
@@ -1093,6 +1097,30 @@ static int DisableCloudSaves(void)
     return 1;
 }
 
+// Who joins gets the host's checkpoints, and the game would write them into whatever save that
+// player continued. So it keeps its saves in another folder, and its own ones stay as they are.
+static int SeparateGuestSaves(void)
+{
+    static const DWORD kPaths[6] = { 0x019C0ABC, 0x019C9454, 0x019C983C, 0x019C9C3C, 0x019C9CE4, 0x01BE4D8C };  /* L"...SaveData\\..." */
+    static const WORD from[9] = { 'S','a','v','e','D','a','t','a','\\' }, to[8] = { 'S','a','v','e','C','o','o','p' };
+    char role[8];
+    DWORD oldProtect = 0;
+    if (!GetEnvironmentVariableA("COOP_ROLE", role, sizeof(role)) || !StrEq(role, "client")) return 1;
+    for (int i = 0; i < 6; i++) {
+        BYTE* at = g_moduleBase + kPaths[i];
+        int same = 0;
+        if (ReadableBytes(at) < sizeof(from)) break;
+        while (same < 9 && ((const WORD*)at)[same] == from[same]) same++;
+        if (same < 9) break;
+        if (!VirtualProtect(at, sizeof(to), PAGE_READWRITE, &oldProtect)) break;
+        memcpy(at, to, sizeof(to));
+        VirtualProtect(at, sizeof(to), oldProtect, &oldProtect);
+        if (i == 5) { log_write("[SAVES] joining: saves go to OLGame\\SaveCoop"); return 1; }
+    }
+    log_write("[SAVES ERROR] cannot keep your own saves apart (wrong build?); closing the game");
+    return 0;
+}
+
 // Test runs only: about a second after start-up the game replaces -ResX/-ResY with the size
 // stored in the player profile, or with the desktop size when the monitor does not list it.
 static const CodePatch kWindowSizePatches[3] = {
@@ -1202,7 +1230,9 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         /* The exe imports this DLL, so this runs before any game code: nothing to race with. */
         g_moduleBase = (BYTE*)GetModuleHandleA(NULL);
         log_hex("[INIT] module base ", (uintptr_t)g_moduleBase);
-        if (!DisableCloudSaves()) return FALSE;              /* Windows then refuses to start the game */
+        const char* error = coop_config_load(g_configPath);
+        if (error) log_write(error);
+        if (!DisableCloudSaves() || !SeparateGuestSaves()) return FALSE;   /* Windows then refuses to start the game */
         if (!LeaveInputAlone()) return FALSE;
         KeepTestWindowSize();
         InstallHooks();

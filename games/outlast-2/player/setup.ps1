@@ -119,6 +119,7 @@ ABOUT YOUR SAVES
   So it starts without your existing progress. The mod does not change or delete that progress, and
   the game should use it again after you remove the mod, but this has not been tried on a Steam copy yet.
   Progress made with the mod stays in the game folder and does not carry over to Steam cloud.
+  When you join a friend, those saves go to a separate folder, OLGame\SaveCoop.
   To be safe, make your own backup of any save you care about.
 
 '@

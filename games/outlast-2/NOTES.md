@@ -1174,6 +1174,36 @@ Gaps:
 - Only keys in the mod's list are shared; batteries, bandages, notes and recordings stay personal.
 - An enemy, a door in motion or a cutscene is not covered here.
 
+After the third review (tests `wwipe`, `wback`, `saves`); this replaces anything above that disagrees.
+
+Rules:
+- Everybody dead at once, or a host dying with nobody else connected: the agreed state is dropped, each copy takes what the game
+  restored, and the host announces its whole state after its respawn. While one player lives, nothing is lost (as before).
+- The host announces its whole state every time it is back from a death or a load, not only the first time. Its checkpoint event
+  carries COOP_CHECKPOINT_BACK when it (re)starts from there: clients then load that checkpoint, also when it is lower.
+- Only the host can take everybody back. A client that loads an earlier save is brought to the agreed checkpoint. DERIVED, not run.
+- A player who loads a LATER save: what differs there is sent as news, not undone.
+- Three failed loads: that copy carries on from its own checkpoint and goes on sharing.
+- A client that lost its host starts where the host is when it is back (`joined` is reset). (8) `resumed` is reset while travelling.
+
+What the game does:
+- OBSERVED: a respawn puts doors back, and only some story flags: of 71 72 73 before a double death, 72 73 were on afterwards, on both.
+  DERIVED: flags that were on at the game's last save to memory stay. Not known when it saves.
+
+Saves (test installs only):
+- OBSERVED: LoadSaveFile (what Continue calls) on an older save, then reaching one checkpoint: that .sav is overwritten (SHA-256 before/after).
+  So a guest's own save WAS advanced with the host's progress. Loading a checkpoint with `open` starts a new file instead.
+- Fix: with role=client the six "SaveData\" paths in the exe's data are changed in memory to "SaveCoop\", before game code runs. Wrong
+  build = the game does not start. OBSERVED in three runs: no file in the client's SaveData changed; new files appear in SaveCoop; a save
+  in SaveCoop can be continued.
+- The host still plays on its own save in SaveData: it is the one whose game it is.
+
+Known limits:
+- A door or key only the dropped part had stays in the relay's table for late joiners until the host sees that door again.
+- A player not heard from for 2 s counts as gone; if the host dies then, it restarts from its checkpoint (both still agree).
+- A checkpoint a client reached just before its connection broke, never delivered, is lost on rejoin.
+- A door broken before a later save is loaded is not reported as whole again.
+
 ### 16.13 Enemies (src/ol_enemy.h, 2026-12-24)
 
 The host runs every enemy and picks its target among all living players. Guests show a copy and receive the hits meant for them.
