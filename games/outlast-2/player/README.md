@@ -37,11 +37,14 @@ Connect the VPN on both PCs, then start Outlast 2 from Steam.
 3. Choose **Copy Invite** and paste it to your friend in a chat.
 4. Choose **Start Hosting**, then **Continue** or **New Game** as usual.
 
-**Friend**, once the host is in the game:
+**Friend**, any time after the host chose **Start Hosting**:
 
 1. Copy the invite from the chat.
 2. In the main menu choose **CO-OP**, then **Join a Friend**.
-3. Choose **Paste Invite**, then **Join**. You are taken to the host.
+3. Choose **Paste Invite**, then **Join**. You are taken to the host as soon as the host is in the game.
+
+Joined a friend, but want to play alone? Choose **CO-OP**, **Stop Co-op** first. Until then the game uses the separate co-op saves
+instead of your own.
 
 If Windows Firewall asks about the game, tick the network you use and choose **Allow access**. A VPN often counts as a
 public network.

@@ -16,9 +16,11 @@ HOST (first)
  7. Copy Invite, and send it to your friend in a chat.
  8. Start Hosting, then Continue or New Game.
 
-FRIEND (once the host is in the game)
+FRIEND (after the host chose Start Hosting)
  9. Copy the invite. Main menu > CO-OP > Join a Friend.
-10. Paste Invite, then Join. You are taken to the host.
+10. Paste Invite, then Join. You are taken to the host as soon
+    as the host is in the game.
+    To play alone again: CO-OP > Stop Co-op, or your own saves stay hidden.
 
 Do steps 5 to 10 each time you play. Address and password are remembered.
 If Windows asks about the firewall: allow it, for the network you use.

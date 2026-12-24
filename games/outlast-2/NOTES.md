@@ -1282,3 +1282,18 @@ Two copies (`-Pair -Test enemy`)
 - Fix: 0xDF9750 and 0xDF9790 read that pointer and already accept NULL; a detour gives them the same answer for an unreadable one.
   OBSERVED: 21 starts with the fix, 0 crashes, and it caught a bad pointer in 11 of them ("[FIX]" in the log).
 - Hooks on one memory page must be prepared and activated one at a time: activating the first makes the page read-only again.
+
+### 16.15 The CO-OP entry in the main menu (src/ol_menu.h, 2026-12-24)
+
+No game file changes. The menu is a Flash movie that script fills, and the script can be called through ProcessEvent.
+- DERIVED (script listings): `OLUIFrontEnd_MainMenu.PopulateButtons` gives `ButtonBar.dataProvider` a list of `{label, disabled}` and stores each
+  button's place in `*ButtonIndex`; `OnButtonClick(ev)` compares `ev.Index`. `StartDLCButtonIndex` stays 0 when that button is not shown, so
+  labels must be read back from the bar, not rebuilt from the places.
+- OBSERVED: `EventData.Index` is at +0x2C. `FilterButtonInput(int, name, byte)` puts its answer at +0x10; event 0 = pressed, 1 = released.
+- OBSERVED: path to the menu: local controller, `HUD`, `MenuManager`, `MainMenuView`, `ButtonBar`; it is on screen when it is last in `ViewStack`.
+- OBSERVED: a new profile opens the brightness screen on top. Closing it does not refill the list, so our button is still in it.
+- OBSERVED: setting `selectedIndex` moves the highlight, and reading it gives where the player moved it to.
+- Keys posted to the game's own window (`PostMessage`) go the player's whole way, also on a hidden desktop, without touching the owner's keyboard.
+- The list is changed only from `PlayerController.PlayerTick`, when no movie or menu script is half-way.
+- Test runs use a buffer instead of the Windows clipboard, which all desktops share, so the real Copy Invite and Paste Invite are NOT tested.
+- Test runs: a mouse locked to one spot was the owner's editor (dragging a camera), not the game; the launcher ignores that now.
