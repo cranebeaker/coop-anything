@@ -6,8 +6,7 @@
     - small, silent, at lower CPU priority, and stopped if it ever holds focus anyway
     - -NOHOMEDIR keeps the game's config out of Documents\My Games\Outlast2
 
-  shortcut: -NOHOMEDIR does not cover .sav files, which go through Steam cloud storage when
-  the Steam API is loaded (NOTES 15.2). Settle that before using -Map.
+  Saves: the DLL turns Steam cloud saves off or closes the game (NOTES 15.2).
 #>
 param(
   [int]$Seconds = 90,
@@ -15,6 +14,7 @@ param(
   [int]$Height = 480,
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
+  [switch]$Hop,             # make the player jump once, to check the movement readings
   [switch]$KeepRunning
 )
 $ErrorActionPreference = 'Stop'
@@ -57,6 +57,8 @@ if (Test-Path $log) { Remove-Item $log }
 # The map must come first: UE3 reads the first argument as the map to load.
 $gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash')
 $failure = $null
+$env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30
+$env:COOP_TEST_HOP = if ($Hop) { '1' } else { $null }
 $p = Get-Process -Id ([Win]::StartHidden($exe, ($gameArgs -join ' '), $dir))
 try {
   $null = $p.Handle   # without this, ExitCode is empty after an early exit

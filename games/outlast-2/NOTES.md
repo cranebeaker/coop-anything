@@ -668,8 +668,8 @@ Walking `Children`/`Next` from the class object:
 
 ### 13.3 Player property offsets (OBSERVED in the live reflection data)
 
-Read from the `UProperty` objects, not from an actor: the hero has since been
-read at rest (§14), but none of these has been checked against a moving player.
+Read from the `UProperty` objects, not from an actor: `Location`, `Velocity`
+and `Physics` were later checked against a moving player (§14.0); the rest have not been.
 
 | Class::Property | Type | Offset |
 |---|---|---|
@@ -752,9 +752,28 @@ Live result (OBSERVED, 75 s run to the main menu, no input): `GWorld` is null at
 [00:22:42] [HERO] 0x... loc=0,-5,1985 pitch,yaw,roll=0,0,0 vel=0,0,0 physics=14 health=100
 ```
 
-Same object for the whole run. `Health` 100 and small, sane values fit the §13.3 offsets, but the
-player never moved, so `Rotation` and `Velocity` are only known to read zero at rest. The meaning
-of `Physics` 14 in this build is unknown.
+Same object for the whole run. The meaning of `Physics` 14 is unknown; it is also set during the
+wake-up scene, so it probably means "held by a scripted scene".
+
+### 14.0 Position and velocity checked against real movement (OBSERVED, 2026-12-24)
+
+In `Crash_Persistent#CP_Crash_CrashSiteToChopper` the player drops in, lands and stands
+(`physics=1`, walking). `run_test_client.ps1 -Hop` then writes `Velocity` = 150,0,700 and `Physics`
+= 2 (falling) once:
+
+| ms after hop | x | z | vel x | vel z | physics |
+|---|---|---|---|---|---|
+| 78 | 721 | 4541 | 149 | 189 | 2 |
+| 140 | 726 | 4545 | 149 | 19 | 2 |
+| 203 | 741 | 4530 | 149 | -235 | 2 |
+| 265 | 746 | 4519 | 149 | -320 | 2 |
+| 343 | 761 | 4470 | 149 | -575 | 2 |
+| 406 | 766 | 4468 | 154 | 0 | 1 |
+
+x moved at 151 units/s against a reported 149, and exactly 5 units per 30 fps frame. So `Location`,
+`Velocity` and `Physics` are right, and writing `Velocity` and `Physics` moves a pawn. `Rotation`
+was seen changing yaw between scenes; pitch and roll have only been seen at 0. Player input has not
+been tested.
 
 ### 14.1 Rules for walking it
 
@@ -799,10 +818,12 @@ overlap.
   clients on separate desktops avoid this is untested.
 - An early run used about 2.6 CPU cores; the menu run used about 1 (77 CPU seconds in 75 s). The
   script lowers the priority. An ini frame cap will not work:
-  `0xF99A80` only ever raises it. A real cap means writing `[GEngine]+0x804` from the DLL (GEngine
-  pointer at `0x219B4A8`; static, untested).
+  `0xF99A80` only ever raises it. With `COOP_TEST_RUN` set by the script, the DLL writes 30 to
+  `[GEngine]+0x804` (float; GEngine pointer at `0x219B4A8`). It read 242 before, and CPU use in a
+  level fell from 1.6 cores to 0.6.
+- With a fresh profile the game ignores `-ResX`/`-ResY` and renders at the desktop resolution. Open.
 - `Engine\Config\BaseEngine.ini` has `bPauseOnLossOfFocus=TRUE`, so an unfocused level may sit
-  paused. Override it in the test copy before concluding that a run hangs.
+  paused. Level runs so far had it set to `FALSE` in the copy's `OLEngine.ini`.
 
 ### 15.2 Saves and config
 
@@ -813,17 +834,19 @@ An "isolated" copy is not isolated by default. Static findings:
   generated `OL*.ini` files now appear in the copy's `OLGame\Config` (OBSERVED). Earlier runs did
   not pass it.
 - Saves (writer `0xF9C0A0`, loader `0xF9CEE0`) go through SteamRemoteStorage when the pointer at
-  `0x219E618` is set, and to local `SaveData\*.sav` only when it is null. `-NOHOMEDIR` does not
-  change that. Clearing the pointer from the hook should force local files; untested.
-- No `.sav` file appeared inside the copy during the menu run. Whether one was written elsewhere
-  was not checked.
+  `0x219E618` is set, and to local `SaveData\*.sav` when it is null. `-NOHOMEDIR` does not change that.
+- **Fix, in the DLL:** the only store to that pointer (`0xC974BA`, during Steam start-up) is removed.
+  That alone crashed at `0xC9B82E`: "does a cloud profile exist?" (`0xC9B7B0`) uses the pointer
+  unchecked. It now returns 0, the normal first-run path. The DLL closes the game if either patch
+  does not match or the pointer is ever set.
+- OBSERVED: menu and level runs work, and the profile is written to `Binaries\Win64\profile.bin` in
+  the copy. No `.sav` has been written yet, so the local save path itself is still only static.
+- Other unchecked uses remain (`0xC8E120`, `0xC8E360`, `0xC93C50`); one would crash, not save.
+- Steam stats and achievements are not covered.
 
 ### 15.3 Next steps
 
-1. Keep saves inside the copy (§15.2), then boot a level: `-Map Crash_Persistent`, or
-   `Crash_Persistent#CP_Crash_CrashSiteWakeUp` to start at a checkpoint (the name is in the
-   package; the `#` form is standard UE3, untested here).
-2. Confirm that `Location`/`Rotation`/`Velocity` follow real movement. `Rotation` is pitch, yaw,
-   roll as integers, 65536 = 360 degrees.
+1. Reach a checkpoint and confirm a `.sav` appears in the copy's `OLGame\SaveData`.
+2. Find a way to feed input on the hidden desktop, and check pitch while looking around.
 3. Find a way to spawn a second body.
 4. Resolve `BoolProperty` bit positions (§13.5), then connect the §7 sync stack.

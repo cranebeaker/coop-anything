@@ -101,6 +101,7 @@ __declspec(dllimport) BOOL WINAPI VirtualFree(LPVOID lpAddress, size_t dwSize, D
 __declspec(dllimport) size_t WINAPI VirtualQuery(LPCVOID lpAddress, MEMORY_BASIC_INFORMATION* lpBuffer, size_t dwLength);
 __declspec(dllimport) BOOL WINAPI FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, size_t dwSize);
 __declspec(dllimport) DWORD WINAPI GetTickCount(void);
+__declspec(dllimport) DWORD WINAPI GetEnvironmentVariableA(LPCSTR lpName, LPSTR lpBuffer, DWORD nSize);
 __declspec(dllimport) HANDLE WINAPI GetStdHandle(DWORD nStdHandle);
 __declspec(dllimport) void WINAPI ExitProcess(UINT uExitCode);
 

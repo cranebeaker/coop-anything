@@ -11677,7 +11677,7 @@
   open_source: unknown
   last_activity: unknown
   qa: none
-  notes: No working co-op or multiplayer mod found for Outlast 2. Sibling title Outlast 1 has the OpenOL client mod and relay server. The Outlast Trials provides official multiplayer. Co-op-from-zero work in progress in this repo (games/outlast-2) - a proxy dinput8.dll intercepts UObject::ProcessEvent in an isolated copy and reads the engine's reflection data and property offsets; protocol, UDP transport, relay session, host relay and puppet interpolation pass 32 offline check groups (tests/run.bat). The player object is found and read at the main menu, but no level has been tested, the networking is not connected to the game, and no two-client game test has run.
+  notes: No working co-op or multiplayer mod found for Outlast 2. Sibling title Outlast 1 has the OpenOL client mod and relay server. The Outlast Trials provides official multiplayer. Co-op-from-zero work in progress in this repo (games/outlast-2) - a proxy dinput8.dll intercepts UObject::ProcessEvent in an isolated copy and reads the engine's reflection data and property offsets; protocol, UDP transport, relay session, host relay and puppet interpolation pass 32 offline check groups (tests/run.bat). The player's position and velocity are read correctly in a level, but there is no second player yet, the networking is not connected to the game, and no two-client game test has run.
   sources:
   - https://www.nexusmods.com/outlast2
   - https://github.com/cranebeaker/coop-anything/tree/main/games/outlast-2
