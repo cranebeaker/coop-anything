@@ -1048,6 +1048,46 @@ static void Hook_EngineExit(void* unused)
     g_originalEngineExit(unused);
 }
 
+// A crash of the game itself, seen at the start of Burnt Forest with and without co-op: the
+// physics library sometimes hands back a garbage "surface I touched" pointer. The game's two
+// functions that read it already treat NULL as "no surface", so garbage gets the same answer.
+// NULL never reaches the originals: the copied prologues hold a relative jump for that case.
+#define SURFACE_OWNER_RVA    0xDF9750
+#define SURFACE_ACCEPTED_RVA 0xDF9790
+static const BYTE kSurfaceOwnerPrologue[14] = {
+    0x48,0x83,0xEC,0x28, 0x48,0x85,0xC9, 0x74,0x30, 0x48,0x8B,0x01, 0x85,0xD2   /* sub rsp,28h; test rcx; je; mov rax,[rcx]; test edx */
+};
+static const BYTE kSurfaceAcceptedPrologue[15] = {
+    0x40,0x53, 0x48,0x83,0xEC,0x20, 0x48,0x85,0xC9, 0x0F,0x84,0x98,0x00,0x00,0x00   /* push rbx; sub rsp,20h; test rcx; je */
+};
+typedef void* (*fn_SurfaceOwner)(void* surface, unsigned int kind);
+typedef BYTE (*fn_SurfaceAccepted)(void* surface, unsigned int kind);
+static fn_SurfaceOwner g_originalSurfaceOwner = NULL;
+static fn_SurfaceAccepted g_originalSurfaceAccepted = NULL;
+
+static int IsSurface(void* const* surface)
+{
+    static int logged = 0;
+    if (!surface) return 0;
+    if (Readable(surface, 8) && Readable(*surface, 0x68)) return 1;
+    if (!logged) log_write("[FIX] ignored a bad surface pointer that would have crashed the game");
+    logged = 1;
+    return 0;
+}
+static void* Hook_SurfaceOwner(void* surface, unsigned int kind) { return IsSurface(surface) ? g_originalSurfaceOwner(surface, kind) : NULL; }
+static BYTE Hook_SurfaceAccepted(void* surface, unsigned int kind) { return IsSurface(surface) ? g_originalSurfaceAccepted(surface, kind) : 1; }
+
+static void InstallSurfaceFix(void)                          /* one at a time: both are on one memory page */
+{
+    g_originalSurfaceOwner = (fn_SurfaceOwner)PrepareHook(SURFACE_OWNER_RVA, kSurfaceOwnerPrologue, sizeof(kSurfaceOwnerPrologue));
+    if (!g_originalSurfaceOwner) return;
+    ActivateHook(SURFACE_OWNER_RVA, sizeof(kSurfaceOwnerPrologue), (const void*)&Hook_SurfaceOwner);
+    g_originalSurfaceAccepted = (fn_SurfaceAccepted)PrepareHook(SURFACE_ACCEPTED_RVA, kSurfaceAcceptedPrologue, sizeof(kSurfaceAcceptedPrologue));
+    if (!g_originalSurfaceAccepted) return;
+    ActivateHook(SURFACE_ACCEPTED_RVA, sizeof(kSurfaceAcceptedPrologue), (const void*)&Hook_SurfaceAccepted);
+    log_write("[HOOK] surface crash fix is on");
+}
+
 // ================= Keep saves away from the player's own =================================
 // The game saves through SteamRemoteStorage when this pointer is set and to local
 // OLGame\SaveData files when it is null. It is stored once, during Steam start-up, so that
@@ -1171,6 +1211,7 @@ static void InstallHooks(void)
     log_write("[HOOK] UObject::ProcessEvent hooked");
     g_originalEngineExit = (fn_EngineExit)PrepareHook(ENGINE_EXIT_RVA, kEngineExitPrologue, sizeof(kEngineExitPrologue));
     if (g_originalEngineExit) ActivateHook(ENGINE_EXIT_RVA, sizeof(kEngineExitPrologue), (const void*)&Hook_EngineExit);
+    InstallSurfaceFix();
     InstallReviveHooks();
     if (InstallEnemyHooks()) log_write("[HOOK] enemy functions hooked");
 }

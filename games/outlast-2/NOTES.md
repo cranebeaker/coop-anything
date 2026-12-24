@@ -1238,3 +1238,13 @@ Two copies (`-Pair -Test enemy`)
 - OBSERVED: when the game destroys a puppet by itself, the enemy lets go of it (checked with nobody else to hunt).
 - OBSERVED: CharForward/CharRight (+0x7A0) do not follow the rotation of a pawn we place, so UpdateFacing sets them with 0x7EBA0.
 - OBSERVED: in 1 of about 20 starts the checkpoint had no enemy after a minute. Cause unknown.
+
+### 16.14 A crash of the game itself at the start of Burnt Forest (2026-12-24)
+
+- OBSERVED: access violation at 0xDF979F, about 5 s after arriving, always with the pointer 0x200000004033C578. Two copies
+  crashed in 2 of 7 starts with co-op and in 4 of 7 with co-op off (same DLL, no role set), so co-op does not cause it. One copy: 0 of 3.
+- DERIVED: NxCharacter64.dll hands back a garbage "touched surface" for the character's move. Where the garbage comes from is UNKNOWN,
+  and so is whether it happens without our DLL loaded or at the normal frame rate (test runs are capped at 30).
+- Fix: 0xDF9750 and 0xDF9790 read that pointer and already accept NULL; a detour gives them the same answer for an unreadable one.
+  OBSERVED: 21 starts with the fix, 0 crashes, and it caught a bad pointer in 11 of them ("[FIX]" in the log).
+- Hooks on one memory page must be prepared and activated one at a time: activating the first makes the page read-only again.
