@@ -22,6 +22,7 @@
 #define MENU_TEXT            80
 #define MENU_ADDRESSES       8
 
+enum { MENU_STATUS = 1, MENU_NEW = 2 };
 enum { PAGE_GAME, PAGE_COOP, PAGE_HOST, PAGE_JOIN };
 enum { DO_NOTHING, DO_HOST_PAGE, DO_JOIN_PAGE, DO_BACK, DO_ADDRESS, DO_PASSWORD, DO_COPY, DO_PASTE, DO_START, DO_STOP };
 
@@ -32,9 +33,11 @@ static struct {
     int   place;                            // of our button in the game's list, -1 = not there
     int   clicked;                          // row, -1 = none
     int   editing;                          // DO_ADDRESS or DO_PASSWORD while typing
-    int   shift, ctrl, dirty;
+    int   shift, ctrl;
+    int   dirty;                            // MENU_NEW: show the page; MENU_STATUS: same page, other status
     char  own[MENU_ADDRESSES][16];          // this PC's addresses
     int   ownCount, ownPick;
+    char  hostAddress[16];                  // the last one chosen for hosting
     char  address[16], port[6], password[COOP_PASSWORD_MAX + 1];
     char  hostPassword[COOP_PASSWORD_MAX + 1];
     char  status[MENU_TEXT], note[MENU_TEXT];
@@ -238,7 +241,7 @@ static int MenuShowCoop(void)
     if (g_menu.page == PAGE_COOP) {
         if (g_game.relay.started) {
             if (g_game.relay.is_host) MenuRow(rows, DO_COPY, "Copy Invite", "", "");
-            MenuRow(rows, DO_STOP, "Stop Co-op", "", "");
+            MenuRow(rows, DO_STOP, "Stop Co-op", g_game.relay.is_host ? "" : " (back to your own saves)", "");
         } else {
             MenuRow(rows, DO_HOST_PAGE, "Host a Game", "", "");
             MenuRow(rows, DO_JOIN_PAGE, "Join a Friend", "", "");
@@ -270,7 +273,7 @@ static int MenuCopy(const char* text)
 {
     size_t n = str_len(text) + 1;
     if (IsTestRun()) { g_menuTestClipboard[0] = '\0'; str_cat(g_menuTestClipboard, text, sizeof(g_menuTestClipboard)); return 1; }
-    if (!OpenClipboard(NULL)) return 0;
+    if (!OpenClipboard(GetActiveWindow())) return 0;         /* without an owner, SetClipboardData may fail */
     HANDLE mem = GlobalAlloc(GMEM_MOVEABLE, n);
     void* to = mem ? GlobalLock(mem) : NULL;
     int ok = 0;
@@ -302,7 +305,7 @@ static void MenuReadClipboard(char* out, int cap)
 }
 
 // ---- actions ------------------------------------------------------------------------------
-static void MenuNote(const char* text) { g_menu.note[0] = '\0'; str_cat(g_menu.note, text, MENU_TEXT); g_menu.dirty = 1; }
+static void MenuNote(const char* text) { g_menu.note[0] = '\0'; str_cat(g_menu.note, text, MENU_TEXT); g_menu.dirty = MENU_NEW; }
 
 static void MenuGo(int page)
 {
@@ -357,19 +360,40 @@ static void MenuStart(int host)
         MenuNote(host ? "Could not start, try another address" : "That address does not work");
         return;
     }
+    if (host) { g_menu.hostAddress[0] = '\0'; str_cat(g_menu.hostAddress, address, sizeof(g_menu.hostAddress)); }
     if (coop_config_save(g_configPath, address, g_menu.port, password) != 0) log_write("[MENU] settings could not be saved");
     MenuGo(PAGE_COOP);
     if (host) MenuNote("Now go back and start your game");
+}
+
+static void MenuFindOwn(void)
+{
+    g_menu.ownCount = coop_net_local_addresses(g_menu.own, MENU_ADDRESSES);
+    if (IsTestRun()) { memcpy(g_menu.own[0], "127.0.0.1", 10); g_menu.ownCount = 1; }   /* no firewall question on the owner's screen */
+    g_menu.ownPick = 0;
+    for (int i = 0; i < g_menu.ownCount; i++) if (StrEq(g_menu.own[i], g_menu.hostAddress)) g_menu.ownPick = i;
+}
+
+// The settings file holds one address and password: of the last game, hosted or joined.
+static void MenuLoad(void)
+{
+    char invite[COOP_INVITE_MAX];
+    if (!GetEnvironmentVariableA("COOP_ADDRESS", g_menu.address, sizeof(g_menu.address))) g_menu.address[0] = '\0';
+    if (!GetEnvironmentVariableA("COOP_PASSWORD", g_menu.password, sizeof(g_menu.password))) g_menu.password[0] = '\0';
+    if (!GetEnvironmentVariableA("COOP_PORT", g_menu.port, sizeof(g_menu.port)) ||
+        !coop_invite_write(invite, sizeof(invite), "127.0.0.1", g_menu.port, "")) memcpy(g_menu.port, "27777", 6);
+    memcpy(g_menu.hostAddress, g_menu.address, sizeof(g_menu.address));
+    MenuFindOwn();
+    if (!g_menu.ownCount || !StrEq(g_menu.own[g_menu.ownPick], g_menu.address)) return;   /* a friend's: hosting gets a new password */
+    memcpy(g_menu.hostPassword, g_menu.password, sizeof(g_menu.password));
+    if (!IsTestRun()) g_menu.address[0] = g_menu.password[0] = '\0';
 }
 
 static void MenuDo(int action)
 {
     switch (action) {
     case DO_HOST_PAGE:
-        g_menu.ownCount = coop_net_local_addresses(g_menu.own, MENU_ADDRESSES);
-        if (IsTestRun()) { memcpy(g_menu.own[0], "127.0.0.1", 10); g_menu.ownCount = 1; }   /* no firewall question on the owner's screen */
-        g_menu.ownPick = 0;
-        for (int i = 0; i < g_menu.ownCount; i++) if (StrEq(g_menu.own[i], g_menu.address)) g_menu.ownPick = i;  /* last time's */
+        MenuFindOwn();
         if (!g_menu.hostPassword[0]) coop_auth_make_password(g_menu.hostPassword, 8);
         MenuGo(PAGE_HOST);
         break;
@@ -382,7 +406,7 @@ static void MenuDo(int action)
         break;
     case DO_ADDRESS:
         if (g_menu.page == PAGE_HOST) { if (g_menu.ownCount) g_menu.ownPick = (g_menu.ownPick + 1) % g_menu.ownCount; }
-        else g_menu.editing = DO_ADDRESS;
+        else { g_menu.editing = DO_ADDRESS; memcpy(g_menu.port, "27777", 6); }   /* a port from an old invite is not this friend's */
         break;
     case DO_PASSWORD: g_menu.editing = DO_PASSWORD; break;
     case DO_COPY:  MenuCopyInvite(); break;
@@ -390,7 +414,8 @@ static void MenuDo(int action)
     case DO_START: MenuStart(g_menu.page == PAGE_HOST); break;
     case DO_STOP:  MenuStop(); MenuGo(PAGE_COOP); break;
     }
-    g_menu.dirty = 1;
+    g_menu.shift = g_menu.ctrl = 0;                          /* a key let go while another window was in front */
+    g_menu.dirty = MENU_NEW;
 }
 
 // ---- typing -------------------------------------------------------------------------------
@@ -403,7 +428,7 @@ static char MenuChar(const char* key)                        /* the engine names
     k[n] = '\0';
     if (n == 1 && k[0] >= 'a' && k[0] <= 'z') return g_menu.shift ? (char)(k[0] - 32) : k[0];
     const char* digit = k[0] == 'n' && k[1] == 'u' && k[2] == 'm' && k[3] == 'p' && k[4] == 'a' && k[5] == 'd' ? k + 6 : k;
-    for (int d = 0; d < 10; d++) if (StrEq(digit, digits[d])) return digit == k && g_menu.shift ? 0 : (char)('0' + d);
+    for (int d = 0; d < 10; d++) if (StrEq(digit, digits[d])) return (char)('0' + d);   /* also with Shift: that is how French keyboards type them */
     if (StrEq(k, "period") || StrEq(k, "decimal")) return '.';
     if (StrEq(k, "hyphen") || StrEq(k, "underscore") || StrEq(k, "subtract")) return '-';
     return 0;
@@ -415,7 +440,7 @@ static void MenuType(const char* key)
     char* text = address ? g_menu.address : g_menu.page == PAGE_HOST ? g_menu.hostPassword : g_menu.password;
     int max = address ? 15 : COOP_PASSWORD_MAX, n = (int)str_len(text);
     char c = MenuChar(key);
-    g_menu.dirty = 1;
+    g_menu.dirty = MENU_NEW;
     if (StrEq(key, "Enter") || StrEq(key, "Escape") || StrEq(key, "Tab")) { g_menu.editing = 0; return; }
     if (StrEq(key, "BackSpace")) { if (n) text[n - 1] = '\0'; return; }
     if (g_menu.ctrl) {
@@ -442,7 +467,7 @@ static int MenuEvent(void* obj, void* fn, BYTE* parms)
         int place = *(const int*)(parms + EVENT_INDEX_OFF);
         if (IsTestRun()) { Line l; l.n = 0; put(&l, "[MENU] click event:"); for (int i = 0; i < 14; i++) { put(&l, " "); put_hex(&l, ((const DWORD*)parms)[i], 8); } log_line(&l); }
         if (g_menu.page == PAGE_GAME && (place != g_menu.place || !MenuHasPlace())) return 0;
-        g_menu.clicked = place;                              /* the next tick acts: not while the movie is running */
+        if (place >= 0) g_menu.clicked = place;                              /* the next tick acts: not while the movie is running */
         return 1;
     }
     if (fn != g_menu.keyFn || obj != g_menu.movie) return 0;
@@ -474,12 +499,12 @@ static void MenuSetStatus(void)
         str_cat(now, n ? "hosting, " : "hosting, waiting for your friend", sizeof(now));
         if (n) { str_cat(now, count, sizeof(now)); str_cat(now, n == 1 ? " friend here" : " friends here", sizeof(now)); }
     } else if (r->started) {
-        str_cat(now, r->slot >= 0 ? "connected" : r->answer == COOP_JOIN_WRONG_PASSWORD ? "wrong password" :
+        str_cat(now, r->slot >= 0 ? "connected, waiting for the host" : r->answer == COOP_JOIN_WRONG_PASSWORD ? "wrong password" :
                      r->answer == COOP_JOIN_FULL ? "the game is full" : r->answer == COOP_JOIN_VERSION ? "not the same mod version" : "looking for the host...", sizeof(now));
     }
     if (StrEq(now, g_menu.status)) return;
     memcpy(g_menu.status, now, sizeof(now));
-    if (g_menu.page <= PAGE_COOP) g_menu.dirty = 1;
+    if (g_menu.page <= PAGE_COOP) g_menu.dirty |= MENU_STATUS;
 }
 
 // The main menu, when it is on screen with no other screen above it.
@@ -496,7 +521,7 @@ static int MenuLook(void)
         g_menu.view = view; g_menu.movie = movie; g_menu.bar = bar;
         g_menu.clickFn = MenuFind(view, "OnButtonClick");
         g_menu.keyFn = MenuFind(movie, "FilterButtonInput");
-        g_menu.dirty = 1;                                    /* the place stays: it may be the same list, with our button in it */
+        g_menu.dirty = MENU_NEW;                                    /* the place stays: it may be the same list, with our button in it */
         log_write(g_menu.clickFn && g_menu.keyFn ? "[MENU] main menu found" : "[MENU ERROR] main menu without its functions");
     }
     return g_menu.clickFn && g_menu.keyFn;
@@ -504,20 +529,18 @@ static int MenuLook(void)
 
 static void MenuTick(void)
 {
-    static int broken = 0, loaded = 0;
-    if (broken) return;
+    static int failed = 0, loaded = 0;
+    if (failed >= 5) return;
     if (!MenuLook()) {
         g_menu.view = NULL;
         g_menu.page = PAGE_GAME;
         g_menu.editing = g_menu.shift = g_menu.ctrl = 0;
+        g_menu.clicked = -1;
         return;
     }
     if (!loaded) {                                           /* what coop_config_load found in the settings file */
         loaded = 1;
-        if (!GetEnvironmentVariableA("COOP_ADDRESS", g_menu.address, sizeof(g_menu.address))) g_menu.address[0] = '\0';
-        if (!GetEnvironmentVariableA("COOP_PASSWORD", g_menu.password, sizeof(g_menu.password))) g_menu.password[0] = '\0';
-        if (!GetEnvironmentVariableA("COOP_PORT", g_menu.port, sizeof(g_menu.port)) || !g_menu.port[0]) memcpy(g_menu.port, "27777", 6);
-        memcpy(g_menu.hostPassword, g_menu.password, sizeof(g_menu.password));
+        MenuLoad();
     }
     if (g_menu.clicked != -1) {
         int row = g_menu.clicked;
@@ -529,12 +552,32 @@ static void MenuTick(void)
     }
     MenuSetStatus();
     if (!g_menu.dirty && MenuHasPlace()) return;
+    if (g_menu.dirty == MENU_STATUS) {                       /* the player may be on another button by now */
+        WORD w[16];
+        FStr index = MenuStr("selectedIndex", w, 16);
+        MenuArg get = { &index, 16 };
+        float at = -1.0f;
+        if (MenuCall(g_menu.bar, "GetFloat", &get, 1, &at, 4) && at >= 0.0f && at < MENU_ROWS) g_menu.selected = (int)at;
+    }
+    int again = g_menu.dirty;
     g_menu.dirty = 0;
     if (!MenuShowGame() || (g_menu.page != PAGE_GAME && !MenuShowCoop())) {
-        broken = 1;                                          /* the game's own menu keeps working */
-        g_menu.view = NULL;
+        g_menu.dirty = again;
+        if (++failed < 5) return;
+        g_menu.view = NULL;                                  /* the game's own menu keeps working */
         log_write("[MENU ERROR] cannot fill the menu; the co-op menu is off");
-    }
+    } else failed = 0;
+}
+
+// Called for every script event. The controller's own tick is a moment when neither the movie nor
+// its scripts are half-way through something.
+static void MenuOnEvent(const void* obj, const void* fn)
+{
+    static DWORD last = 0;
+    BYTE* controller = *(BYTE**)(g_moduleBase + LOCAL_CONTROLLER_RVA);
+    if (!obj || obj != controller || fn != MenuFind(controller, "PlayerTick") || GetTickCount() - last < 30) return;
+    last = GetTickCount();
+    MenuTick();
 }
 
 // ================= Test `menu` (at the main menu) =========================================
@@ -585,7 +628,7 @@ static int MenuPlay(BYTE* hero, const char* steps)           /* one step a call;
     switch (steps[step]) {
     case 'S': if (hero) TakeScreenshot(hero); break;
     case 'c':
-        if (!down) { down = 1; g_menu.selected = 0; g_menu.dirty = 1; return 0; }   /* from the top, wherever the mouse or another screen left it */
+        if (!down) { down = 1; g_menu.selected = 0; g_menu.dirty = MENU_NEW; return 0; }   /* from the top, wherever the mouse or another screen left it */
         if (down <= g_menu.place) { down++; MenuTestKey(VK_DOWN); return 0; }
         down = 0;
         break;
@@ -598,12 +641,22 @@ static int MenuPlay(BYTE* hero, const char* steps)           /* one step a call;
     case 'P': MenuCheck("CO-OP page is open", g_menu.page == PAGE_COOP); break;
     case 'Q': MenuCheck("host page with an address and a password", g_menu.page == PAGE_HOST && g_menu.ownCount && str_len(g_menu.hostPassword) >= 8); break;
     case 'I': MenuCheck("invite copied", str_len(g_menuTestClipboard) > 15); break;
+    case 'F': {                                              /* a status change must keep this highlight */
+        WORD w[16];
+        FStr index = MenuStr("selectedIndex", w, 16);
+        MenuArg get = { &index, 16 };
+        float now2 = -1.0f;
+        MenuCall(g_menu.bar, "GetFloat", &get, 1, &now2, 4);
+        MenuCheck("the highlight is where the keys moved it", (int)now2 == 1);
+        g_menu.status[0] = '?';                              /* makes the next tick see a change */
+        break;
+    }
     case 'H': MenuCheck("hosting", started && g_game.relay.is_host && g_game.relay.has_password && StrEq(role, "host") && g_menu.page == PAGE_COOP); break;
     case 'M': MenuCheck("back at the main menu", g_menu.page == PAGE_GAME && MenuHasPlace()); break;
     case 'O': MenuCheck("co-op stopped", !started && !role[0] && g_menu.page == PAGE_COOP); break;
     case 'V': MenuCheck("invite pasted", g_menu.page == PAGE_JOIN && StrEq(g_menu.address, "127.0.0.1") && StrEq(g_menu.password, g_menu.hostPassword)); memcpy(was, g_menu.password, sizeof(was)); break;
     case 'W': { size_t len = str_len(was); MenuCheck("password typed", len && str_len(g_menu.password) == len + 1 && g_menu.password[len - 1] == '7' && g_menu.password[len] == 'k' && !g_menu.editing); break; }
-    case 'J': MenuCheck("joining", started && !g_game.relay.is_host && StrEq(role, "client") && (StrEq(g_menu.status, "looking for the host...") || StrEq(g_menu.status, "connected"))); break;
+    case 'J': MenuCheck("joining", started && !g_game.relay.is_host && StrEq(role, "client") && (StrEq(g_menu.status, "looking for the host...") || StrEq(g_menu.status, "connected, waiting for the host"))); break;
     }
     if (steps[++step]) return 0;
     step = 0;
@@ -613,7 +666,7 @@ static int MenuPlay(BYTE* hero, const char* steps)           /* one step a call;
 static void MenuTest(BYTE* hero)
 {
     static int done = 0;
-    if (done || !MenuPlay(hero, "S" "ce" "PS" "e" "QS" "dde" "I" "de" "HS" "b" "MS" "ce" "de" "OS"   /* host, back to the menu, stop */
+    if (done || !MenuPlay(hero, "S" "ce" "PS" "e" "QS" "dde" "I" "de" "HS" "b" "MS" "ce" "dFFe" "OS"   /* host, back to the menu, stop */
                                 "de" "e" "VS" "dde*7ke" "WS" "de" "JS" "e" "O" "b" "MS")) return;    /* join: paste, change the password */
     done = 1;
     log_write("[TEST] menu done");

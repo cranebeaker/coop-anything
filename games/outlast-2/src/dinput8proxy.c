@@ -743,7 +743,6 @@ static int CoopTick(void)
     coop_game_tick(&g_game);
     EnemiesGuestTick();
     ReviveTick();
-    MenuTick();
     WldTick();   /* last: it can start a map load */
     return 1;
 }
@@ -989,6 +988,10 @@ static void __fastcall Hook_ProcessEvent(void* pObject, void* pFunction, void* p
         }
         /* the clock steps about every 16 ms */
         if (g_layoutOk && now != g_lastTick && CoopTick()) g_lastTick = now;
+        _InterlockedExchange(&g_reporting, 0);
+    }
+    if (g_layoutOk && !_InterlockedExchange(&g_reporting, 1)) {
+        MenuOnEvent(pObject, pFunction);
         _InterlockedExchange(&g_reporting, 0);
     }
     if (MenuEvent(pObject, pFunction, (BYTE*)pParms)) return;
