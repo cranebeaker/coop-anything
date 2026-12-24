@@ -306,6 +306,7 @@ static void test_huge_angles_terminate(void)
 
 static CoopEnemies g_es;
 static CoopEnemy g_list[COOP_ENEMY_MAX];
+static unsigned int g_level;
 
 // One part of a list, with enemies first..first+count-1 at x.
 static int push_list(unsigned int seq, int part, int parts, int first, int count, float x, unsigned int ms)
@@ -313,6 +314,7 @@ static int push_list(unsigned int seq, int part, int parts, int first, int count
     CoopEnemyPacket pkt;
     memset(&pkt, 0, sizeof(pkt));
     pkt.hdr.seq = seq + part;
+    pkt.level = g_level;
     pkt.part = (unsigned char)part;
     pkt.parts = (unsigned char)parts;
     pkt.count = (unsigned char)count;
@@ -353,6 +355,13 @@ static void test_enemy_lists(void)
     push_list(50, 1, 2, 117, 16, 0.0f, 1400);
     CHECK(coop_enemies_sample(&g_es, 0, 1400, g_list) == 32);
     for (int i = 0; i < 32; i++) CHECK(g_list[i].id > 100);
+
+    // Another level: even half a list ends the old ones.
+    g_level = 5;
+    push_list(55, 0, 2, 101, 16, 0.0f, 1420);
+    CHECK(coop_enemies_sample(&g_es, 5, 1420, g_list) == 16);
+    g_level = 0;
+    push_list(57, 0, 1, 101, 1, 0.0f, 1440);
 
     // A teleport snaps. A restarted host counts from 1 again: accepted after the silence.
     push_list(60, 0, 1, 101, 1, 5000.0f, 1500);

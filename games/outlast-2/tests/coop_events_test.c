@@ -367,11 +367,15 @@ static void test_busy_game(void)
 
 // A client's change is still under way when the host restarts. The new host numbers its events
 // from 1 again, so what the client had "seen" from the old one must not count.
+static int hit(int who, int to, int amount);
+
 static void test_host_restart(void)
 {
     begin(2, 0, 0, 0);
     for (int i = 0; i < 50; i++) act(0, COOP_EVENT_STORY, (unsigned)i % FLAGS, 1, 0.0f);
+    for (int i = 0; i < 5; i++) CHECK(hit(0, COOP_SLOT_ALL, i));
     run_ms(500);
+    CHECK(g_world[1].hit_count == 5);
     CHECK(act(1, COOP_EVENT_DOOR, 1, 0, 0.25f));
     unsigned short port = g_host_addr.port;
     coop_net_close(g_game[0].relay.sock); // killed
@@ -382,6 +386,9 @@ static void test_host_restart(void)
     run_ms(4000);
     CHECK(g_world[0].door[1].value == g_world[1].door[1].value);
     CHECK(g_world[0].door[1].value == g_world[2].door[1].value);
+    CHECK(hit(0, COOP_SLOT_ALL, 5));
+    run_ms(300);
+    CHECK(g_world[1].hit_count == 6 && g_world[2].hit_count == 6);
     end();
 }
 
@@ -520,11 +527,20 @@ static void test_enemies(void)
 
     // Its goodbye ends it at once.
     g_drop = 0;
+    const CoopGameCalls h_calls = g_game[0].calls;
     coop_game_stop(&g_game[0]);
     run_ms(150);
     calls = g_world[1].seen_calls;
     run_ms(500);
     CHECK(g_world[1].seen_calls == calls);
+
+    // Started again at once: its lists count from 1 again, but the client need not wait.
+    CoopGameCalls c = h_calls;
+    h->horde_count = 2;
+    CHECK(coop_game_start(&g_game[0], &c, 1, LOOPBACK_IP, g_host_addr.port, "") == 0);
+    g_game[0].level = 77;
+    run_ms(1100); // the client asks every second
+    CHECK(g_world[1].seen_calls > calls && g_world[1].seen_count == 2);
     end();
 }
 
