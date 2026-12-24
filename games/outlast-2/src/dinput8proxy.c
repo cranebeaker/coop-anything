@@ -1,9 +1,10 @@
 // Outlast 2 co-op: dinput8.dll proxy. Hooks UObject::ProcessEvent and, up to 20 times a
 // second, logs the local hero's transform. It changes game code in that hook and to turn Steam
-// cloud saves off, and no game state (except
-// during test runs, when the launcher asks for it).
+// cloud saves off. It changes game state only when co-op is on (COOP_ROLE, coop_game.h) or
+// a test run asks for it.
 // Every address and offset is for one exe (SHA-256 F7993204...54107), see NOTES.md 9 to 14.
 #include "win_min.h"
+#include "coop_game.h"
 
 long _InterlockedIncrement(long volatile*);
 long _InterlockedExchange(long volatile*, long);
@@ -192,8 +193,28 @@ static int StrEq(const char* a, const char* b)
     return *a == *b;
 }
 
-// First actor other than `skip` whose class is exactly OLHero, over every loaded level.
-static BYTE* FindHero(const BYTE* world, const BYTE* skip, int* levelCount, int* actorCount)
+#define OLHERO_VTBL_SLOTS     491
+static void* g_puppetTable[OLHERO_VTBL_SLOTS];               /* every puppet's function table, see PuppetTable */
+static int IsPuppet(const BYTE* actor) { return *(void* const* const*)actor == g_puppetTable; }
+
+// Is this still an actor of a loaded level? Cheap: compares pointers, follows none.
+static int ActorListed(const BYTE* world, const BYTE* actor)
+{
+    CoopTArray levels, actors;
+    if (!actor || !Readable(world, UWORLD_LEVELS_OFF + sizeof(CoopTArray))) return 0;
+    if (!ReadArray(world + UWORLD_LEVELS_OFF, 4096, &levels)) return 0;
+    for (int li = 0; li < levels.Num; li++) {
+        const BYTE* level = (const BYTE*)levels.Data[li];
+        if (!Readable(level, ULEVEL_ACTORS_OFF + sizeof(CoopTArray))) continue;
+        if (!ReadArray(level + ULEVEL_ACTORS_OFF, 100000, &actors)) continue;
+        for (int ai = 0; ai < actors.Num; ai++)
+            if (actors.Data[ai] == actor) return Readable(actor, UOBJECT_CLASS_OFF + 8);
+    }
+    return 0;
+}
+
+// First actor whose class is exactly OLHero and that is not a puppet, over every loaded level.
+static BYTE* FindHero(const BYTE* world, int* levelCount, int* actorCount)
 {
     static int heroName = -1;                                /* names are never freed, so the index stays valid */
     char name[128];
@@ -208,7 +229,7 @@ static BYTE* FindHero(const BYTE* world, const BYTE* skip, int* levelCount, int*
         *actorCount += actors.Num;
         for (int ai = 0; ai < actors.Num; ai++) {
             BYTE* actor = (BYTE*)actors.Data[ai];
-            if (!actor || actor == skip || !Readable(actor, UOBJECT_CLASS_OFF + 8)) continue;
+            if (!actor || !Readable(actor, UOBJECT_CLASS_OFF + 8) || IsPuppet(actor)) continue;
             const BYTE* cls = *(const BYTE**)(actor + UOBJECT_CLASS_OFF);
             if (!Readable(cls, UOBJECT_CLASS_OFF + 8)) continue;
             int idx = *(const int*)(cls + UOBJECT_NAME_OFF);
@@ -217,20 +238,6 @@ static BYTE* FindHero(const BYTE* world, const BYTE* skip, int* levelCount, int*
         }
     }
     return NULL;
-}
-
-static int ActorIsLoaded(const BYTE* world, const BYTE* actor)
-{
-    CoopTArray levels, actors;
-    if (!ReadArray(world + UWORLD_LEVELS_OFF, 4096, &levels)) return 0;
-    for (int li = 0; li < levels.Num; li++) {
-        const BYTE* level = (const BYTE*)levels.Data[li];
-        if (!Readable(level, ULEVEL_ACTORS_OFF + sizeof(CoopTArray))) continue;
-        if (!ReadArray(level + ULEVEL_ACTORS_OFF, 100000, &actors)) continue;
-        for (int ai = 0; ai < actors.Num; ai++)
-            if (actors.Data[ai] == actor) return 1;
-    }
-    return 0;
 }
 
 // Logs a line only when it differs from `last` (LINE_MAX bytes, updated here).
@@ -278,6 +285,8 @@ typedef int (*fn_FarMoveActor)(BYTE* world, BYTE* actor, const FVec* dest, int t
 typedef FStr* (*fn_ConsoleCommand)(BYTE* self, FStr* result, const FStr* command, int writeToLog);
 #define SPAWN_ACTOR_RVA       0x00569510
 #define FAR_MOVE_ACTOR_RVA    0x0056B540
+#define DESTROY_ACTOR_RVA     0x0056A1E0
+typedef int (*fn_DestroyActor)(BYTE* world, BYTE* actor, int netForce);
 #define CONSOLE_COMMAND_VTBL  0x0270
 
 #define UWORLD_IN_TICK_OFF    0x01D8
@@ -298,14 +307,12 @@ static BYTE* World(void) { return *(BYTE**)(g_moduleBase + GWORLD_RVA); }
 #define OLPAWN_VTBL_RVA       0x01BAF080
 #define UOBJECT_VTBL_SLOTS    77
 #define OLPAWN_VTBL_SLOTS     411
-#define OLHERO_VTBL_SLOTS     491
 typedef BYTE* (*fn_GetDefaultObject)(void* cls, int force);
 
 // OLHero's native code reads its player controller in 106 functions without checking that it
 // has one. A puppet therefore gets a function table of its own: OLHero's, with everything
 // between UObject and OLPawn taken from OLPawn. It keeps the hero's data, mesh and clean-up,
 // and behaves like a character nobody plays.
-static void* g_puppetTable[OLHERO_VTBL_SLOTS];
 static void** PuppetTable(void* const* heroTable, void* heroClass)
 {
     void* const* pawnTable = (void* const*)(g_moduleBase + OLPAWN_VTBL_RVA);
@@ -411,6 +418,80 @@ static int MovePuppet(BYTE* puppet, const FVec* loc, const FRot* rot)
     return ((fn_FarMoveActor)(g_moduleBase + FAR_MOVE_ACTOR_RVA))(World(), puppet, loc, 0, 1, 0);
 }
 
+// ================= Co-op: the game side of coop_game.c ===================================
+static CoopGame g_game;
+
+static unsigned int GameNow(void* user) { return GetTickCount(); }
+static void GameLog(void* user, const char* line) { log_write(line); }
+
+// The hero found last time, if the level still lists it; otherwise a full search.
+static BYTE* Hero(void)
+{
+    static BYTE* hero = NULL;
+    BYTE* world = World();
+    char cls[16];
+    int levels, actors;
+    if (ActorListed(world, hero) && !IsPuppet(hero) &&
+        ObjName(*(void**)(hero + UOBJECT_CLASS_OFF), cls, sizeof(cls)) && StrEq(cls, "OLHero") &&
+        Readable(hero, PAWN_HEALTH_OFF + 4)) return hero;
+    hero = Readable(world, UWORLD_LEVELS_OFF + sizeof(CoopTArray)) ? FindHero(world, &levels, &actors) : NULL;
+    if (hero && !Readable(hero, PAWN_HEALTH_OFF + 4)) hero = NULL;
+    return hero;
+}
+
+static int GameReadHero(void* user, CoopPlayerState* out)
+{
+    const BYTE* hero = Hero();
+    if (!hero) return 0;
+    memcpy(out->pos, hero + ACTOR_LOCATION_OFF, sizeof(out->pos));
+    memcpy(out->vel, hero + ACTOR_VELOCITY_OFF, sizeof(out->vel));
+    const FRot* rot = (const FRot*)(hero + ACTOR_ROTATION_OFF);
+    out->yaw = (float)(rot->yaw & 0xFFFF) * (360.0f / 65536.0f);
+    out->pitch = (float)(rot->pitch & 0xFFFF) * (360.0f / 65536.0f);
+    if (*(const int*)(hero + PAWN_HEALTH_OFF) <= 0) out->flags = COOP_FLAG_DEAD;
+    return 1;
+}
+
+static FRot PuppetRotation(const CoopPlayerState* s)
+{
+    FRot rot = { 0, (int)(s->yaw * (65536.0f / 360.0f)), 0 }; /* the body stays upright; pitch is for the head */
+    return rot;
+}
+
+static int GameMovePuppet(void* user, void* puppet, const CoopPlayerState* to)
+{
+    BYTE* p = (BYTE*)puppet;
+    FRot rot = PuppetRotation(to);
+    if (!ActorListed(World(), p) || !IsPuppet(p)) return 0;  /* level change or clean-up took it */
+    p[ACTOR_PHYSICS_OFF] = 0;                                /* PHYS_None: we place it, gravity must not */
+    memcpy(p + ACTOR_VELOCITY_OFF, to->vel, sizeof(to->vel));
+    MovePuppet(p, (const FVec*)to->pos, &rot);
+    return 1;
+}
+
+static void* GameSpawnPuppet(void* user, int slot, const CoopPlayerState* at)
+{
+    BYTE* hero = Hero();
+    FRot rot = PuppetRotation(at);
+    return hero ? SpawnPuppet(hero, (const FVec*)at->pos, &rot) : NULL;
+}
+
+static void GameRemovePuppet(void* user, void* puppet)
+{
+    if (ActorListed(World(), (BYTE*)puppet) && IsPuppet((BYTE*)puppet))
+        ((fn_DestroyActor)(g_moduleBase + DESTROY_ACTOR_RVA))(World(), (BYTE*)puppet, 0);
+}
+
+static void CoopTick(void)
+{
+    static const CoopGameCalls calls = { NULL, GameNow, GameLog, GameReadHero, GameSpawnPuppet, GameMovePuppet, GameRemovePuppet };
+    static int asked = 0;
+    const BYTE* world = World();
+    if (Readable(world, UWORLD_TICK_GROUP_OFF + 4) && WorldIsBusy(world)) return;
+    if (!asked) { asked = 1; coop_game_start_from_env(&g_game, &calls); }
+    coop_game_tick(&g_game);
+}
+
 // ================= In-game tests, chosen by the launcher (COOP_TEST) =====================
 // Start once the hero has stood still for 5 s.
 //   hop     throws the hero up and sideways, so the log shows whether location and velocity agree
@@ -501,7 +582,7 @@ static void LogPawn(const char* tag, const BYTE* pawn, char* last)
 // g_puppet is dropped once it has left the loaded levels, or its memory was reused.
 static void ReportHero(void)
 {
-    static char lastHero[LINE_MAX], lastPuppet[LINE_MAX];
+    static char lastHero[LINE_MAX], lastPuppet[COOP_MAX_PLAYERS][LINE_MAX];
     Line l;
     int levels, actors;
     l.n = 0;
@@ -511,12 +592,11 @@ static void ReportHero(void)
         log_changed(&l, lastHero);
         return;
     }
-    if (g_puppet && (!ActorIsLoaded(world, g_puppet) || !Readable(g_puppet, PAWN_HEALTH_OFF + 4) ||
-                     *(void***)g_puppet != g_puppetTable)) {
+    if (g_puppet && !(ActorListed(world, g_puppet) && IsPuppet(g_puppet))) {
         g_puppet = NULL;
         log_write("[PUPPET] gone");
     }
-    BYTE* hero = FindHero(world, g_puppet, &levels, &actors);
+    BYTE* hero = FindHero(world, &levels, &actors);
     if (!hero || !Readable(hero, PAWN_HEALTH_OFF + 4)) {
         put(&l, hero ? "[WORLD] OLHero found but not readable" : "[WORLD] no OLHero");
         put(&l, ", levels=");  put_int(&l, levels);
@@ -526,7 +606,9 @@ static void ReportHero(void)
     }
     LogPawn("[HERO]", hero, lastHero);
     TestStep(hero);
-    if (g_puppet) LogPawn("[PUPPET]", g_puppet, lastPuppet);
+    if (g_puppet) LogPawn("[PUPPET]", g_puppet, lastPuppet[0]);
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+        if (ActorListed(world, (BYTE*)g_game.puppets[i])) LogPawn("[PUPPET]", (BYTE*)g_game.puppets[i], lastPuppet[i]);
 }
 
 // ================= UObject::ProcessEvent hook ============================================
@@ -536,7 +618,7 @@ typedef void (__fastcall *fn_ProcessEvent)(void* pObject, void* pFunction, void*
 static fn_ProcessEvent g_originalProcessEvent = NULL;
 static volatile long g_calls = 0;
 static volatile long g_reporting = 0;
-static DWORD g_lastReport = 0;
+static DWORD g_lastReport = 0, g_lastTick = 0;
 static int g_layoutOk = 0;
 
 static void CheckCloudSavesOff(void);
@@ -566,6 +648,10 @@ static void __fastcall Hook_ProcessEvent(void* pObject, void* pFunction, void* p
         if (n == 1 || now - g_lastReport >= REPORT_INTERVAL_MS) {
             Report();
             g_lastReport = now;
+        }
+        if (g_layoutOk && now != g_lastTick) {               /* the clock steps about every 16 ms */
+            g_lastTick = now;
+            CoopTick();
         }
         _InterlockedExchange(&g_reporting, 0);
     }

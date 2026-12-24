@@ -57,7 +57,7 @@ static int recv_wait(unsigned long long sock, void* buf, int cap, CoopNetAddress
 
 static void test_self_roundtrip(void)
 {
-    unsigned long long sock = coop_net_open(0);
+    unsigned long long sock = coop_net_open(LOOPBACK_IP, 0);
     CHECK(sock != COOP_NET_INVALID_SOCKET);
     if (sock == COOP_NET_INVALID_SOCKET) return;
 
@@ -88,8 +88,8 @@ static void test_self_roundtrip(void)
 
 static void test_two_socket_delivery(void)
 {
-    unsigned long long rx = coop_net_open(0);
-    unsigned long long tx = coop_net_open(0);
+    unsigned long long rx = coop_net_open(LOOPBACK_IP, 0);
+    unsigned long long tx = coop_net_open(LOOPBACK_IP, 0);
     CHECK(rx != COOP_NET_INVALID_SOCKET);
     CHECK(tx != COOP_NET_INVALID_SOCKET);
     if (rx == COOP_NET_INVALID_SOCKET || tx == COOP_NET_INVALID_SOCKET) {
@@ -127,7 +127,7 @@ static void test_two_socket_delivery(void)
 
 static void test_empty_returns_at_once(void)
 {
-    unsigned long long sock = coop_net_open(0);
+    unsigned long long sock = coop_net_open(LOOPBACK_IP, 0);
     CHECK(sock != COOP_NET_INVALID_SOCKET);
     unsigned char buf[64];
     DWORD start = GetTickCount();
@@ -140,7 +140,7 @@ static void test_empty_returns_at_once(void)
 // One bad datagram must not hide the good one behind it.
 static void test_bad_datagrams_are_skipped(void)
 {
-    unsigned long long rx = coop_net_open(0), tx = coop_net_open(0), dead = coop_net_open(0);
+    unsigned long long rx = coop_net_open(LOOPBACK_IP, 0), tx = coop_net_open(LOOPBACK_IP, 0), dead = coop_net_open(LOOPBACK_IP, 0);
     CoopNetAddress to = { LOOPBACK_IP, 0 }, gone = { LOOPBACK_IP, 0 };
     CHECK(coop_net_local_port(rx, &to.port) == 0);
     CHECK(coop_net_local_port(dead, &gone.port) == 0);

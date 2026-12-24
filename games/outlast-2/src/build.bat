@@ -5,7 +5,8 @@ echo [0/2] Using toolchain: %VCVARS%
 call "%VCVARS%" x64 || exit /b 1
 
 set SRC_DIR=%~dp0
-set OUT_DIR=%SRC_DIR%..\..\..\local\installs\instance1\Binaries\Win64
+rem Set OUT_DIR first to build somewhere else.
+if not defined OUT_DIR set OUT_DIR=%SRC_DIR%..\..\..\local\installs\instance1\Binaries\Win64
 
 rem cl emits .obj into the cwd: build from src\ so artifacts do not land in the caller's directory.
 pushd "%SRC_DIR%"
@@ -21,6 +22,7 @@ cl /nologo /O2 /LD /GS- /W3 ^
    "%SRC_DIR%coop_session.c" ^
    "%SRC_DIR%coop_relay.c" ^
    "%SRC_DIR%coop_interp.c" ^
+   "%SRC_DIR%coop_game.c" ^
    "%SRC_DIR%kernel32.lib" ^
    "%SRC_DIR%ws2_32.lib" ^
    /link /DEF:"%SRC_DIR%dinput8proxy.def" ^

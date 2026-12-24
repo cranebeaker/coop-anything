@@ -35,10 +35,10 @@ void coop_relay_init(CoopRelay* r, int is_host)
     coop_session_init(&r->session);
 }
 
-int coop_relay_host_start(CoopRelay* r, unsigned short bind_port)
+int coop_relay_host_start(CoopRelay* r, unsigned int bind_ip, unsigned short bind_port)
 {
     if (!r->is_host || r->started) return -1;
-    r->sock = coop_net_open(bind_port);
+    r->sock = coop_net_open(bind_ip, bind_port);
     if (r->sock == COOP_NET_INVALID_SOCKET)
         return -1;
     r->started = 1;
@@ -48,7 +48,8 @@ int coop_relay_host_start(CoopRelay* r, unsigned short bind_port)
 int coop_relay_client_start(CoopRelay* r, unsigned int host_ip, unsigned short host_port)
 {
     if (r->is_host || r->started) return -1;
-    r->sock = coop_net_open(0);
+    // A host on this PC is reached without opening a port to the network.
+    r->sock = coop_net_open((host_ip & 0xFF) == 127 ? host_ip : 0, 0);
     if (r->sock == COOP_NET_INVALID_SOCKET)
         return -1;
     r->host_addr.ip = host_ip;
