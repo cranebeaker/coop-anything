@@ -14,7 +14,7 @@ param(
   [int]$Height = 480,
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
-  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'enemy')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
+  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'revive', 'hunted', 'enemy')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
   [switch]$KeepRunning,
   [switch]$Pair,            # run a host and a client together, from two install folders
   [string]$SecondInstall = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance2'),
@@ -96,7 +96,7 @@ $copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } 
 
 # The map must come first: UE3 reads the first argument as the map to load.
 $gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash', '-FORCELOGFLUSH')   # the last one: the game's log is complete even when stopped
-$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; life = 'life passed'; enemy = 'enemy done: ignored first=1 chased=1 hits=[1-9]\d* .* drifted=0 hits by the copy=0 blocked=[1-9]\d* bad states refused=2 of 2 hidden while not listed=1|enemy pair (host|client) done'; anims = 'anims: (all steps shown|two copies)' }   # log line that proves each -Test
+$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair started'; life = 'life passed'; enemy = 'enemy done: ignored first=1 chased=1 hits=[1-9]\d* .* drifted=0 hits by the copy=0 blocked=[1-9]\d* bad states refused=2 of 2 hidden while not listed=1|enemy pair (host|client) done'; anims = 'anims: (all steps shown|two copies)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$' }   # log line that proves each -Test
 $failures = @()
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test

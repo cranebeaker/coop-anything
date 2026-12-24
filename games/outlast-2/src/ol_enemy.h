@@ -747,8 +747,10 @@ static void EnemyTest(BYTE* hero, BYTE** puppet, DWORD elapsed)
     if (elapsed - logMs >= 500) { logMs = elapsed; LogEnemy(pawn, hero, *puppet); LogAnimations(pawn, lastAnim); }
 }
 
-// The same with -Pair. The client stands in the way of the enemy, is hunted and hit there, and
-// goes far away; then the host's hero stands in front of it and must be hunted in turn.
+// The same with -Pair. The client stands in the way of the enemy and is hunted and hit until it
+// is down. Then the enemy must leave it alone and hit the host's hero, who steps in front of it.
+static CoopRevive g_revive;                                  /* ol_revive.h */
+static void SetHealth(BYTE* hero, int health);
 static void EnemyPairTest(BYTE* hero, DWORD elapsed)
 {
     static DWORD logMs = 0;
@@ -788,25 +790,21 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
         }
         *(DWORD*)(pawn + ENEMY_CONFIG_OFF) &= ~(DWORD)ENEMY_IGNORES_PLAYER;   /* set by the story here, see EnemyTest */
         if (puppet && target == puppet && bot[BOT_ACTIVITY_OFF] == 5) hunted = 1;
-        static DWORD downSince = 0;                          /* the first 5 s it counts as down: must be left alone */
+        static DWORD downSince = 0;                          /* the client is down: must be left alone, though it is the nearest */
         static int spared = 1;
-        if (puppet) {
-            if (!downSince) { downSince = elapsed; log_write("[TEST] the client counts as down"); }
-            DWORD* flags = (DWORD*)(puppet + HERO_FLAGS_OFF);
-            if (elapsed - downSince < 5000) { *flags |= HERO_IS_GHOST; if (elapsed - downSince > 200 && target == puppet) spared = 0; }
-            else if (*flags & HERO_IS_GHOST) { *flags &= ~HERO_IS_GHOST; log_write("[TEST] the client is up again"); }
+        if (puppet && coop_revive_peer_down(&g_revive, 1)) {
+            if (!downSince) { downSince = elapsed; log_write("[TEST] the client is down"); }
+            if (elapsed - downSince > 200 && target == puppet) spared = 0;
         }
-        float away = 0.0f;
-        if (puppet) away = ((FVec*)(puppet + ACTOR_LOCATION_OFF))->x - at->x;
-        if (g_forgotten && !wasAttacked && (away > 1500.0f || away < -1500.0f)) {
+        if (g_forgotten && !wasAttacked && downSince && elapsed - downSince > 3000) {
             wasAttacked = 1;
             spot = *at; spot.x += fwd->x * 250.0f; spot.y += fwd->y * 250.0f;
             MovePuppet(hero, &spot, &face);
-            log_write("[TEST] the client is away; the host's hero stands in front of the enemy");
+            log_write("[TEST] the host's hero stands in front of the enemy");
         }
         if (wasAttacked && !done && target == hero && hunted && spared && *(int*)(hero + PAWN_HEALTH_OFF) < 100) {
             done = 1;
-            put(&l, "[TEST] enemy pair host done: spared the client while down, then hunted it, hits sent="); put_int(&l, g_hitsSent);
+            put(&l, "[TEST] enemy pair host done: hunted the client, spared it while down, hits sent="); put_int(&l, g_hitsSent);
             put(&l, ", then hit the host");
             log_line(&l);
         }
@@ -816,6 +814,7 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
 
     if (!IsCopy(bot)) return;                                /* nothing from the host yet */
     int now = *(int*)(hero + PAWN_HEALTH_OFF);
+    if (now <= 0) return;                                    /* dead: the test is over */
     if (!health) {
         health = now; last = *at;
         spot = *at; spot.x += fwd->x * 300.0f; spot.y += fwd->y * 300.0f;
@@ -824,18 +823,18 @@ static void EnemyPairTest(BYTE* hero, DWORD elapsed)
     if (now < health) health = now;
     static DWORD stoodMs = 0;
     if (!stoodMs) stoodMs = elapsed;
-    if (!g_hitsTaken && elapsed - stoodMs > 6000) {          /* it walked past: stand in its way again */
+    if (g_revive.me.state == COOP_REVIVE_UP && elapsed - stoodMs > 6000) {          /* it walked past: stand in its way again */
         stoodMs = elapsed;
         spot = *at; spot.x += fwd->x * 300.0f; spot.y += fwd->y * 300.0f;
     }
     float x = at->x - last.x, y = at->y - last.y;
     if (x * x + y * y > 400.0f) { moved += 20.0f; last = *at; }   /* counts whole steps of 20 */
-    if (g_hitsTaken && !wasAttacked && elapsed > logMs + 400) { wasAttacked = 1; spot.x += 3000.0f; log_write("[TEST] the client's hero goes away"); }
+    if (g_hitsTaken && !wasAttacked) { wasAttacked = 1; SetHealth(hero, 10); log_write("[TEST] the client's hero is weak now"); }
     hero[ACTOR_PHYSICS_OFF] = 0;
     MovePuppet(hero, &spot, &face);
-    if (!done && g_hitsTaken && health < 100 && g_copyHitsBlocked && moved >= 200.0f) {
+    if (!done && g_hitsTaken > 1 && g_revive.me.state == COOP_REVIVE_DOWN && g_copyHitsBlocked && moved >= 200.0f) {
         done = 1;
-        put(&l, "[TEST] enemy pair client done: the copy moved="); put_int(&l, (int)moved);
+        put(&l, "[TEST] enemy pair client done: down by an enemy of the host, the copy moved="); put_int(&l, (int)moved);
         put(&l, " hits received=");   put_int(&l, g_hitsTaken);
         put(&l, " lowest health=");   put_int(&l, health);
         put(&l, " hits by the copy itself blocked="); put_int(&l, g_copyHitsBlocked);

@@ -1091,4 +1091,39 @@ All OBSERVED on one PC, client started with `-ClientPort` pointing at the relay,
 - `bad_wifi` with the life test: every client check passed. The host failed one check, that a quitting player is gone at
   once: it took 2 s. DERIVED: the single LEAVE packet was lost and the silence timeout did the job, as designed.
 - 12 two-copy starts in a row without the relay: both puppets every time. The start without a hero was not seen again.
-Not tested this way yet: doors, story, enemies, reviving.
+- `bad_wifi` with the revive test: a player went down and was revived 6 s later; then everyone down, both dead at once, both respawned.
+Not tested this way yet: doors, story, enemies.
+
+### 16.11 Reviving a downed player (src/coop_revive.c, src/ol_revive.h, 2026-12-24)
+
+With a living friend connected, damage that would kill puts the hero down for 30 s instead. The friend holds use or crouch
+within about 150 units for 4 s. Nobody left standing = normal death at once. Tests: `-Test revive` (one copy or `-Pair`), `-Test hunted`.
+
+OBSERVED: down instead of dead, crouched, letting go starts over, up after 4 s, walks again, dies when the time is up
+(3 s test timer), respawned; the same between two copies; a real enemy's hit puts the hero down and it is then left alone.
+Not checked in the game: the full 30 s, a disconnect or map change while down (rules tests only), running out of air.
+Known: bleeding goes on after a revive, and holding use near a door may also work the door.
+
+DERIVED (disassembly) unless marked.
+- Every hero death ends in 0xEE87F0 (hero, killer, flag). Damage (0xEE5220) only lowers PreciseHealth (+0x7F58);
+  the hero update 0xEE6E10 sees 0 and calls 0xEE87F0, returning to 0xEE7454. That return address marks a death a friend can prevent.
+- Never prevented, told apart by coming from another caller: the falling timer (0xE84839, 0xE848D0), falling too far
+  (0xEF4D8A, 0xEF4DDF), kill volumes (0xECAF6F), the end of a killing animation (0xEE87C4), drowning and hidden moves
+  (0xE72AB5, 0xE72DC5), deaths ordered by the level script (0xD80D73).
+- Also never prevented: lethal damage of type 6 (EDTP_Scripted; the game's "wrong checkpoint" kill 0xFCA250 uses it) or
+  8 (EDTP_OutOfAir). NativeTakeDamage passes an entry of the effects manager's table (+0x12D0, 0x20 bytes per type), so the
+  address tells the type. These also kill a player who is already down. Damage from Kismet (0xD80B70) and falls
+  (0xFE6D20) call 0xEE5220 directly; those can be survived with a friend's help.
+- Also never prevented: running out of health during a death move (0xEE81F0: 58, 97, 113, 121, 122, 124, 126, 129), or
+  while held or where a friend cannot reach (ladder, ledge, squeeze, locker, cinematic, bed, struggle, grab, death grip,
+  barrel, wardrobe, beam, under water, river, paired walk, swimming).
+- An enemy whose next hit would kill asks CanBeFatalitized (vtable slot 468, 0xEA47D0) and then plays a killing animation.
+  While a friend can help the answer is no, so it hits as usual. Death grips and multi-kills do not ask.
+- To force a crouch the game sets bForcedCrouch (hero+0x68CC, 0x8000) and both pawn bits itself (pawn+0x290 |= 0x18:
+  bWantsToCrouch, bIsCrouched), at 0xE95179, 0xEA5D48, 0xEEEC58, 0xFE69F4. OBSERVED: bForcedCrouch with only
+  bWantsToCrouch, with or without bDuck (controller+0x468), leaves the hero standing.
+- A stored status (catch_up = 1) is ignored and a slot is forgotten when its player disappears, so a new player does not
+  inherit "down" from the last one. Every player repeats their own status every 3 s (1 s while it matters).
+- bIsGhost (hero+0x68CC, 0x100000) makes enemies ignore the hero.
+- One line of text: 0xF0E920 (hud, type 3, priority 0, FString*, seconds). OBSERVED on screen; it goes away by itself.
+  OBSERVED: ShowSubtitle (0xF2E9D0) showed nothing; DERIVED: the HUD update overwrites it every frame.

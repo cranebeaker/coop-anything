@@ -6,6 +6,7 @@
 #include "win_min.h"
 #include "coop_game.h"
 #include "coop_config.h"
+#include "coop_revive.h"
 
 long _InterlockedIncrement(long volatile*);
 long _InterlockedExchange(long volatile*, long);
@@ -628,6 +629,9 @@ static CoopGame g_game;
 static void ReadPose(const BYTE* hero, CoopPlayerState* out);         /* ol_anim.h */
 static void ApplyPose(BYTE* puppet, const CoopPlayerState* s);
 static void ForgetPose(const BYTE* puppet);
+static void ReviveTick(void);                                         /* ol_revive.h */
+static void ReviveReadPose(CoopPlayerState* out);
+static void ReviveReceive(const CoopWorldEvent* ev, int catch_up);
 
 static unsigned int GameNow(void* user) { return GetTickCount(); }
 static void GameLog(void* user, const char* line) { log_write(line); }
@@ -664,6 +668,7 @@ static int GameReadHero(void* user, CoopPlayerState* out)
     if (IsDead(hero)) out->flags |= COOP_FLAG_DEAD;
     if (*(const DWORD*)(hero + PAWN_FLAGS_OFF) & PAWN_CROUCHED) out->flags |= COOP_FLAG_CROUCH;
     ReadPose(hero, out);
+    ReviveReadPose(out);
     return 1;
 }
 
@@ -704,11 +709,17 @@ static void GameRemovePuppet(void* user, void* puppet)
     DestroyPuppet((BYTE*)puppet);
 }
 
+static int GameApply(void* user, const CoopWorldEvent* ev, int catch_up)
+{
+    if (ev->kind == COOP_EVENT_REVIVE) ReviveReceive(ev, catch_up);
+    return 1;
+}
+
 // 0 = the engine is mid-way through its frame; call again.
 static int CoopTick(void)
 {
     static const CoopGameCalls calls = { NULL, GameNow, GameLog, GameReadHero, GameSpawnPuppet, GameMovePuppet, GameRemovePuppet,
-                                         NULL, GameReadEnemies, GameEnemies, GameMessage };
+                                         GameApply, GameReadEnemies, GameEnemies, GameMessage };
     static int asked = 0;
     const BYTE* world = World();
     if (Readable(world, UWORLD_TICK_GROUP_OFF + 4) && WorldIsBusy(world)) return 0;
@@ -720,6 +731,7 @@ static int CoopTick(void)
     }
     if (g_game.relay.started && g_game.relay.is_host) EnemiesHostTick();
     coop_game_tick(&g_game);
+    ReviveTick();
     return 1;
 }
 
@@ -732,6 +744,8 @@ static int CoopTick(void)
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 //   anims   a second OLHero goes through every state a player can be in, see ol_anim.h
 //   life    two copies: the client destroys its puppet, dies, reloads and changes map; the host watches
+//   revive  the hero goes down, is revived, and dies when nobody comes; alone or with two copies, see ol_revive.h
+//   hunted  a real enemy attacks a weak hero whose friend is near; needs a map with an enemy
 #include "ol_life.h"
 #define PHYS_WALKING 1
 #define PHYS_FALLING 2
@@ -747,7 +761,11 @@ static void TakeScreenshot(BYTE* hero)
     log_write("[TEST] screenshot requested");                /* the result string leaks; tests only */
 }
 
+static void* PrepareHook(DWORD rva, const BYTE* prologue, int size);
+static void ActivateHook(DWORD rva, int size, const void* detour);
+
 #include "ol_anim.h"
+#include "ol_revive.h"
 
 static void TestStep(BYTE* hero)
 {
@@ -783,6 +801,7 @@ static void TestStep(BYTE* hero)
         if (StrEq(test, "life")) return;
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
         if (StrEq(test, "anims") && AnimPair()) { log_write("[TEST] anims: two copies"); return; }
+        if ((StrEq(test, "revive") && AnimPair()) || StrEq(test, "hunted")) return;
         log_write("[TEST] spawning a second OLHero");
         g_puppet = SpawnPuppet(hero, &home, (FRot*)(hero + ACTOR_ROTATION_OFF));
         put(&l, "[TEST] spawn returned 0x"); put_hex(&l, (uintptr_t)g_puppet, 16);
@@ -794,6 +813,12 @@ static void TestStep(BYTE* hero)
 
     if (StrEq(test, "life")) { LifeTest(hero, now - since); return; }
     if (StrEq(test, "anims") && AnimPair()) { AnimPairTest(hero, &home, now - since); return; }
+    if (StrEq(test, "hunted")) { HuntedTest(hero, now - since); return; }
+    if (StrEq(test, "revive")) {
+        if (AnimPair()) RevivePairTest(hero, now - since);
+        else            ReviveAloneTest(hero, g_puppet, &home, now - since);
+        return;
+    }
     int pair = StrEq(test, "pair");
     if (StrEq(test, "enemy")) {
         if (AnimPair()) EnemyPairTest(hero, now - since);
@@ -1102,6 +1127,7 @@ static void InstallHooks(void)
     log_write("[HOOK] UObject::ProcessEvent hooked");
     g_originalEngineExit = (fn_EngineExit)PrepareHook(ENGINE_EXIT_RVA, kEngineExitPrologue, sizeof(kEngineExitPrologue));
     if (g_originalEngineExit) ActivateHook(ENGINE_EXIT_RVA, sizeof(kEngineExitPrologue), (const void*)&Hook_EngineExit);
+    InstallReviveHooks();
     if (InstallEnemyHooks()) log_write("[HOOK] enemy functions hooked");
 }
 
