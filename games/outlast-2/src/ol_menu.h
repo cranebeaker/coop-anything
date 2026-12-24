@@ -249,7 +249,7 @@ static void MenuRow(WORD rows[][MENU_TEXT], int action, const char* a, const cha
 static const char* MenuNetwork(const char* ip)               /* which kind of network an address of this PC is on */
 {
     if (ip[0] == '2' && ip[1] == '6' && ip[2] == '.') return "  (Radmin VPN)";
-    if (ip[0] == '1' && ip[1] == '0' && ip[2] == '0' && ip[3] == '.') return "  (Tailscale)";
+    if (ip[0] == '1' && ip[1] == '0' && ip[2] == '0' && ip[3] == '.' && ip[4] != '.' && ip[5] != '.' && ip[5]) return "  (Tailscale)";
     if ((ip[0] == '1' && ip[1] == '9' && ip[2] == '2' && ip[3] == '.') || (ip[0] == '1' && ip[1] == '0' && ip[2] == '.')) return "  (home network)";
     return "";
 }
@@ -372,14 +372,8 @@ static void MenuPaste(void)
 static void MenuCopyInvite(void)
 {
     char text[128], address[16], password[COOP_PASSWORD_MAX + 1];
-    if (g_game.relay.started) {                              /* what is really in use */
-        if (!GetEnvironmentVariableA("COOP_ADDRESS", address, sizeof(address))) address[0] = '\0';
-        if (!GetEnvironmentVariableA("COOP_PASSWORD", password, sizeof(password))) password[0] = '\0';
-    } else {
-        address[0] = password[0] = '\0';
-        if (g_menu.ownCount) str_cat(address, g_menu.own[g_menu.ownPick], sizeof(address));
-        str_cat(password, g_menu.hostPassword, sizeof(password));
-    }
+    if (!GetEnvironmentVariableA("COOP_ADDRESS", address, sizeof(address))) address[0] = '\0';   /* what is really in use */
+    if (!GetEnvironmentVariableA("COOP_PASSWORD", password, sizeof(password))) password[0] = '\0';
     MenuNote(coop_invite_write(text, sizeof(text), address, g_menu.port, password) && MenuCopy(text) ? "Invite copied, now send it to your friends" : "Could not copy the invite");
 }
 
@@ -461,7 +455,7 @@ static void MenuDo(int action)
         break;
     case DO_ADDRESS:
         if (g_menu.page == PAGE_HOST) { if (g_menu.ownCount) g_menu.ownPick = (g_menu.ownPick + 1) % g_menu.ownCount; }
-        else { g_menu.editing = DO_ADDRESS; memcpy(g_menu.port, "27777", 6); }   /* a port from an old invite is not this friend's */
+        else g_menu.editing = DO_ADDRESS;
         break;
     case DO_PASSWORD: g_menu.editing = DO_PASSWORD; break;
     case DO_COPY:  MenuCopyInvite(); break;
@@ -497,12 +491,23 @@ static void MenuType(const char* key)
     char c = MenuChar(key);
     g_menu.dirty = MENU_NEW;
     if (StrEq(key, "Enter") || StrEq(key, "Escape") || StrEq(key, "Tab")) { g_menu.editing = 0; return; }
-    if (StrEq(key, "BackSpace")) { if (n) text[n - 1] = '\0'; return; }
+    if (StrEq(key, "BackSpace")) {
+        if (n) text[n - 1] = '\0';
+        if (n && address) memcpy(g_menu.port, "27777", 6);   /* a port from an old invite is not this friend's */
+        return;
+    }
     if (g_menu.ctrl) {
         char pasted[128];
         int from = 0;
         if (!StrEq(key, "V") && !StrEq(key, "v")) return;
         MenuReadClipboard(pasted, sizeof(pasted));
+        if (address) {                                       /* a whole invite, or an address alone */
+            char ip[16], port[6], password[COOP_PASSWORD_MAX + 1];
+            if (!coop_invite_read(pasted, ip, port, password)) return;
+            memcpy(g_menu.address, ip, sizeof(ip)); memcpy(g_menu.port, port, sizeof(port));
+            if (password[0]) memcpy(g_menu.password, password, sizeof(password));
+            return;
+        }
         while (pasted[from] == ' ') from++;
         for (n = 0; n < max && pasted[from + n] > ' ' && pasted[from + n] < 0x7F; n++) text[n] = pasted[from + n];
         text[n] = '\0';
@@ -511,6 +516,7 @@ static void MenuType(const char* key)
     if (!c || n >= max || (address && c != '.' && (c < '0' || c > '9'))) return;
     text[n] = c;
     text[n + 1] = '\0';
+    if (address) memcpy(g_menu.port, "27777", 6);
 }
 
 // Called for every script event. Returns 1 when it was ours and the game must not see it.
