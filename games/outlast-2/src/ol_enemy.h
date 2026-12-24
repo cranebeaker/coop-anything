@@ -416,14 +416,14 @@ again:
 }
 
 // ----- state -----------------------------------------------------------------------------
-// Host: the state of every enemy here. Returns how many were stored.
+// Host: the state of every enemy to be seen here. Returns how many were stored.
 static int EnemiesRead(CoopEnemy* out, int cap)
 {
     int n = 0;
     ListEnemies();
     for (int i = 0; i < ENEMY_MAX && n < cap; i++) {
         const BYTE* pawn = g_enemies[i].pawn;
-        if (!pawn) continue;
+        if (!pawn || *(const DWORD*)(pawn + ACTOR_FLAGS1_OFF) & ACTOR_HIDDEN) continue;   /* put aside here: the guests hide theirs */
         CoopEnemy* s = &out[n++];
         memset(s, 0, sizeof(*s));
         s->id = g_enemies[i].id;
