@@ -88,25 +88,28 @@ int coop_session_relay_targets(const CoopSession* s, int sender_slot,
     return n;
 }
 
-int coop_session_update_state(CoopSession* s, int slot, const CoopPlayerState* state)
+int coop_session_update_state(CoopSession* s, int slot, const CoopPlayerState* state, unsigned int now_ms)
 {
     if (slot < 0 || slot >= COOP_SESSION_MAX || !state) return -1;
     if (!s->players[slot].active) return -1;
     CoopSessionPlayer* p = &s->players[slot];
-    if (p->has_state && (int)(state->hdr.seq - p->state.hdr.seq) <= 0) return -1;
+    if (p->has_state && (int)(state->hdr.seq - p->state.hdr.seq) <= 0 &&
+        now_ms - p->state_ms < COOP_STATE_STALE_MS) return -1;
     p->state = *state;
+    p->state_ms = now_ms;
     p->has_state = 1;
     return 0;
 }
 
 int coop_session_snapshot(const CoopSession* s, int exclude_slot,
-                          CoopPlayerState* out, int max)
+                          unsigned int now_ms, CoopPlayerState* out, int max)
 {
     if (!out || max <= 0) return 0;
     int n = 0;
     for (int i = 0; i < COOP_SESSION_MAX && n < max; i++) {
         if (i == exclude_slot) continue;
         if (!s->players[i].active || !s->players[i].has_state) continue;
+        if (now_ms - s->players[i].state_ms >= COOP_STATE_STALE_MS) continue;
         out[n++] = s->players[i].state;
     }
     return n;

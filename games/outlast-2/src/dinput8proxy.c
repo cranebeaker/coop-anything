@@ -135,6 +135,7 @@ static int IsTestRun(void)
 #define GWORLD_RVA            0x0219C390   /* UWorld* */
 #define FNAME_INDEX_OFF       0x08         /* bit 0 set = wide string */
 #define FNAME_STR_OFF         0x14
+#define UOBJECT_OUTER_OFF     0x48
 #define UOBJECT_NAME_OFF      0x50         /* FName index */
 #define UOBJECT_CLASS_OFF     0x58
 #define UWORLD_LEVELS_OFF     0x78         /* TArray<ULevel*>, includes streamed sublevels */
@@ -645,6 +646,9 @@ static int GameReadHero(void* user, CoopPlayerState* out)
     if (*(const int*)(hero + PAWN_HEALTH_OFF) <= 0) out->flags |= COOP_FLAG_DEAD;
     if (*(const DWORD*)(hero + PAWN_FLAGS_OFF) & PAWN_CROUCHED) out->flags |= COOP_FLAG_CROUCH;
     ReadPose(hero, out);
+    /* The world's outer object is the map's package, so its name is the same on every PC. */
+    char map[64];
+    if (ObjName(*(void**)(World() + UOBJECT_OUTER_OFF), map, sizeof(map))) out->level = coop_hash(map, (int)str_len(map));
     return 1;
 }
 

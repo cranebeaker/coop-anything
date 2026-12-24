@@ -3,9 +3,10 @@
 
 #define MAX_FILE  1024
 #define MAX_VALUE 64
-#define KEYS      3
-static const char* const kKeys[KEYS] = { "role", "address", "port" };
-static const char* const kVars[KEYS] = { "COOP_ROLE", "COOP_ADDRESS", "COOP_PORT" };
+#define KEYS      4
+#define NEEDED    3 // the first ones
+static const char* const kKeys[KEYS] = { "role", "address", "port", "password" };
+static const char* const kVars[KEYS] = { "COOP_ROLE", "COOP_ADDRESS", "COOP_PORT", "COOP_PASSWORD" };
 
 static int is_blank(char c) { return c == ' ' || c == '\t'; }
 
@@ -67,8 +68,8 @@ const char* coop_config_load(const char* path)
         if (!parse_line(line, s, values)) return "[COOP ERROR] outlast2_coop.ini has a line that is not understood";
         if (s < end) s++;
     }
-    for (int k = 0; k < KEYS; k++)
+    for (int k = 0; k < NEEDED; k++)
         if (!values[k][0]) return "[COOP ERROR] outlast2_coop.ini needs role, address and port";
-    for (int k = 0; k < KEYS; k++) SetEnvironmentVariableA(kVars[k], values[k]);
+    for (int k = 0; k < KEYS; k++) SetEnvironmentVariableA(kVars[k], values[k][0] ? values[k] : NULL);
     return NULL;
 }

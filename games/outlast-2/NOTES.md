@@ -191,8 +191,7 @@ OpenOL (Outlast 1) host-authoritative puppet model. Packet definitions live in
 - **Client autonomous:** local pawn physics, camera, stamina; broadcasts own state at
   20–30 Hz (`COOP_TICK_RATE = 25 Hz`) over unreliable UDP; receives relayed state for
   remote puppets and host-authored world state.
-- **Reliable channels: designed, not built.** `WORLD_EVENT`, `LEVEL_BARRIER` and `ENEMY_STATE`
-  need retransmission until acknowledged; today a lost one is gone. Only `JOIN` repeats (§7.10).
+- **Reliable:** world events (doors, story flags, checkpoints), see §7.12. Enemy state is not built.
 
 ### 7.2 Puppet state schema (`CoopPlayerState`)
 
@@ -212,10 +211,9 @@ Interpolation: hold 100–150 ms of buffered state, interpolate pos/vel, snap ro
 ### 7.3 Relay packet design
 
 - Header: `magic ('OL' 0x4F4C)` + `version` + `type` + `seq` (all little-endian, packed).
-- Types: `0x01 PLAYER_STATE` (unreliable, 25 Hz), `0x02 WORLD_EVENT` (reliable),
-  `0x03 LEVEL_BARRIER` (host → clients, ack; level streaming gate), `0x04 ENEMY_STATE`
-  (reliable, host → clients), `0x05 JOIN` (repeated at 1 Hz, doubles as keep-alive),
-  `0x06 JOIN_ACK` (slot or "full"). Protocol version 2 since §7.10.
+- Types: `0x01 PLAYER_STATE` (unreliable, 25 Hz), `0x02 WORLD_EVENT` (reliable, §7.12),
+  `0x03 EVENT_ACK`, `0x04 ENEMY_STATE` (not used yet), `0x05 JOIN` (repeated at 1 Hz, doubles
+  as keep-alive), `0x06 JOIN_ACK` (slot or "full"), `0x07 LEAVE`. Protocol version 3 since §7.12.
 - Transport: single UDP socket to relay (OpenOL-Relay pattern) or direct Steam
   P2P/Spacewar relay (per `playbook/networking-steam-spacewar.md`).
 
@@ -347,8 +345,8 @@ the fix is removed:
   session is the host plus 7 clients.
 - Also: clock wraparound, senders above 80 Hz, reordered states on the host, restart after stop.
 
-Still open: no resend for world events, level barriers or enemy state; no room password (fine on
-a private VPN, not on the open internet); never run over a real network or inside the game.
+Still open: no resend for world events, level barriers or enemy state; no room password (events and
+password came later: §7.12, §7.13); never run over a real network or inside the game.
 
 `tests/run.bat` now builds with `/O2` like the DLL. Result: **PASS, 32 groups** (protocol 4, UDP 4,
 session 5, relay 10, interpolation 9).
@@ -357,21 +355,68 @@ session 5, relay 10, interpolation 9).
 
 `src/coop_game.c` joins the relay and interpolation to the game through six callbacks, and
 `dinput8proxy.c` implements them (find the hero, spawn, move and destroy a puppet). It ticks from
-the ProcessEvent hook, at most once per 16 ms clock step. Set all three to turn it on:
+the ProcessEvent hook, at most once per 16 ms clock step. Set the first three to turn it on:
 
 | Variable | Host | Client |
 |---|---|---|
 | `COOP_ROLE` | `host` | `client` |
 | `COOP_ADDRESS` | own address to listen on (`0.0.0.0` = every adapter) | the host's IPv4 address |
 | `COOP_PORT` | UDP port | the same port |
+| `COOP_PASSWORD` | optional, up to 63 characters (§7.13) | the same |
 
-- A puppet is removed after 2 s without states. There is no "leave" packet; a quit, a crash and a
-  level load all look like silence.
-- States carry no level id, so two players in different levels see misplaced puppets.
+- A puppet is removed after 2 s without states (crash, level load), or at once on a `LEAVE` (§7.12).
 - Only position, velocity, yaw, pitch, crouched and "dead" are sent.
 
 `tests/coop_game_test.c` runs a host and a client over loopback with fake games. `tests/run.bat`:
 **PASS, 37 groups**. Two real copies: §16.4. NOT TESTED: `DestroyActor` on a puppet.
+
+### 7.12 Reliable world events, leaving, level id (2026-12-24)
+
+`src/coop_events.c` holds what changed; `coop_relay.c` delivers it. The game code uses one call,
+`coop_game_send_event`, and one callback, `apply` (`coop_game.h`).
+
+- Kinds: door (id from `coop_door_id(DoorGuid)`, open ratio, locked, broken and which way), story
+  flag (list index, on/off), checkpoint (list index).
+- Every packet repeats all unacknowledged events (up to 16), so any packet that arrives repairs
+  the loss before it. Each player gets each event once, in order, except its own.
+- If two players change the same thing at once, the host's order wins, and a player whose change
+  was made without seeing the other's gets its own back so that all copies agree.
+- Late joiners, and players more than 256 events behind, get the current state (`catch_up` = 1)
+  instead of the history. Live events only start after that, so no checkpoint is skipped live.
+- `apply` may answer "not now" (loading): the event is offered again and later ones wait.
+- Player states carry a level id (hash of the map's name). Puppets show only in the same level.
+
+`tests/coop_events_test.c`: a host and three clients behind proxies that drop, duplicate, delay and
+reorder packets (up to 25% loss each way).
+
+NOT TESTED in the game: the level id, and world events (no door, story or checkpoint code yet).
+Limits: an event whose ack was lost just before a dropped connection can arrive twice after the
+reconnect. The state table holds 512 different things; changes beyond that reach connected
+players but not late joiners.
+
+### 7.13 Session password and review fixes (2026-12-24)
+
+Password (`src/coop_auth.c`, Windows' own cryptography): the host answers a JOIN with a challenge
+made for that address and session. The client returns HMAC-SHA256 over the challenge and its nonce,
+with a key made from the password (PBKDF2, 100,000 rounds). A wrong one logs `wrong password`.
+
+- Protects against: strangers joining, reading the password off the network, and using a recorded
+  JOIN from another address or in a later session.
+- Does NOT protect against: guessing a short password offline from recorded traffic, or forging
+  packets from a player's address, because nothing after the JOIN is encrypted or signed. The client
+  gets no proof of who the host is. A VPN covers these. The settings file holds it in plain text.
+
+Fixed after a review, each with a test that fails without the fix:
+
+- A client dropped a live host when only the JOIN answers were lost. Any host packet counts now.
+- A player whose packet numbers restarted stayed frozen for good; now for at most 2 s.
+- Positions are limited to +/-262144 and speed to 5000 per axis; extrapolation stays in the world.
+  The sender slows a faster hero down to the limit instead of being ignored.
+- A puppet stands still when packets stop, instead of walking on the spot.
+- A puppet the game destroys comes back after 1 s, not on the next frame.
+- Joining players no longer get states older than 2 s, and a client never shows its own puppet.
+
+`tests/run.bat`: **PASS, 55 groups**. The password was NOT TESTED in the game or between two PCs.
 
 ---
 

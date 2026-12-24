@@ -52,6 +52,10 @@ try {
   }
   Setup '-Action', 'install', '-GameDir', $game, '-Role', 'client', '-Address', '1.2.3.4', '-Port', '65536'
   Check 'port 65536 refused, nothing changed' ($code -eq 1 -and (Get-State $game) -eq $state)
+  foreach ($p in 'two words', ('x' * 64), ('p' + [char]0xE4)) {
+    Setup '-Action', 'install', '-GameDir', $game, '-Role', 'client', '-Address', '1.2.3.4', '-Password', $p
+    Check "password of $($p.Length) characters refused, nothing changed" ($code -eq 1 -and $out -match 'password' -and (Get-State $game) -eq $state)
+  }
 
   Write-Text "$bin\outlast2_coop.log" 'log'
   $state = Get-State $game
@@ -88,14 +92,14 @@ try {
   Check 'finds the game in a second Steam library' ($code -eq 0 -and (Test-Path -LiteralPath "$found\Binaries\Win64\dinput8.dll"))
 
   # The questions, answered through standard input.
-  $out = ("2`ny`n100.64.0.9`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String); $code = $LASTEXITCODE
-  Check 'menu: join a friend' ($code -eq 0 -and $out -match 'You will join:  100\.64\.0\.9' -and [IO.File]::ReadAllText("$bin\outlast2_coop.ini") -match 'role=client')
+  $out = ("2`ny`n100.64.0.9`nS3cret#=`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String); $code = $LASTEXITCODE
+  Check 'menu: join a friend' ($code -eq 0 -and $out -match 'You will join:  100\.64\.0\.9' -and [IO.File]::ReadAllText("$bin\outlast2_coop.ini") -match 'role=client[\s\S]*\r\npassword=S3cret#=\r\n$')
   $out = ("3`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String)
   Check 'menu: remove' ((Get-State $game) -eq $clean)
   $out = ("1`nn`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String)
   Check 'menu: answering no changes nothing' ($out -match 'Nothing changed' -and (Get-State $game) -eq $clean)
-  $out = ("1`ny`n1`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String); $code = $LASTEXITCODE
-  Check 'menu: host picks a listed address' ($code -eq 0 -and $out -match 'Tell your friend this address:  \d+\.\d+\.\d+\.\d+' -and [IO.File]::ReadAllText("$bin\outlast2_coop.ini") -match 'role=host')
+  $out = ("1`ny`n1`n`n" | & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\setup.ps1" -GameDir $game | Out-String); $code = $LASTEXITCODE
+  Check 'menu: host picks a listed address' ($code -eq 0 -and $out -match 'Tell your friend this address:  \d+\.\d+\.\d+\.\d+' -and [IO.File]::ReadAllText("$bin\outlast2_coop.ini") -match 'role=host' -and [IO.File]::ReadAllText("$bin\outlast2_coop.ini") -notmatch 'password' -and $out -match 'no password')
   [IO.File]::Delete("$pkg\dinput8.dll")
   Setup '-Action', 'install', '-GameDir', $game, '-Role', 'host', '-Address', '1.2.3.4'
   Check 'half-unzipped download: refused' ($code -eq 1 -and $out -match 'Unzip')

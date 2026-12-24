@@ -23,6 +23,7 @@ static void clear_vars(void)
     SetEnvironmentVariableA("COOP_ROLE", NULL);
     SetEnvironmentVariableA("COOP_ADDRESS", NULL);
     SetEnvironmentVariableA("COOP_PORT", NULL);
+    SetEnvironmentVariableA("COOP_PASSWORD", NULL);
 }
 
 static void write_file(const char* s, DWORD n)
@@ -53,14 +54,16 @@ static void test_good(void)
     for (int i = 0; i < (int)(sizeof(good) / sizeof(good[0])); i++) {
         CHECK(load(good[i]) == NULL);
         CHECK(var_is("COOP_ROLE", "host") && var_is("COOP_ADDRESS", "100.64.0.1") && var_is("COOP_PORT", "27777"));
+        CHECK(var_is("COOP_PASSWORD", NULL));
     }
+    CHECK(load(GOOD "password=#a=b;\n") == NULL && var_is("COOP_PASSWORD", "#a=b;") && var_is("COOP_ROLE", "host"));
 }
 
 static void test_bad(void)
 {
     static const char* const bad[] = {
         "", "role=host\naddress=100.64.0.1\n", "address=100.64.0.1\nport=27777\n",  // something missing
-        GOOD "role=client\n", GOOD "port=27777\n",                                  // given twice
+        GOOD "role=client\n", GOOD "port=27777\n", GOOD "password=a\npassword=b\n", GOOD "password=\n",                                 // given twice
         GOOD "colour=red\n", GOOD "nonsense\n", GOOD "=x\n", GOOD "rol=host\n",     // unknown
         "roles=host\naddress=100.64.0.1\nport=27777\n",
         "role=\naddress=100.64.0.1\nport=27777\n", "Role=host\naddress=100.64.0.1\nport=27777\n",

@@ -32,8 +32,9 @@ On the same home network you need nothing more. Otherwise both players need to b
 example Tailscale or Radmin VPN. Pick one, install it yourselves, connect both PCs, then run the setup and
 choose the VPN's address. The setup installs no VPN and changes no firewall or router settings.
 
-There is no password yet. Anyone who can reach the host's address on UDP port 27777 can join, so use a
-network you trust and do not forward the port on your router.
+The host can choose a password in the setup. Pick a long one that you use nowhere else: it is stored
+as plain text in `outlast2_coop.ini`. It keeps strangers out, but it does not encrypt the game's traffic, so
+still use a VPN or a network you trust, and do not forward UDP port 27777 on your router.
 
 ## What works, and what doesn't yet
 
@@ -41,7 +42,7 @@ network you trust and do not forward the port on your router.
 - Not shared yet: doors, items, enemies, deaths, cutscenes and story progress. Enemies ignore the other
   player.
 - Climbing, crawling and falling do not show, and the other player's face is only a stand-in.
-- In different chapters you may see the other player in the wrong place.
+- In different chapters you do not see each other.
 
 ## If you don't see each other
 
@@ -50,6 +51,7 @@ Open `outlast2_coop.log` in the game folder, under `Binaries\Win64`, and look at
 | Line | What to do |
 |---|---|
 | `joining`, then nothing | Wrong address, host not in the game yet, VPN off, or firewall. In Windows' "Allow an app through firewall", allow Outlast2 on the host's PC. |
+| `wrong password` | The password is not the same on both PCs. Run the setup again. |
 | `cannot listen` | The host's address changed, or another program uses the port. Run the setup again. |
 | `outlast2_coop.ini ...` | The settings file is damaged. Run the setup again. |
 | no `[COOP]` line | The mod has no settings, or no level has loaded. Run the setup again. |
