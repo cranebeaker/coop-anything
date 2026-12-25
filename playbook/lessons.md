@@ -559,11 +559,13 @@ him down again, online for a whole round trip. Mark the state in a field that is
 let the movement code ignore the stance part of a player's commands for a short window after the level changes his stance
 (games/call-of-duty-4).
 
-144. **In ENet, send your reliable messages before the engine's unreliable world update, never right after it.** Within one channel
-ENet sends reliable data first, and the receiver throws away every unreliable packet that was queued before it. In Metro 2033
-Redux a script sent 100 events a second, and only 12 of the host's 30 world updates arrived, on a line without any loss; with the
-events sent just before the update, 27 did. Count the updates that arrive in the other game, not those that were sent
-(games/metro-2033-redux).
+144. **In ENet, give the engine's unreliable world update a channel of its own.** Within one channel ENet sends reliable data first,
+and the receiver throws away every unreliable packet that was queued before it. In Metro 2033 Redux a script sent 100 events a
+second, and only 12 of the host's 30 world updates arrived, on a line without any loss. With the events sent just before the update 27
+did, but a lost event still held the world up until it had been sent again. A connection usually has more channels than the game
+uses (the last arguments of `enet_host_create` and `enet_host_connect`). On a second one the joiner's newest state was older than
+150 ms for at most 0.1 % of the time instead of up to 3 %, at 60 ms each way and 2 % loss. Count the updates that arrive in the other
+game, not those that were sent (games/metro-2033-redux).
 
 145. **Test revived netcode on a slow line before you trust it.** 4A starts an ENet peer with a round trip of 50 ms where ENet uses
 500. On loopback and LAN nothing shows. At 120 ms every answer looks like a jam, the packet throttle falls to 0 within 0.2 s, 31 of
@@ -578,3 +580,24 @@ it is set. Point the single checks at a byte that is always 0 instead, one by on
 games' entity tables and compares place, pose, guns with their rounds, lamps and items found what no screenshot had shown in Metro
 2033 Redux: the joiner's eyes 20 cm too low in one scene, soldiers in cover on one side only, magazines with other counts. Let it
 run in every level, and check the tool itself on a pair that is known to agree (games/metro-2033-redux).
+
+148. **List what the engine does only once, when a level starts, and do it for the joiner too.** A body that comes later has missed it.
+In Metro 2033 Redux 21 script blocks per player run at that moment. Without them the joiner could be killed in one burst where the
+host is held at the brink for three seconds, and choked in air that the host breathed freely. Compare the state of the two bodies'
+own scripts, block by block, right after joining (games/metro-2033-redux).
+
+149. **Count whom the monsters hunt.** A fight looks right on the host's screen while the joiner walks through it untouched. In Metro
+2033 Redux 193 scripts in 18 levels lock their monster onto "the player", "somebody is close" waits at the host's body only, and the
+one a scripted blow hits is looked up once and kept. A read-only tool that prints, for each monster, whom it is after and who was
+nearer showed it at once; after the fix the nearer player was passed by for 0 % of the time (games/metro-2033-redux).
+
+150. **Don't sync random numbers, sync the order of the choices.** Each game picks one of several clips for idling, attacking and
+dying, and 332 functions of 4A draw from the same generator, so its seeds can't be kept equal. Let both games work the choice out from
+what both know: the creature's id, the name or size of the group, and the host's clock in windows of some seconds. Counting the picks
+instead fails, because the two games don't pick equally often (69 % the same, with time windows 90 %). Look for a second pair of
+dice below the first: here the animation graph has its own (games/metro-2033-redux).
+
+151. **Measure what the mod itself costs per frame.** A search for an entity by its id that walks the table from the start is harmless in a
+menu. In a level with 8,000 entities and scripts that ask 170 times a frame it cost the host 1.4 ms in every frame and hitches of
+17 ms. The table was sorted, so halving it made that 0.12 and 1.5 ms. Put timers around the hooks that run every frame and log the mean
+and the worst frame (games/metro-2033-redux).
