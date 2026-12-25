@@ -62,4 +62,22 @@ refused with nothing changed, uninstall, and a second run that finds everything 
 previous release the way a player did before testing an update: Jericho Co-op+'s update broke for players with
 two shortcuts because every test used one ([lessons.md](lessons.md), lesson 45).
 
+Take one run through the very first start of a new copy, with none of the mod's settings there yet
+([lessons.md](lessons.md), lesson 149).
+
 Then send the file to someone who has never seen the mod, and watch where they get stuck.
+
+## Let the build server build and sign the release
+
+A SHA-256 beside the file shows a damaged download. It does not show that the file was built from the public code. GitHub can sign
+that: [actions/attest](https://github.com/actions/attest) records which commit and which workflow run made a file, and anyone checks it
+with `gh attestation verify <file> --repo <owner>/<repo>`. Done for [Call of Duty 4](../games/call-of-duty-4/README.md) 0.1.6-beta:
+
+1. Push the commit and its tag. Start the workflow by hand with the version as its input: it builds the archives from the tag, attests them,
+   keeps them as an artifact and publishes nothing. The job needs `id-token: write` and `attestations: write`; pin the action to a commit.
+2. Download the artifact, verify it, and run the game tests on exactly these files.
+3. Publish these files. Building again gives other files than the ones you tested.
+4. Download them from the release page, compare the hashes, verify once more, and let a copy of the previous version update itself.
+
+Check that the command fails too: on an older, unsigned archive it has to give an error. Say in the README from which version on there are
+signatures. The signature shows where a file comes from, not that the code is good.

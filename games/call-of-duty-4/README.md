@@ -3,14 +3,14 @@
 | | |
 |---|---|
 | Engine | IW 3.0 (closed; id Tech 3 derived), 32-bit, GSC scripts |
-| Versions tested | Steam app 7940, build 2737681, English at first and the Russian language set since 2026-11-25. `iw3sp.exe` 3,035,136 bytes, SHA-256 `7aec4e2e3fa9ed188809d09fc08149c9024f6208e2f296149ffd0fc90757a2ed` (SteamStub-wrapped, PE timestamp 2007-11-15). Co-op runs on [IW3SP-MOD](https://gitea.com/JerryALT/iw3sp_mod) v4.1.5: its `iw3sp_mod.exe` (3,248,640 bytes, SHA-256 `eded51ac28c261fcb0e8c66d0294847323f53e3c6d8f2d2a21750d535f1daa6b`, no SteamStub) with the mod's own `game.dll`. Release zip v4.1.5 SHA-256 `94f07553b3b2b037dc424aa6bd439ca098a4bce833111a29ce06d3ae02774ec7`. Windows 11. |
-| Projects | [Call of Duty 4: Modern Warfare Enhanced](https://github.com/stxlvn/cod4_enhanced) (cod4_enhanced, GPL-3.0, [v0.1.5-beta](https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.5-beta)); [cod4-coop-campaign](https://github.com/simowment/cod4-coop-campaign) (alpha, no licence); [CudCampaign](https://github.com/vicking20/cudcampaign) (early test build, GPL-3.0, built on KisakCOD) |
+| Versions tested | Steam app 7940, build 2737681, English at first and the Russian language set since 2026-11-25. `iw3sp.exe` 3,035,136 bytes, SHA-256 `7aec4e2e3fa9ed188809d09fc08149c9024f6208e2f296149ffd0fc90757a2ed` (SteamStub-wrapped, PE timestamp 2007-11-15). Co-op runs on [IW3SP-MOD](https://gitea.com/JerryALT/iw3sp_mod) v4.1.5: its `iw3sp_mod.exe` (3,248,640 bytes, SHA-256 `eded51ac28c261fcb0e8c66d0294847323f53e3c6d8f2d2a21750d535f1daa6b`, no SteamStub) with the mod's own `game.dll`. Release zip v4.1.5 SHA-256 `94f07553b3b2b037dc424aa6bd439ca098a4bce833111a29ce06d3ae02774ec7`. Windows 11; up to The Bog under GE-Proton 11-19 (2026-12-24, see QA). |
+| Projects | [Call of Duty 4: Modern Warfare Enhanced](https://github.com/stxlvn/cod4_enhanced) (cod4_enhanced, GPL-3.0, [v0.1.6-beta](https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.6-beta)); [cod4-coop-campaign](https://github.com/simowment/cod4-coop-campaign) (alpha, no licence); [CudCampaign](https://github.com/vicking20/cudcampaign) (early test build, GPL-3.0, built on KisakCOD) |
 | QA level | automated (bot pairs on two game copies on one PC; on two real PCs a few missions, the newest on 0.1.3-beta) |
-| Last updated | 2026-12-23 |
+| Last updated | 2026-12-25 |
 
 ## Where things stand
 
-**Newest release: 0.1.5-beta (2026-12-23)**; the first, 0.1.0-beta, came out on 2026-12-10. Two players play the campaign
+**Newest release: 0.1.6-beta (2026-12-25)**; the first, 0.1.0-beta, came out on 2026-12-10. Two players play the campaign
 together, over the network or in split screen on one PC. Both PCs run the whole level in lockstep and only the players'
 input crosses the network, the way MW2's Spec Ops co-op works, so the world, the AI and the scripted scenes are the same on
 both screens. All 21 missions load for two and have their scenes reworked; some scripted scenes may still follow player 1.
@@ -24,8 +24,12 @@ found. 0.1.4-beta fixes what the next evening showed (the AC-130 gunners hurting
 War Pig where player 2 got stuck, a T-pose, a downed player's shaking view) and gives each PC its own player's ambience.
 0.1.5-beta lets each player choose a character and starting weapons in a fitting room, adds a first way through Steam without an
 open port, makes both PCs agree on the checkpoint they reload, says in the chat what happened to the network game, and takes
-"Waiting for the other player..." off the screen where nobody waits. It is not known to have been played on two real PCs yet, and
-the Steam way was tested with one account only. Both players need the same version.
+"Waiting for the other player..." off the screen where nobody waits. 0.1.6-beta gives each player their own key hints, partner
+markers and gamepad options, seats player 2 inside the truck in Game Over, and repairs two faults every release before it had: a
+game that is not in English failed on its first mission at the very first start, and the options marked with `*` never took effect.
+It also has a first script for Linux, and its archives are the first ones built and signed on GitHub. Neither 0.1.5-beta nor
+0.1.6-beta is known to have been played on two real PCs, and the Steam way was tested with one account only. Both players need the
+same version.
 
 ## Existing work
 
@@ -99,6 +103,13 @@ Observed on IW3SP-MOD 4.1.5's `iw3sp_mod.exe` unless marked otherwise.
   a crash.
 - **A linked entity falls off its parent, with no message,** as soon as the bone it is linked to leaves the parent's models, for
   example when a head is taken off to put on another one.
+- **Direct3D is created once before the player's config is read**: `Sys_DetectVideoCard` asks for the card's name. A DLL or a hook that
+  sets itself up at the first `Direct3DCreate9` sees every saved setting at its default (observed; see "The game itself" below).
+- **A menu holds 256 items.** With one more the game says "unknown menu keyword {" in its console log only and drops the whole menu.
+  cod4_enhanced gives the parser an array of 512.
+- **Two ways to set a dvar by name.** One is for string dvars only: into a bool or an int it writes the text's address, which reads as
+  "on", with no error. The other goes by the dvar's type. The config file is written at a frame's end, so a change made in the same
+  frame as `quit` is lost.
 - **Saves.** `G_WriteGame` builds `save\<name>.svg` under `players/profiles/<profile>/` (one format string, one caller);
   autosaves go to `save\autosave\`. The last save's name is the archived dvar `sv_lastSaveGame`, which the main menu's "Resume
   game" (`loadgame_continue`) loads. The save list in the menus is not recursive, so a `save\coop` folder never shows in single
@@ -144,6 +155,11 @@ Address map (IW3SP-MOD 4.1.5 `iw3sp_mod.exe`, Ghidra), for the next agent:
 | Holding a level: script time in `G_RunFrame` / think loop's entity call / `ClientThink_real` call | 0x4BB077 / 0x4BB1C8 / 0x4A3D81 |
 | `G_SpawnEntitiesFromString` call / the map's entity string | 0x4B9A55 / 0xF7896C |
 | Start picture's file name (`Sys_CreateSplashWindow`) | 0x595EC4 |
+| `Sys_DetectVideoCard`'s `Direct3DCreate9` call (before the config) | 0x594DB2 |
+| Set a dvar by name: string dvars only / by the dvar's type | 0x589720 / 0x589790 |
+| Menu items: the parser's array / its two uses / its limit | 0x12A461C / 0x572788, 0x574FEE / 0x572FE6 |
+| `R_SetFilmInfo` (its last jump) / `R_UpdateColorManipulation` | 0x5D30D0 (0x5D31E4) / 0x5D2EF0 |
+| Sun shadow map: creation / clears / viewport / scissor | 0x615770 / 0x5DA5D1, 0x5DA5F7 / 0x6392EB, 0x639310 / 0x639190 |
 
 ## What we changed
 
@@ -228,6 +244,16 @@ Code in `src/Components/Modules/Coop/` and `cod4coop/scripts/maps/_coop*.gsc` of
   the revive (set at the same tick on both PCs). Measured: 0 frames down in one process, at a wall, on a slope and in the pair.
 - **Seats in helicopters** (0.1.1-beta). The partner's body stood through the cabin or outside it. Each player now sees
   a double of the partner in a rider's pose, linked to the vehicle.
+- **The seat in Game Over** (0.1.6-beta). Until then player 2 sat 36 units to the right of player 1's seat, and the truck's side is about
+  15 units away: the body stood on the road beside the truck, in every release. The seat had been judged from the players' own
+  views, where nothing looks wrong. Now it is the free half of the rear bench, measured in the truck's own axes with a camera outside, and
+  the bodies are linked to the seat, so they lean with the truck. Both bodies ran on the spot as well: the run animation is picked from the
+  steps of the body's origin, and those were the truck's. A player linked to anything now stands.
+- **Hints for each player** (0.1.6-beta), as in MW2 Enhanced. A hint ("Press ... to ...") was on both screens and went away when player 1
+  did it. Now each player has their own, with their own keys, until they do it themselves. The game's break tests read `level.player` and
+  never wait, so for the length of that one call the player asked about is `level.player`. What concerns one player (a planted charge, a
+  carried pilot) is shown to that player only. One trap: the loop that takes a hint away can be stopped by the scene that ends, and the
+  hint then stays for good; each has an end of its own now.
 - **Everything the scripts ask of "the player"** is answered per player: triggers, AI targets and threat groups, flashbangs and
   blast shock, ammo boxes, claymores, night vision, hints, vision sets. One trap: a zone that sets a flag and a zone that clears
   it, with a player in each, flipped the flag every frame (260 spawned entities a second until the game ran out). Crew
@@ -252,7 +278,7 @@ Code in `src/Components/Modules/Coop/` and `cod4coop/scripts/maps/_coop*.gsc` of
   for good; it is now lowered as after every other round. A player crouched with a pistol out stood in the T-pose on the other
   PC: the body script took that still pose for a crouch move at speed 0 and divided by it, which a player's game (no developer
   mode) skips, leaving every animation weight at 0. A check now logs any body found in its bind pose.
-- **Missions reworked for two**, all 21; the mod's [README](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.5-beta/README.md#missions)
+- **Missions reworked for two**, all 21; the mod's [README](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.6-beta/README.md#missions)
   has the table. The rules came from MW2: each player gets his own version of a scene (a rope, a Javelin, an AC-130 gun, a
   firing range each), one-person jobs go to whoever takes them (the minigun, carrying MacMillan, the abort codes), and every wait
   for the other player has a time limit, after which the late one is brought along.
@@ -307,7 +333,13 @@ Most bugs came from something both contexts share:
 | Enemies and weapons vanish in crowded places, shots come from nobody | the model lighting cache for moving models had room for one view ("model light cache alloc failed"); one view's cell links hid entities in the other | 2048 places instead of 1024; links kept per view |
 | Shadows turn with the other player's view | the hook that clears only one half did so to the shadow maps too, and part of each stayed as the other view had drawn it | clear a target that is not the picture whole |
 | Player 2 stands without a weapon in the mission after another one | the first server frames of the new level ran player 2's last input of the old one, whose time was far ahead | the second context is let go at the level's start |
+| No name over the partner's head and no markers in the bottom half while a mission's title lines are up; any added log line cures it | the compiler kept a saved copy in SSE registers over a `call` in an `__asm` block, and the game's function destroyed them | name the registers as lost in that block; a script finds such places in the built DLL (26 of 1219 calls before, 0 of 1211 after) |
+| Sounds that go on (engines, fires) near one player stop and start in every frame | a sound frame ran after each view, and a sound only the other view keeps up counted as ended in it | one sound frame for each frame of the engine |
+| Player 2 looks around while a scene holds both, and turns at full speed while shell-shocked | the hold and the slowdown were applied to player 1's input only | the same for player 2's |
 | Smoke trails and tracers vanish in big fights | one view's effects fill a buffer of 24576 indices (without split screen too) | 65536 indices; 4096 effect pieces instead of 2048, packed back to 2048 for a save |
+
+0.1.6-beta also puts the two views as boxes in opposite corners if the players want it, gives player 2's gamepad southpaw sticks and the
+tactical layout, and lets both players place markers (each half shows its own player's).
 
 ### The game itself
 
@@ -342,11 +374,29 @@ Most bugs came from something both contexts share:
 - Also in 0.1.5-beta: the intro films are skipped, menus and HUD keep to a 16:9 strip on wider screens, the drawn letters are kept
   for the next start (about 230 ms less before the menu), "ENHANCED" in the logo and a start picture of the mod's own.
 
+- **Options that never worked** (0.1.6-beta). The rows marked with `*` (dxwrapper, anisotropic filtering, frame rate limit and others) had
+  their default values in every release up to 0.1.5-beta: dxwrapper was loaded at the first `Direct3DCreate9`, before the config is read.
+  The tests had looked at the rows on the page. That first call now gets the system's Direct3D, and a test changes an option, starts the
+  game again and reads the value in the second game's log.
+- **The very first start on a game that is not in English** (0.1.6-beta). IW3SP-MOD worked out the language's number from its own default
+  (English) and only then took over the game's language, so the first mission ended with "Could not load default asset ...
+  vidsubtitles.csv". The second start was right, and every test copy was past its second start; a new copy under Linux showed it.
+- **A start that fails does not fail for ever** (0.1.6-beta, MW2 Enhanced's rule). A small file says "starting" before the renderer comes up
+  and is gone after 120 frames and 5 seconds. If the next start finds it, the options that can do harm go off, after a second failure in a
+  row dxwrapper and SDL's gamepads too, and the main menu names them.
+- **The mouse** (0.1.6-beta). Remote Desktop, virtual machines and tablets send places on the screen, not steps, and the raw input code took
+  them for steps. And what the mouse moved while another window was in front came all at once on the way back.
+- **Two video cards** (0.1.6-beta): if Windows gave the game the slower one and has no choice stored for it, the main menu asks once and writes
+  Windows' own per-game setting. `coop_fps` in the console measures the average, the slowest 1 % and 0.1 % of the frames.
+- **Linux and Steam Deck, first version** (0.1.6-beta): a [script](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.6-beta/README.md#linux)
+  installs, updates and removes the mod; the game runs in Proton. Under Wine the mod leaves the Windows Firewall alone.
+- **Signed archives** (0.1.6-beta): GitHub builds and attests them, [how](../../playbook/shipping-to-players.md#let-the-build-server-build-and-sign-the-release).
+
 ### Script patches as data
 
 No script of the game is in the repo. The changes live in one file per game script, `cod4coop/patches/<script>.patch` (`@find` /
 `@with` / `@end`, and `@replace <function> <module::function>`;
-[format](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.5-beta/cod4coop/patches/README.md)), applied in memory in a co-op session
+[format](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.6-beta/cod4coop/patches/README.md)), applied in memory in a co-op session
 only. `tools/qa/check_patches.py` checks the format and that every called function exists (CI runs it), and, on a PC with the game,
 that every anchor is found. The handshake compares a hash of these files, so a partner with other files is refused with a message.
 
@@ -355,9 +405,24 @@ that every anchor is found. The handshake compares a hash of these files, so a p
 - **Harness**: the mod's `CoopQA` module runs a script of console lines in the game (waits, dvars set on both PCs through the frames,
   bot modes for player 2, teleports and probes per mission). A PowerShell runner (`tools/qa/`) makes test copies from the Steam
   install, starts one or two side by side (windowed, UDP 28960 and 28961), collects the logs, prints every script error and checks
-  that the real install was not written to. 678 step files in `qa/`;
-  [qa/README.md](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.5-beta/qa/README.md) says how to run them.
-- **All 21 missions over the network, each from its start**, about the first 45 seconds of each: 2026-12-23 on 0.1.5-beta. All
+  that the real install was not written to. 716 step files in `qa/`;
+  [qa/README.md](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.6-beta/qa/README.md) says how to run them.
+- **0.1.6-beta itself**, from the archives GitHub built (2026-12-25), one copy brought there by its own update from 0.1.5-beta, the other
+  unpacked; every run with clean exits, no script error, the pairs with hash bad 0, the frames looked at: the very first start of the
+  Russian game, without the mod's settings file, up to The Bog; 0.1.5-beta's co-op checkpoint, whose mission started from the beginning
+  (`resume2`); the ride in Game Over (`ride_seat`; hash ok 855, and `jeep_bridge`; 706); `waittext` (470); the fitting room
+  (`looks_session`; 177); `restart_menu` (1275); different checkpoints (`ckptdiff`; 493); a silent partner (`silent`; 441); hints per player
+  (`hints_nvg`; 549); a join through the stand-in for Steam (271); `movenet` through a mobile link's delay (669); in split screen
+  `split_pad1`, markers and the boxes; the main menu. A 0.1.5-beta partner was refused with both versions named. Six missions from their start
+  in pairs (The Bog, F.N.G., Blackout, Shock and Awe, One Shot, One Kill, Game Over; 896 to 935). After the release a copy of 0.1.5-beta updated
+  itself from GitHub.
+- **All 21 missions over the network on 2026-12-24**, on the build of the evening before the release: no script error, hash bad 0, every
+  frame looked at. The fixes for the mouse and for the first start came after it; the six missions above are the ones repeated since.
+- **Under Linux** (2026-12-24): two starts in GE-Proton 11-19 in a WSL2 machine without a video card (Xvfb, the processor draws, a few
+  frames a second). The first ended with the first-start fault above; with that fixed, the briefing with Russian subtitles, The Bog's first
+  scene, exit 0. The install script put 0.1.6-beta from GitHub into a made-up
+  Steam library. Steam itself on Linux, a Steam Deck, a gamepad and a network game there were not tried.
+- **All 21 missions over the network on 0.1.5-beta, each from its start**, about the first 45 seconds of each (2026-12-23). All
   loaded, no script error on either PC, hash bad 0 everywhere, clean exits. The first pass ran on the archives before the last
   fix (a text on the screen), and in 12 missions it stood in the new fitting room and tested nothing; those 12 ran again on the
   final archives with the room off (893 to 934 ticks compared each, 0 differed). **All 21 in split screen**: 2026-12-10, all
@@ -440,7 +505,7 @@ that every anchor is found. The handshake compares a hash of these files, so a p
 ## How to play
 
 1. Both players: Call of Duty 4 1.0 (Steam). Make a copy of the game folder.
-2. Copy everything from `cod4_enhanced-0.1.5-beta-full.zip` ([release](https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.5-beta);
+2. Copy everything from `cod4_enhanced-0.1.6-beta-full.zip` ([release](https://github.com/stxlvn/cod4_enhanced/releases/tag/v0.1.6-beta);
    it holds IW3SP-MOD 4.1.5) into it and start `iw3sp_mod.exe`.
 3. Host: "Two-player online". Partner: "Join a game". UDP 28960 must reach the host; a shared VPN works too. With Steam running on
    both PCs a friend's lobby should show up without either (`[Steam]`; not yet tried by two players). One PC: "Split screen".
@@ -452,8 +517,12 @@ The rolling [nightly](https://github.com/stxlvn/cod4_enhanced/releases/tag/night
 - Not tried for real yet: a PlayStation pad, two keyboards and mice in split screen, voice, the Windows Firewall fix, UPnP. The
   fixes for Alt+Tab and for player 1's gamepad were tested by the bots only, not by hand.
 - Through Steam: no session between two accounts yet. While it is used, the player's Steam status says Spacewar.
-- 0.1.5-beta does not play with older versions, and co-op checkpoints of 0.1.4-beta start their mission from the beginning.
-  0.1.1-beta to 0.1.4-beta offer the update themselves; 0.1.0-beta has no updater, so its players install 0.1.5-beta by hand.
+- 0.1.6-beta does not play with older versions, and co-op checkpoints of 0.1.5-beta start their mission from the beginning.
+  0.1.1-beta to 0.1.5-beta offer the update themselves (tested from 0.1.5-beta); 0.1.0-beta has no updater, so its players install
+  0.1.6-beta by hand.
+- Up to 0.1.5-beta, on a game that is not in English, the first mission of the very first start fails ("vidsubtitles.csv"): start the
+  game again, or take 0.1.6-beta.
+- Linux: see QA above for the little that was tried.
 - Online, the console command `spdevmap` with the mission that already runs leaves both PCs waiting for each other. The pause
   menu's "Restart Level" works.
 - Player 2 may still be moved a little when a soldier pushes him.
@@ -474,4 +543,4 @@ The rolling [nightly](https://github.com/stxlvn/cod4_enhanced/releases/tag/night
 - A campaign played through by two people on two PCs, and the bugs it finds.
 - A session through Steam between two accounts on two PCs.
 - The scenes that still follow player 1.
-- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 109 to 148.
+- Lessons that came out of this game: [playbook/lessons.md](../../playbook/lessons.md) items 109 to 153.

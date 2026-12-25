@@ -588,3 +588,35 @@ range no network uses (240.0.0.0/5) and branching only where a packet is sent or
 transfer and the way back after a broken connection worked over it unchanged. Drop packets from a real network that claim such an
 address, and test with every direct packet blocked: with both ways open the direct one wins and the new one is never used
 (games/call-of-duty-4).
+
+149. **Run the player's very first start before every release.** Test copies are weeks old: they have the mod's settings file, a profile
+and a config. On a game that is not in English, every CoD4 Enhanced release up to 0.1.5-beta failed on the first mission of the very
+first start, because the language was worked out from a default and only then set right. The second start was fine, so no test ever saw
+it; a new copy made for a Linux run did. Take the mod's settings, the profile and the caches out of a copy, start it once, play into
+the first mission, and do it with a game in another language too. Lesson 117 is the same trap in the menus (games/call-of-duty-4).
+
+150. **Look at a player's body from outside, not only through the players' eyes.** In CoD4's Game Over player 2 rode beside the truck, running
+on the spot, in every release: the seat had been chosen from the two players' own views, which looked right, and all hashes and
+distances were equal on both PCs. For each ride, seat and scripted scene put a free camera outside, take a frame, and ask of each body
+where it is and what it does. Measure the seat in the vehicle's own axes, against its sides and the other riders. A body that picks its
+animation from how far it moved must not count what the vehicle moved (games/call-of-duty-4).
+
+151. **Test an option that works "from the next start" with a next start.** Six options of CoD4 Enhanced did nothing in every release up to
+0.1.5-beta. The game creates Direct3D once before it reads the player's config, just to ask for the card's name, and the wrapper DLL
+that reads those options was loaded there, with the defaults. The tests had checked the rows on the options page. Change the option, start
+the game again, and read the value in the second run's log where it is used. If your DLL sets itself up in the first call of an API, find
+out whether the settings have been read by then (games/call-of-duty-4).
+
+152. **MSVC does not know what a `call` in an `__asm` block does to the SSE registers.** Mods that call a game's functions through inline
+assembly can get a float or a copied structure back as rubbish: the compiler kept it in xmm0 to xmm7 over the block, and the game's function
+used them. It shows in Release builds only, and any added log line makes it go away. Clear the eight registers in the block after the call
+(`xorps xmm0, xmm0` and so on): a register the block names is one the compiler no longer relies on. Then look for the rest in the built DLL's
+disassembly: a read of an xmm register after such a call with no write between. CoD4 Enhanced had 26 such places in 1219 calls;
+one of them hid the partner's name and markers. Its script is
+[check_asm_calls.py](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.6-beta/tools/qa/check_asm_calls.py) (games/call-of-duty-4).
+
+153. **A start that fails must not fail for ever.** An option that kills the game before the menu cannot be switched off in the menu. CoD4
+Enhanced (after MW2 Enhanced) writes a small file before the renderer starts and removes it after 120 frames and 5 seconds, or at a normal
+quit. A start that finds the file switches off the options that can do harm, after a second failure in a row the wrapper DLL as well, and the
+main menu names what was switched off. Keep the process id and its start time in the file, so that a second copy of the game that is still
+starting does not count as a failure. Then test that a good start in between changes nothing (games/call-of-duty-4).
