@@ -117,10 +117,14 @@ static BYTE* EnemyBot(const BYTE* pawn)
     return Readable(bot, BOT_SIZE) && *(BYTE**)(bot + BOT_PAWN_OFF) == pawn ? bot : NULL;
 }
 
+// Lynn and Jessica are of the enemy class too, but they lead the player by the hand: every copy keeps its
+// own. Run by the host, a guest's Lynn never ends the walk, and the scene after it never comes.
 static int IsEnemy(const BYTE* pawn)
 {
     const BYTE* want = *(const BYTE**)(g_moduleBase + ENEMY_CLASS_RVA);
     const BYTE* c = *(const BYTE* const*)(pawn + UOBJECT_CLASS_OFF);
+    char name[24];
+    if (ObjName(c, name, sizeof(name)) && (StrEq(name, "OLPawnLynn") || StrEq(name, "OLPawnJessica"))) return 0;
     for (int i = 0; want && i < 16 && Readable(c, USTRUCT_SUPER_OFF + 8); i++) {
         if (c == want) return Readable(pawn, ENEMY_SIZE);
         c = *(const BYTE* const*)(c + USTRUCT_SUPER_OFF);
@@ -530,7 +534,8 @@ static void EnemyPlay(Enemy* e, const CoopEnemy* s)
 // states: position, velocity and yaw feed the enemy's own walk, run and turn animations.
 // Unknown ids and bad values are skipped. A copy the host does not list (dead there, or not
 // there yet) is hidden until it does: left to itself, it could hurt this player while nobody
-// else sees it. Returns how many were placed.
+// else sees it. One that appears during a shared scene belongs to this copy's scene until that
+// is over: the scene may wait until it has walked somewhere. Returns how many were placed.
 static int EnemiesApply(const CoopEnemy* states, int count)
 {
     BYTE* world = World();
@@ -541,7 +546,7 @@ static int EnemiesApply(const CoopEnemy* states, int count)
         int listed = 0;
         for (int i = 0; i < count; i++) listed |= states[i].id == g_enemies[k].id;
         BYTE* bot = g_enemies[k].pawn ? EnemyBot(g_enemies[k].pawn) : NULL;
-        if (!bot) continue;
+        if (!bot || (SceneRuns() && !g_enemies[k].taken)) continue;
         EnemyTake(&g_enemies[k], bot);
         EnemyShow(&g_enemies[k], listed);
     }
@@ -550,7 +555,7 @@ static int EnemiesApply(const CoopEnemy* states, int count)
         Enemy* e = NULL;
         if (!coop_enemy_ok(s)) continue;
         for (int k = 0; k < ENEMY_MAX && !e; k++) if (g_enemies[k].pawn && g_enemies[k].id == s->id) e = &g_enemies[k];
-        BYTE* bot = e ? EnemyBot(e->pawn) : NULL;
+        BYTE* bot = e && e->taken ? EnemyBot(e->pawn) : NULL;
         if (!bot) continue;
         BYTE* pawn = e->pawn;
         pawn[ACTOR_PHYSICS_OFF] = 0;                         /* PHYS_None: we place it */

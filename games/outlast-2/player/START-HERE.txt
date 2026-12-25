@@ -1,6 +1,7 @@
 OUTLAST 2 CO-OP - EARLY TEST VERSION
 
-It has only been tested with two to four copies on one PC. Expect problems.
+It has been tested with two to four copies on one PC, and once by two players.
+Expect problems.
 One player hosts, up to 7 friends join. More than four is untested.
 Back up any save you care about first.
 
@@ -25,12 +26,22 @@ FRIENDS (after the host chose Start Hosting)
     as the host is in the game.
     To play alone again: CO-OP > Stop Co-op, or your own saves stay hidden.
 
+Everyone needs the same version: when you get a new zip, close the game and
+Install again on every PC.
+
 Do steps 5 to 10 each time you play. Address and password are remembered.
 If Windows asks about the firewall: allow it, for the network you use.
 If your antivirus blocks dinput8.dll: do not turn the antivirus off, see README.md.
 
 REVIVE: stand next to a friend who is down and hold use or crouch for
 4 seconds. You have 30 seconds.
+
+CUTSCENES start when everyone is close ("Waiting for the others"), then play for
+all at once. You do not see each other during one.
+
+HOST CONTROLS: pause the game > CO-OP. Bring friends to you, load a checkpoint,
+start a waiting cutscene, revive, no damage, supplies.
+Somebody is stuck? Bring them, or restart the checkpoint.
 
 TO REMOVE: run the setup again and choose 2.
 

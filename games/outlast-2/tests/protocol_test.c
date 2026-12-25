@@ -19,7 +19,7 @@ int _fltused = 0;
 static void test_wire_layout(void)
 {
     CHECK(sizeof(CoopPacketHeader) == 8);
-    CHECK(sizeof(CoopPlayerState) == 52);
+    CHECK(sizeof(CoopPlayerState) == 72);
     CHECK(sizeof(CoopPose) == 4);
     CHECK(sizeof(CoopWorldEvent) == 12);
     CHECK(sizeof(CoopEventPacket) == 16 + 16 * 24);
@@ -30,7 +30,7 @@ static void test_wire_layout(void)
     CHECK(sizeof(CoopMessage) == sizeof(CoopWorldEvent)); // they share CoopEventEntry
     CHECK(sizeof(CoopEnemyPacket) == 16 + 16 * 36);
     CHECK(COOP_PACKET_MAX >= (int)sizeof(CoopEventPacket) && COOP_PACKET_MAX <= 1200); // fits every VPN
-    CHECK(sizeof(CoopJoinAck) == 36);
+    CHECK(sizeof(CoopJoinAck) == 40);
 
     CHECK(OFFSET_OF(CoopPacketHeader, magic) == 0);
     CHECK(OFFSET_OF(CoopPacketHeader, version) == 2);
@@ -47,6 +47,7 @@ static void test_wire_layout(void)
     CHECK(OFFSET_OF(CoopPlayerState, pitch) == 40);
     CHECK(OFFSET_OF(CoopPlayerState, level) == 44);
     CHECK(OFFSET_OF(CoopPlayerState, pose) == 48);
+    CHECK(OFFSET_OF(CoopPlayerState, scene) == 52);
 
     CHECK(OFFSET_OF(CoopEventPacket, entry) == COOP_EVENT_PACKET_HEAD);
     CHECK(OFFSET_OF(CoopEventEntry, catch_up) == 20);
@@ -63,7 +64,7 @@ static float float_bits(unsigned int bits)
 
 static void test_validate(void)
 {
-    unsigned char raw[64];
+    unsigned char raw[sizeof(CoopPlayerState) + 8];
     memset(raw, 0, sizeof(raw));
     CoopPlayerState* st = (CoopPlayerState*)raw;
     const int len = (int)sizeof(CoopPlayerState);
@@ -100,6 +101,16 @@ static void test_validate(void)
     st->slot = 7;            CHECK(coop_packet_validate(raw, len));
     st->slot = 8;            CHECK(!coop_packet_validate(raw, len));
     st->slot = 0;
+
+    // Cutscenes: a known state and an id, or neither. The last place is checked as well.
+    static const struct { CoopSceneEntry e; int ok; } scenes[] = {
+        { { 9, COOP_SCENE_FAR }, 1 }, { { 0xFFFFFFFFu, COOP_SCENE_PULLS }, 1 }, { { 9, 0 }, 0 },
+        { { 0, COOP_SCENE_HELD }, 0 }, { { 9, COOP_SCENE_PULLS + 1 }, 0 }, { { 9, 255 }, 0 }, { { 0, 0 }, 1 },
+    };
+    for (int i = 0; i < (int)(sizeof(scenes) / sizeof(scenes[0])); i++) {
+        st->scene[COOP_SCENES_PER_PLAYER - 1] = scenes[i].e;
+        CHECK(coop_packet_validate(raw, len) == scenes[i].ok);
+    }
     CoopLeave leave = { st->hdr, 7 };
     leave.hdr.type = COOP_PKT_LEAVE;
     CHECK(coop_packet_validate(&leave, (int)sizeof(leave)));
@@ -160,7 +171,10 @@ static void test_validate_messages_and_enemies(void)
         { { 0, 32767, 255, 1, COOP_MSG_DAMAGE, 7, 0 }, 1 }, { { 5, 0, 0, 0, COOP_MSG_DAMAGE, COOP_SLOT_ALL, 0 }, 1 },
         { { 5, -1, 0, 0, COOP_MSG_DAMAGE, 1, 0 }, 0 },      { { 5, 1, 0, 2, COOP_MSG_DAMAGE, 1, 0 }, 0 },
         { { 5, 1, 0, 0, COOP_MSG_DAMAGE, 0, 0 }, 0 },       { { 5, 1, 0, 0, COOP_MSG_DAMAGE, 8, 0 }, 0 },
-        { { 5, 1, 0, 0, 0, 1, 0 }, 0 },                     { { 5, 1, 0, 0, 2, 1, 0 }, 0 },
+        { { 5, 1, 0, 0, 0, 1, 0 }, 0 },                     { { 5, 1, 0, 0, 3, 1, 0 }, 0 },
+        { { 5, -9, 255, 0, COOP_MSG_SCENE_START, COOP_SLOT_ALL, 0 }, 1 }, { { 0, 1, 3, 0, COOP_MSG_SCENE_START, COOP_SLOT_ALL, 0 }, 0 },
+        { { 5, 1, 0, 0, COOP_MSG_SCENE_START, COOP_SLOT_ALL, 0 }, 0 },    { { 5, 1, 3, 1, COOP_MSG_SCENE_START, COOP_SLOT_ALL, 0 }, 0 },
+        { { 5, 1, 3, 0, COOP_MSG_SCENE_START, 1, 0 }, 0 },
     };
     for (int i = 0; i < (int)(sizeof(messages) / sizeof(messages[0])); i++) {
         pkt.entry[0].msg = messages[i].m;
@@ -199,7 +213,7 @@ static void test_validate_messages_and_enemies(void)
 
 static void test_flag_bits(void)
 {
-    unsigned char flags[8];
+    unsigned char flags[7];
     flags[0] = COOP_FLAG_CROUCH;
     flags[1] = COOP_FLAG_PRONE;
     flags[2] = COOP_FLAG_SLIDE;
@@ -207,26 +221,20 @@ static void test_flag_bits(void)
     flags[4] = COOP_FLAG_DIVE;
     flags[5] = COOP_FLAG_SPRINT;
     flags[6] = COOP_FLAG_DEAD;
-    flags[7] = COOP_FLAG_CAMCORDER;
 
-    for (unsigned i = 0; i < 8; i++) {
+    for (unsigned i = 0; i < 7; i++) {
         CHECK(flags[i] != 0);
         CHECK((flags[i] & (flags[i] - 1)) == 0);
-        for (unsigned j = i + 1; j < 8; j++) {
+        for (unsigned j = i + 1; j < 7; j++) {
             CHECK((flags[i] & flags[j]) == 0);
         }
     }
 
-    unsigned char misc[5];
-    misc[0] = COOP_MISC_NIGHTVISION;
-    misc[1] = COOP_MISC_MIC;
-    misc[2] = COOP_MISC_BLEEDING;
-    misc[3] = COOP_MISC_BANDAGE;
-    misc[4] = COOP_MISC_INTERACT;
-
-    for (unsigned i = 0; i < 5; i++) {
-        CHECK(misc[i] != 0);
-        CHECK((misc[i] & (misc[i] - 1)) == 0);
+    // no bit of misc has two meanings, the camcorder's three included
+    unsigned misc[6] = { COOP_MISC_NIGHTVISION, COOP_MISC_MIC, COOP_MISC_BLEEDING, COOP_MISC_BANDAGE, COOP_MISC_DOWN, 7u << COOP_MISC_CAMCORDER_SHIFT };
+    for (unsigned i = 0; i < 6; i++) {
+        CHECK(misc[i] != 0 && misc[i] <= 0xFF);
+        for (unsigned j = i + 1; j < 6; j++) CHECK((misc[i] & misc[j]) == 0);
     }
 }
 

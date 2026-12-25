@@ -14,7 +14,7 @@
 #define HERO_CAMERA_MESH_OFF      0x66AC       /* the camcorder in the hand */
 #define HERO_SHADOW_MESH_OFF      0x669C
 #define HERO_SCREEN_LIGHT_OFF     0x683C       /* glow of the camcorder screen */
-#define HERO_CAMCORDER_OFF        0x68BD       /* 0 away, 1 raised, 2 raising, 3 lowering, 4 reloading raised */
+#define HERO_CAMCORDER_OFF        0x68BD       /* 0 away, 1 raised, 2 raising, 3 lowering, 4 and 5 new battery while raised and while not */
 #define HERO_FORCED_STYLE_OFF     0x68BF       /* walking style: 0 normal, 1 water, 2 limping, 3 hobbling, 4 child */
 #define HERO_FLAGS2_OFF           0x68D0
 #define HERO_LIMPING              0x4000u
@@ -23,6 +23,8 @@
 #define HERO_YOUNG                0x80000000u
 #define HERO_NODES_OFF            0x74C8       /* the body's animation nodes, then the same for the shadow copy */
 #define HERO_SHADOW_NODES_OFF     0x76A0
+#define NODES_UPPER_BODY          0x08         /* OLAnimCustomBlend, plays the battery change */
+#define NODES_RIGHT_ARM           0x10         /* AnimNodeSlot, plays raising and lowering the camcorder */
 #define NODES_CRAWL_MODE          0xB8         /* 0 free, 1 in a tunnel, 2 and 3 looking back */
 #define NODES_CRAWL_TURN          0xC8
 #define HERO_SHADOW_SLOT_OFF      0x7878
@@ -31,6 +33,8 @@
 #define HERO_MOVE_DIRECTION_OFF   0x82C4       /* unit vector; drives crawl, ladder, ledge and squeeze steps */
 #define HERO_ANIM_NAMES_OFF       0x9FBC       /* AnimNameJumpFromWalk .. AnimNameCrawlScrambleFwd, all FNames */
 #define HERO_ANIM_NAMES           473
+#define HERO_RAISE_NAME_OFF       0xA65C       /* raise, lower; +0x10 on a bed, +0x20 crouched, +0x30 crawling */
+#define HERO_BATTERY_NAME_OFF     0xA69C       /* new battery while raised, while not; +0x10 crouched, +0x20 crawling */
 #define NODE_CHILDREN_OFF         0x0128       /* TArray of 0x20 bytes each, the node at +8 */
 #define LIST_ACTIVE_OFF           0x0154
 #define SLOT_FLAGS_OFF            0x0140       /* bit 1 = playing */
@@ -47,19 +51,27 @@
 typedef float (*fn_PlayCustomAnim)(BYTE* slot, uintptr_t name, float rate, float blendIn, float blendOut,
                                    int looping, int restart, float start, float end);
 typedef void  (*fn_StopCustomAnim)(BYTE* slot, float blendOut);
+typedef void  (*fn_PlayUpperBody)(BYTE* hero, uintptr_t, uintptr_t, const uintptr_t* name, float rate, float blendIn, float blendOut, float start,
+                                  int leftArm, int rightArm, int, int, int);
 typedef void  (*fn_SetActiveChild)(BYTE* node, int child, float blend);
 typedef void  (*fn_RotationMatrix)(float* out, const FRot* rot, const FVec* origin);
+typedef float* (*fn_InverseMatrix)(const BYTE* matrix, float* out);
 typedef void  (*fn_Reattach)(BYTE* component);
 typedef BYTE* (*fn_AudioDevice)(BYTE* client);
 typedef DWORD (*fn_PostEvent)(BYTE* device, void* event, BYTE* actor, void*, int, void*, void*, BYTE, BYTE);
 #define PLAY_CUSTOM_ANIM_RVA      0x003F0070
 #define STOP_CUSTOM_ANIM_RVA      0x003F0600
+#define PLAY_UPPER_BODY_RVA       0x00ED5A40   /* OLHero: on NODES_UPPER_BODY of both trees */
 #define SET_ACTIVE_CHILD_VTBL     0x0400
 #define ROTATION_MATRIX_RVA       0x0007EBA0
+#define INVERSE_MATRIX_RVA        0x0007E320
+#define COMP_TO_WORLD_OFF         0x00C0       /* matrix; the position is its last row */
+#define HERO_CAMERA_SPACE_OFF     0x7EA0       /* CameraCompSpace: where the eyes are, seen from the body mesh */
 #define REATTACH_RVA              0x003C4A20
 #define GENGINE_CLIENT_OFF        0x07C8
 #define AUDIO_DEVICE_VTBL         0x02A8
 #define POST_EVENT_RVA            0x00CBCA80
+
 
 /* sqrtf would need the C library, and so does the header that declares this instruction */
 typedef union __declspec(intrin_type) __declspec(align(16)) __m128 { float m128_f32[4]; } __m128;
@@ -124,7 +136,7 @@ static void ReadPose(const BYTE* hero, CoopPlayerState* out)
             if (names[i] == name) { pose->anim = i + 1; break; }
         pose->loop = *(const DWORD*)(seq + SEQ_FLAGS_OFF) >> 1 & 1;
     }
-    if (camcorder == 1 || camcorder == 4) out->flags |= COOP_FLAG_CAMCORDER;
+    if (camcorder <= 5) out->misc |= (BYTE)(camcorder << COOP_MISC_CAMCORDER_SHIFT);
     if (mode) memcpy(out->vel, hero + OLPAWN_REAL_VELOCITY_OFF, sizeof(out->vel));
 }
 
@@ -202,14 +214,52 @@ static void SelectChild(BYTE* puppet, int offset, int child)
     }
 }
 
-static void ShowCamcorder(BYTE* puppet, int raised)
+// Arm moves (camcorder, battery) are placed from the eyes. The game keeps this up to date only for
+// a hero with a camera; without it the hands reach for the middle of the map.
+static void PlaceArms(BYTE* puppet)
 {
+    const BYTE* body = *(const BYTE* const*)(puppet + HERO_MESH_OFF);
+    const BYTE* head = *(const BYTE* const*)(puppet + HERO_HEADMESH_OFF);
+    __declspec(align(16)) float eyes[16], back[16];
+    float* out = (float*)(puppet + HERO_CAMERA_SPACE_OFF);
+    if (!Readable(body, COMP_TO_WORLD_OFF + 64) || !Readable(head, COMP_TO_WORLD_OFF + 64)) return;
+    FVec at = *(const FVec*)(head + COMP_TO_WORLD_OFF + 48);
+    /* measured on the real hero: the eyes are ahead of and above the head bone, less so when low */
+    int low = puppet[OLPAWN_LOCOMOTION_OFF] || (*(DWORD*)(puppet + HERO_FLAGS_OFF) & HERO_FORCED_CROUCH);
+    const FVec* ahead = (const FVec*)(puppet + OLPAWN_FORWARD_OFF);
+    at.x += ahead->x * (low ? 6.0f : 22.0f); at.y += ahead->y * (low ? 6.0f : 22.0f); at.z += low ? -5.0f : 8.0f;
+    ((fn_RotationMatrix)(g_moduleBase + ROTATION_MATRIX_RVA))(eyes, (const FRot*)(puppet + ACTOR_ROTATION_OFF), &at);
+    ((fn_InverseMatrix)(g_moduleBase + INVERSE_MATRIX_RVA))(body + COMP_TO_WORLD_OFF, back);
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            out[r * 4 + c] = eyes[r * 4] * back[c] + eyes[r * 4 + 1] * back[4 + c] + eyes[r * 4 + 2] * back[8 + c] + eyes[r * 4 + 3] * back[12 + c];
+}
+
+// `last` is the state shown before; a change to raising, lowering or a new battery starts that move.
+static void ShowCamcorder(BYTE* puppet, int state, int last)
+{
+    static const int kTrees[2] = { HERO_NODES_OFF, HERO_SHADOW_NODES_OFF };
     BYTE* mesh = *(BYTE**)(puppet + HERO_CAMERA_MESH_OFF);
     BYTE* light = *(BYTE**)(puppet + HERO_SCREEN_LIGHT_OFF);
-    puppet[HERO_CAMCORDER_OFF] = (BYTE)raised;
-    if (Readable(mesh, COMP_FLAGS_OFF + 4) && !(*(DWORD*)(mesh + COMP_FLAGS_OFF) & 4) != raised)
-        (*(fn_SetHidden*)(*(BYTE**)mesh + SET_HIDDEN_VTBL))(mesh, !raised);
-    if (Readable(light, LIGHT_FLAGS_OFF + 4) && (*(DWORD*)(light + LIGHT_FLAGS_OFF) >> 4 & 1) != (DWORD)raised) {
+    int crawls = puppet[OLPAWN_LOCOMOTION_OFF] == 16 || puppet[OLPAWN_LOCOMOTION_OFF] == 17;
+    int low = crawls ? 3 : (*(DWORD*)(puppet + HERO_FLAGS_OFF) & HERO_FORCED_CROUCH) ? 2 : 0;
+    BYTE* arm = AnimNode(puppet, HERO_NODES_OFF + NODES_RIGHT_ARM, "AnimNodeSlot", 0x150);
+    if (state != last && (state == 2 || state == 3)) {
+        uintptr_t name = *(uintptr_t*)(puppet + HERO_RAISE_NAME_OFF + (state - 2) * 8 + low * 0x10);
+        for (int i = 0; i < 2; i++) {
+            BYTE* slot = AnimNode(puppet, kTrees[i] + NODES_RIGHT_ARM, "AnimNodeSlot", 0x150);
+            if (slot) ((fn_PlayCustomAnim)(g_moduleBase + PLAY_CUSTOM_ANIM_RVA))(slot, name, 1.0f, 0.25f, 0.0f, 0, 1, 0.0f, 0.0f);
+        }
+    }
+    if (state != last && state >= 4 && AnimNode(puppet, HERO_NODES_OFF + NODES_UPPER_BODY, "OLAnimCustomBlend", 0x19C) &&
+        AnimNode(puppet, HERO_SHADOW_NODES_OFF + NODES_UPPER_BODY, "OLAnimCustomBlend", 0x19C))
+        ((fn_PlayUpperBody)(g_moduleBase + PLAY_UPPER_BODY_RVA))(puppet, 0, 0, (uintptr_t*)(puppet + HERO_BATTERY_NAME_OFF + (state - 4) * 8 + (low ? low - 1 : 0) * 0x10),
+                                                                 1.0f, 0.1f, state == 4 ? 0.0f : 0.1f, 0.0f, 1, 1, 0, 1, 0);
+    else if (state == 2 && !SlotSequence(arm)) state = 1;    /* the arm is up before its player says so */
+    puppet[HERO_CAMCORDER_OFF] = (BYTE)state;
+    if (Readable(mesh, COMP_FLAGS_OFF + 4) && (*(DWORD*)(mesh + COMP_FLAGS_OFF) >> 2 & 1) == (DWORD)(state != 0))
+        (*(fn_SetHidden*)(*(BYTE**)mesh + SET_HIDDEN_VTBL))(mesh, !state);
+    if (Readable(light, LIGHT_FLAGS_OFF + 4) && (*(DWORD*)(light + LIGHT_FLAGS_OFF) >> 4 & 1) != (DWORD)(state != 0)) {
         *(DWORD*)(light + LIGHT_FLAGS_OFF) ^= 0x10;
         ((fn_Reattach)(g_moduleBase + REATTACH_RVA))(light);
     }
@@ -244,7 +294,7 @@ static int FootstepSound(BYTE* puppet, int run)
 }
 
 // What each puppet was last told to show.
-static struct { BYTE* puppet; int shown, swims; float walked; FVec at; } g_shown[COOP_MAX_PLAYERS + 1];
+static struct { BYTE* puppet; int shown, swims, camcorder; float walked; FVec at; } g_shown[COOP_MAX_PLAYERS + 1];
 
 // Call for every new puppet: it may sit at the address of one that is gone.
 static void ForgetPose(const BYTE* puppet)
@@ -273,7 +323,7 @@ static void ApplyPose(BYTE* puppet, const CoopPlayerState* s)
     while (k <= COOP_MAX_PLAYERS && g_shown[k].puppet != puppet) k++;   /* one more than players: the test's puppet */
     if (k > COOP_MAX_PLAYERS) {
         k = FreeShown();
-        g_shown[k].puppet = puppet; g_shown[k].shown = 0; g_shown[k].swims = 0; g_shown[k].walked = 0.0f;
+        g_shown[k].puppet = puppet; g_shown[k].shown = 0; g_shown[k].swims = 0; g_shown[k].camcorder = 0; g_shown[k].walked = 0.0f;
         g_shown[k].at = *(const FVec*)s->pos;
     }
 
@@ -307,7 +357,11 @@ static void ApplyPose(BYTE* puppet, const CoopPlayerState* s)
         uintptr_t name = anim ? ((const uintptr_t*)(puppet + HERO_ANIM_NAMES_OFF))[anim - 1] : loopName ? TreeAnimName(puppet, loopName) : 0;
         PlayOnPuppet(puppet, name, anim ? s->pose.loop : 1);
     }
-    ShowCamcorder(puppet, (s->flags & COOP_FLAG_CAMCORDER) != 0);
+    PlaceArms(puppet);
+    int camcorder = s->misc >> COOP_MISC_CAMCORDER_SHIFT;
+    if (camcorder > 5) camcorder = 0;
+    ShowCamcorder(puppet, camcorder, g_shown[k].camcorder);
+    g_shown[k].camcorder = camcorder;
     /* half the angle: the neck does not bend along, and a gap opens at 45 degrees down */
     float pitch = (s->pitch > 180.0f ? s->pitch - 360.0f : s->pitch) * 0.5f;
     TiltHead(puppet, (int)((pitch > 30.0f ? 30.0f : pitch < -30.0f ? -30.0f : pitch) * (65536.0f / 360.0f)));
@@ -325,11 +379,15 @@ static void ApplyPose(BYTE* puppet, const CoopPlayerState* s)
 // ================= Test "anims" ==========================================================
 // One copy: the puppet in front of the hero goes through every state, 1.3 s each.
 #define ANIM_ID(offset) (((offset) - HERO_ANIM_NAMES_OFF) / 8 + 1)
-static const struct { const char* name; BYTE mode; WORD anim; BYTE flags, style, crawl; signed char lean; short vy, vz, pitch; BYTE shot; } kAnimSteps[] = {
+static const struct { const char* name; BYTE mode; WORD anim; BYTE flags, style, crawl; signed char lean; short vy, vz, pitch; BYTE shot, camcorder; } kAnimSteps[] = {
     { "look up",        0, 0, 0, 0, 0, 0,    0,   0,  45, 1 },
     { "look down",      0, 0, 0, 0, 0, 0,    0,   0, -45, 1 },
-    { "camcorder",      0, 0, COOP_FLAG_CAMCORDER, 0, 0, 0, 0, 0, 0, 1 },
-    { "camcorder walk", 0, 0, COOP_FLAG_CAMCORDER, 0, 0, 0, 200, 0, 0, 0 },
+    { "camcorder up",   0, 0, 0, 0, 0, 0,    0,   0,   0, 1, 2 },
+    { "camcorder",      0, 0, 0, 0, 0, 0,    0,   0,   0, 1, 1 },
+    { "camcorder walk", 0, 0, 0, 0, 0, 0,  200,   0,   0, 1, 1 },
+    { "camcorder low",  0, 0, COOP_FLAG_CROUCH, 0, 0, 0, 0, 0, 0, 1, 1 },
+    { "new battery",    0, 0, 0, 0, 0, 0,    0,   0,   0, 1, 4 },
+    { "camcorder down", 0, 0, 0, 0, 0, 0,    0,   0,   0, 1, 3 },
     { "limp",           0, 0, 0, 2, 0, 0,   87,   0,   0, 1 },
     { "hobble",         0, 0, 0, 3, 0, 0,  140,   0,   0, 1 },
     { "lean left",      0, 0, 0, 0, 0, -15,  0,   0,   0, 1 },
@@ -375,7 +433,7 @@ static void LogPose(const char* tag, const BYTE* pawn, const char* step, char* l
     put(&l, " turn=");         put_int(&l, s.pose.turn);
     put(&l, " lean=");         put_int(&l, s.pose.lean);
     put(&l, " hobble=");       put_int(&l, s.pose.hobble);
-    put(&l, " camcorder=");    put_int(&l, s.flags >> 7);
+    put(&l, " camcorder=");    put_int(&l, s.misc >> COOP_MISC_CAMCORDER_SHIFT);
     put(&l, " anim=");         put_int(&l, s.pose.anim);
     const BYTE* seq = SlotSequence(SlotNode(pawn, OLPAWN_BODY_SLOT_OFF));
     if (seq && NameByIndex(*(const int*)(seq + NODE_SEQ_NAME_OFF), name, sizeof(name))) { put(&l, " slot="); put(&l, name); }
@@ -384,34 +442,139 @@ static void LogPose(const char* tag, const BYTE* pawn, const char* step, char* l
 
 static int AnimPair(void) { char role[8]; return GetEnvironmentVariableA("COOP_ROLE", role, sizeof(role)) != 0; }
 
-// Two copies. The client's own hero is dropped, made to crouch, limp, raise the camcorder and
-// crawl; the game reacts as it would in play, and the host logs what its puppet shows.
+// What a key press does: the bindings in the game's input settings are these same commands.
+static void RunCommand(BYTE* hero, const char* text)
+{
+    WORD wide[40];
+    int n = 0;
+    BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
+    if (!Readable(controller, 8)) return;
+    for (; text[n]; n++) wide[n] = (BYTE)text[n];
+    wide[n++] = 0;
+    FStr cmd = { wide, n, n }, result = { NULL, 0, 0 };
+    (*(fn_ConsoleCommand*)(*(BYTE**)controller + CONSOLE_COMMAND_VTBL))(controller, &result, &cmd, 0);
+    Line l;
+    l.n = 0;
+    put(&l, "[TEST] command "); put(&l, text);
+    log_line(&l);
+}
+
+#define CONTROLLER_ITEMS_OFF      0x0C78       /* 2 = has the camcorder */
+#define CONTROLLER_BATTERIES_OFF  0x0C80
+#define HERO_BATTERY_OFF          0x8248       /* charge left */
+#define HERO_EYE_LOCATION_OFF     0x7E74
+#define PAWN_CYLINDER_OFF         0x0454       /* +0x268 height, +0x26C radius */
+
+enum { SAW_RAISE = 1, SAW_HOLD = 2, SAW_WALK = 4, SAW_CROUCH = 8, SAW_BATTERY = 16, SAW_LOWER = 32, SAW_STANDING = 64, SAW_LOW = 128, SAW_ALL = 255 };
+
+// What of the above the puppet shows right now, 0 when its camcorder is not in reach of its head.
+static int AnimSeen(const BYTE* puppet, const BYTE* hero)
+{
+    const float* feet = (const float*)(puppet + ACTOR_LOCATION_OFF);
+    const BYTE* camera = *(const BYTE* const*)(puppet + HERO_CAMERA_MESH_OFF);
+    const BYTE* head = *(const BYTE* const*)(puppet + HERO_HEADMESH_OFF);
+    if (!Readable(camera, COMP_FLAGS_OFF + 4) || !Readable(head, COMP_FLAGS_OFF + 4)) return 0;
+    const FVec *c = (const FVec*)(camera + COMP_TO_WORLD_OFF + 48), *h = (const FVec*)(head + COMP_TO_WORLD_OFF + 48);
+    FVec reach = { c->x - h->x, c->y - h->y, c->z - h->z };
+    int state = puppet[HERO_CAMCORDER_OFF], low = (*(const DWORD*)(puppet + HERO_FLAGS_OFF) & HERO_FORCED_CROUCH) != 0;
+    int moves = Length((const FVec*)(puppet + ACTOR_VELOCITY_OFF)) > 100.0f, seen = 0;
+    float eye = *(const float*)(hero + HERO_EYE_LOCATION_OFF + 8) - ((const float*)(hero + ACTOR_LOCATION_OFF))[2];
+    float tall = h->z - feet[2];                             /* the head bone is about level with the eyes */
+    if (!low && tall > eye - 20.0f && tall <= eye) seen |= SAW_STANDING;
+    if (low && tall > 50.0f && tall < 70.0f) seen |= SAW_LOW;  /* a crouched player's eyes are at 60 */
+    if (!state || (*(const DWORD*)(camera + COMP_FLAGS_OFF) & 4) || Length(&reach) > 130.0f) return seen;
+    const BYTE* seq = SlotSequence(AnimNode(puppet, HERO_NODES_OFF + NODES_RIGHT_ARM, "AnimNodeSlot", 0x150));
+    const BYTE* upper = AnimNode(puppet, HERO_NODES_OFF + NODES_UPPER_BODY, "OLAnimCustomBlend", 0x19C);
+    if ((state == 2 || state == 3) && seq && *(const uintptr_t*)(seq + NODE_SEQ_NAME_OFF) ==
+        *(const uintptr_t*)(puppet + HERO_RAISE_NAME_OFF + (state - 2) * 8 + (low ? 0x20 : 0))) seen |= state == 2 ? SAW_RAISE : SAW_LOWER;
+    if (state == 1) seen |= moves ? SAW_WALK : low ? SAW_CROUCH : SAW_HOLD;
+    if (state == 4 && upper && (*(const DWORD*)(upper + 0x164) & 1)) seen |= SAW_BATTERY;
+    return seen;
+}
+
+static void LogHeight(const char* what, const BYTE* pawn)
+{
+    const float* feet = (const float*)(pawn + ACTOR_LOCATION_OFF);
+    const BYTE* head = *(const BYTE* const*)(pawn + HERO_HEADMESH_OFF);
+    const BYTE* body = *(const BYTE* const*)(pawn + HERO_MESH_OFF);
+    const BYTE* cylinder = *(const BYTE* const*)(pawn + PAWN_CYLINDER_OFF);
+    if (!Readable(head, COMP_FLAGS_OFF) || !Readable(body, COMP_FLAGS_OFF + 0x100) || !Readable(cylinder, 0x278)) return;
+    Line l;
+    l.n = 0;
+    put(&l, "[TEST] height in mm, "); put(&l, what);
+    put(&l, ": head=");      put_int(&l, (int)((*(const float*)(head + COMP_TO_WORLD_OFF + 56) - feet[2]) * 10.0f));
+    put(&l, " eye=");        put_int(&l, (int)((*(const float*)(pawn + HERO_EYE_LOCATION_OFF + 8) - feet[2]) * 10.0f));
+    put(&l, " cylinder=");   put_int(&l, (int)(*(const float*)(cylinder + 0x268) * 10.0f));
+    put(&l, "x");            put_int(&l, (int)(*(const float*)(cylinder + 0x26C) * 10.0f));
+    put(&l, " feet=");       put_int(&l, (int)(feet[2] * 10.0f));
+    put(&l, " drawn at ");   put_int(&l, (int)(*(const float*)(body + COMP_SCALE_OFF) * 1000.0f)); put(&l, "/1000");
+    log_line(&l);
+}
+
+// Two copies. The client's own hero does each step as the key press would do it; the host stands
+// behind the puppet, checks what it shows and photographs it.
 static void AnimPairTest(BYTE* hero, const FVec* at, DWORD ms)
 {
+    static const char* const kSteps[] = {
+        "-", "Duck", "UnDuck", "limp", "stand", "ToggleCamcorder", "walk", "stop", "Duck", "UnDuck",
+        "PressedReloadBatteries", "ReleasedReloadBatteries", "-", "ToggleCamcorder", "Duck", "ToggleCamcorder",
+        "PressedReloadBatteries", "ReleasedReloadBatteries", "-", "ToggleCamcorder", "UnDuck", "turn", "ToggleCamcorder", "ToggleCamcorder", "crawl", "end" };
+    enum { STEPS = sizeof(kSteps) / sizeof(kSteps[0]), STEP_MS = 1800 };
     static char lastPose[LINE_MAX], lastAnim[LINE_MAX];
-    static int phase = -1, shots = 0;
-    const BYTE* shown = (const BYTE*)g_game.puppets[1];
+    static int step = -1, shots = 0, seen = 0;
+    BYTE* controller = *(BYTE**)(hero + PAWN_CONTROLLER_OFF);
+    FVec spot = *(const FVec*)(hero + ACTOR_LOCATION_OFF);
+    if (!Readable(controller, CONTROLLER_BATTERIES_OFF + 4)) return;
     if (g_game.relay.is_host) {
+        const BYTE* shown = (const BYTE*)g_game.puppets[1];
+        if (step == STEPS) return;
+        if (ms > (STEPS + 2) * STEP_MS) {
+            step = STEPS;
+            if (seen == SAW_ALL) { log_write("[TEST] anims: pair passed"); return; }
+            Line l;
+            l.n = 0;
+            put(&l, "[TEST ERROR] anims: the puppet never showed 0x"); put_hex(&l, SAW_ALL & ~seen, 2);   /* SAW_ flags */
+            log_line(&l);
+            return;
+        }
         if (!ActorListed(World(), shown)) return;
+        const FVec* ahead = (const FVec*)(hero + OLPAWN_FORWARD_OFF);
+        spot = *(const FVec*)(shown + ACTOR_LOCATION_OFF);
+        spot.x -= ahead->x * 260.0f; spot.y -= ahead->y * 260.0f;
+        FRot rot = *(const FRot*)(hero + ACTOR_ROTATION_OFF);
+        hero[ACTOR_PHYSICS_OFF] = 0;
+        MovePuppet(hero, &spot, &rot);
+        int now = AnimSeen(shown, hero);
+        if (now & ~seen & (SAW_STANDING | SAW_LOW)) LogHeight(now & SAW_LOW ? "puppet crouched" : "puppet standing", shown);
+        seen |= now;
         LogPose("[TEST] puppet shows", shown, "", lastPose);
         if (ms / 250 % 2 == 0) LogAnimations(shown, lastAnim);
-        if (shots < 12 && ms > 2000u * (unsigned)shots) { shots++; TakeScreenshot(hero); }
+        if (shots < 90 && ms > 1000 + 500u * (unsigned)shots) { shots++; TakeScreenshot(hero); }
         return;
     }
-    int now = (int)(ms / 3000);
-    if (now != phase) {
-        phase = now;
-        if (phase == 0) { FRot rot = { 0, 16384, 0 }; FVec up = *at; up.z += 250.0f; MovePuppet(hero, &up, &rot); hero[ACTOR_PHYSICS_OFF] = PHYS_FALLING; }
-        if (phase == 1) *(DWORD*)(hero + HERO_FLAGS_OFF) |= HERO_FORCED_CROUCH;
-        if (phase == 2) *(DWORD*)(hero + HERO_FLAGS_OFF) &= ~HERO_FORCED_CROUCH;
-        if (phase == 3) *(DWORD*)(hero + HERO_FLAGS2_OFF) |= HERO_LIMPING;
-        if (phase == 4) *(DWORD*)(hero + HERO_FLAGS2_OFF) &= ~HERO_LIMPING;
-        if (phase == 5) hero[HERO_CAMCORDER_OFF] = 0;
-        if (phase == 7) log_write("[TEST] anims: all steps shown");
-    }
-    if (phase == 4) hero[HERO_CAMCORDER_OFF] = 1;
-    if (phase == 5) hero[OLPAWN_LOCOMOTION_OFF] = 16;
     LogPose("[TEST] hero", hero, "", lastPose);
+    int i = (int)(ms / STEP_MS), begins = i != step;
+    if (i >= STEPS) return;
+    const char* what = kSteps[i];
+    FRot rot = { 0, i > 20 ? 39200 : 24000, 0 };             /* side on to the host, then facing it */
+    *(FRot*)(controller + ACTOR_ROTATION_OFF) = rot;
+    if (StrEq(what, "walk")) {                               /* on the spot */
+        FVec vel = { 0.0f, 200.0f, 0.0f };
+        hero[ACTOR_PHYSICS_OFF] = 0;
+        *(FVec*)(hero + ACTOR_VELOCITY_OFF) = vel;
+    }
+    if (StrEq(what, "crawl")) hero[OLPAWN_LOCOMOTION_OFF] = 16;
+    if (!begins) return;
+    if (step >= 0 && (StrEq(kSteps[step], "-") || StrEq(kSteps[step], "Duck"))) LogHeight(kSteps[step], hero);
+    step = i;
+    MovePuppet(hero, &spot, &rot);
+    if (StrEq(what, "stop"))  hero[ACTOR_PHYSICS_OFF] = PHYS_WALKING;
+    if (StrEq(what, "limp"))  *(DWORD*)(hero + HERO_FLAGS2_OFF) |= HERO_LIMPING;
+    if (StrEq(what, "stand")) *(DWORD*)(hero + HERO_FLAGS2_OFF) &= ~HERO_LIMPING;
+    if (StrEq(what, "ToggleCamcorder")) *(DWORD*)(controller + CONTROLLER_ITEMS_OFF) |= 2;
+    if (StrEq(what, "PressedReloadBatteries")) { *(int*)(controller + CONTROLLER_BATTERIES_OFF) = 3; *(float*)(hero + HERO_BATTERY_OFF) = 0.0f; }
+    if (what[0] >= 'A' && what[0] <= 'Z') RunCommand(hero, what);
+    if (StrEq(what, "end")) log_write("[TEST] anims: all steps shown");
 }
 
 static void AnimTest(BYTE* hero, BYTE* puppet, const FVec* at, DWORD elapsed)
@@ -428,7 +591,7 @@ static void AnimTest(BYTE* hero, BYTE* puppet, const FVec* at, DWORD elapsed)
     memcpy(s.pos, at, sizeof(s.pos));
     s.vel[1] = kAnimSteps[i].vy; s.vel[2] = kAnimSteps[i].vz;
     s.yaw = 90.0f; s.pitch = kAnimSteps[i].pitch;
-    s.flags = kAnimSteps[i].flags;
+    s.flags = kAnimSteps[i].flags;       s.misc = (BYTE)(kAnimSteps[i].camcorder << COOP_MISC_CAMCORDER_SHIFT);
     s.pose.mode = kAnimSteps[i].mode;   s.pose.anim = kAnimSteps[i].anim;
     s.pose.style = kAnimSteps[i].style; s.pose.crawl = kAnimSteps[i].crawl;
     s.pose.lean = kAnimSteps[i].lean;   s.pose.hobble = kAnimSteps[i].style == 3 ? 15 : 0;
@@ -441,7 +604,7 @@ static void AnimTest(BYTE* hero, BYTE* puppet, const FVec* at, DWORD elapsed)
         log_line(&l);
     }
     GameMovePuppet(NULL, puppet, &s);
-    if (elapsed % ANIM_STEP_MS < (s.pose.anim ? 350u : 900u) || logged == i) return;
+    if (elapsed % ANIM_STEP_MS < (s.pose.anim ? 350u : kAnimSteps[i].camcorder > 1 ? 250u : 900u) || logged == i) return;
     logged = i;
     LogAnimations(puppet, lastAnim);
     LogPose("[TEST] read back: ", puppet, kAnimSteps[i].name, lastPose);

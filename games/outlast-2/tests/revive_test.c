@@ -125,6 +125,21 @@ static void test_revive(void)
     CHECK(c[0].me.down_no == 2);
 }
 
+static void test_the_host_orders_it(void)
+{
+    setup(2, 1000); run(1000);
+    CHECK(!coop_revive_get_up(&c[0], now) && c[0].me.state == COOP_REVIVE_UP);
+    hurt(0); run(500);
+    CHECK(coop_revive_peer_down(&c[1], 0));
+    CHECK(coop_revive_get_up(&c[0], now) && !coop_revive_get_up(&c[0], now));
+    CHECK(coop_revive_shielded(&c[0]));
+    run(500);
+    CHECK(c[0].me.state == COOP_REVIVE_UP && !coop_revive_peer_down(&c[1], 0) && got_up[0] == 0 && !died[0]);
+    run(COOP_REVIVE_BLEED_MS + 1000);
+    CHECK(!died[0] && !coop_revive_shielded(&c[0]));
+    CHECK(hurt(0) == COOP_LETHAL_DOWN);
+}
+
 static void test_letting_go_or_leaving_starts_over(void)
 {
     for (int leave = 0; leave < 2; leave++) {
@@ -508,6 +523,7 @@ void test_entry(void)
 {
     RUN(test_alone_dies);
     RUN(test_revive);
+    RUN(test_the_host_orders_it);
     RUN(test_letting_go_or_leaving_starts_over);
     RUN(test_distance);
     RUN(test_time_runs_out);

@@ -6,11 +6,16 @@
 // OnButtonClick(place). So a button of our own needs no change to the game's files: put it in the
 // list, move the remembered places behind it up by one, and take the clicks on it. The co-op pages
 // are the same bar with other labels. Everything is found by name in the engine's reflection data.
+//
+// The pause menu is another view of the same kind, OLUIFrontEnd_PauseMenu, but its script knows its
+// buttons by fixed numbers: clicks below ours are passed on one lower. There CO-OP holds the host's
+// admin controls (ol_admin.h); a guest sees the status only.
 
 #define UFIELD_NEXT_OFF      0x68
 #define USTRUCT_CHILDREN_OFF 0x88
 #define UPROPERTY_FLAGS_OFF  0x78
 #define UPROPERTY_OFFSET_OFF 0x94           /* not 8-aligned */
+#define UBOOL_MASK_OFF       0xB0           /* which bit of the DWORD at its offset */
 #define CPF_PARM             0x080u
 #define CPF_RETURN           0x400u
 #define EVENT_INDEX_OFF      0x2C           /* GFxClikWidget.EventData.Index */
@@ -23,12 +28,23 @@
 #define MENU_ADDRESSES       8
 
 enum { MENU_STATUS = 1, MENU_NEW = 2 };
-enum { PAGE_GAME, PAGE_COOP, PAGE_HOST, PAGE_JOIN };
+enum { PAGE_GAME, PAGE_COOP, PAGE_HOST, PAGE_JOIN, PAGE_FRIENDS, PAGE_GOTO, PAGE_CHECKPOINT };   /* PAGE_COOP: in the pause menu, the admin controls */
 enum { DO_NOTHING, DO_HOST_PAGE, DO_JOIN_PAGE, DO_BACK, DO_ADDRESS, DO_PASSWORD, DO_COPY, DO_PASTE, DO_START, DO_STOP,
-       DO_GAME };                           /* DO_GAME + place = a button of the game itself. DO_NOTHING = text, not a button */
+       DO_FRIENDS_PAGE, DO_GOTO_PAGE, DO_CHECKPOINT_PAGE,
+       DO_ADMIN,                            /* + COOP_ADMIN_*, for everybody */
+       DO_BRING = DO_ADMIN + 16,            /* + slot */
+       DO_GOTO = DO_BRING + COOP_MAX_PLAYERS,
+       DO_CHECKPOINT = DO_GOTO + COOP_MAX_PLAYERS,   /* + 0 restart, 1 previous, 2 next */
+       DO_GAME = DO_CHECKPOINT + 3 };       /* DO_GAME + place = a button of the game itself. DO_NOTHING = text, not a button */
+
+// ol_admin.h
+static void AdminDo(int cmd, int slot, unsigned value);
+static int AdminIsOn(int cmd);
+static int AdminCan(int cmd);
+static int AdminSeesFriend(int slot);       /* near enough to go there */
 
 static struct {
-    BYTE *view, *movie, *bar;               // checked again on every tick, NULL = main menu not on screen
+    BYTE *view, *movie, *bar;               // checked again on every tick, NULL = neither menu on screen
     void *clickFn, *keyFn;
     int   page, rows, action[MENU_ROWS], selected;
     int   place;                            // of our button in the game's list, -1 = not there
@@ -44,6 +60,10 @@ static struct {
     char  address[16], port[6], password[COOP_PASSWORD_MAX + 1];
     char  hostPassword[COOP_PASSWORD_MAX + 1];
     char  status[MENU_TEXT], note[MENU_TEXT];
+    int   paused;                           // it is the pause menu
+    unsigned shown;                         // MenuAdminState when the admin page was filled
+    int   cmd, cmdSlot, cmdClose;           // chosen, not carried out yet; cmdClose = once the game goes on
+    unsigned cmdValue;
 } g_menu = { NULL, NULL, NULL, NULL, NULL, PAGE_GAME, 0, { 0 }, 0, -1, -1 };
 
 // ---- reflection ---------------------------------------------------------------------------
@@ -85,6 +105,12 @@ static BYTE* MenuObject(BYTE* obj, const char* name)
 {
     BYTE** at = (BYTE**)MenuField(obj, name);
     return at && Readable(*at, UOBJECT_CLASS_OFF + 8) ? *at : NULL;
+}
+
+static int MenuFlag(BYTE* obj, const char* name)
+{
+    const DWORD* at = (const DWORD*)MenuField(obj, name);
+    return at && (*at & *(const DWORD*)(MenuFind(obj, name) + UBOOL_MASK_OFF));
 }
 
 typedef struct { const void* data; int size; } MenuArg;
@@ -168,16 +194,21 @@ static int MenuShow(const FStr* labels, const int* disabled, int count, int sele
     return MenuCall(g_menu.bar, "SetObject", give, 2, NULL, 0) && MenuPoint(selected);
 }
 
+static WORD g_menuRows[MENU_ROWS][MENU_TEXT];                 /* the co-op page on screen */
+static int g_menuTestAll = 0;                                /* tests: every row, seven friends */
+
 static const char* const kPlaces[9] = { "ContinueButtonIndex", "StartButtonIndex", "StartDLCButtonIndex", "ChaptersButtonIndex", "LoadButtonIndex",
                                         "RecordingButtonIndex", "OptionsButtonIndex", "CreditsButtonIndex", "ExitButtonIndex" };
 #define OPTIONS_BUTTON 6
 #define EXIT_BUTTON    8
+#define PAUSE_PLACE    1                                     /* Return, CO-OP, Options, Save (not at every difficulty), Exit */
 
 // Is our button in the list the game made last? Its own places start at 0 without a gap, so
 // a game button on our place means the game has filled the list again.
 static int MenuHasPlace(void)
 {
     int options = 0;
+    if (g_menu.paused) return g_menu.place == PAUSE_PLACE;   /* MenuLook forgets it whenever the list may be another */
     for (int k = 0; k < 9; k++) {
         const int* at = (const int*)MenuField(g_menu.view, kPlaces[k]);
         if (!at || *at == g_menu.place) return 0;
@@ -198,8 +229,9 @@ static int MenuShowGame(void)
         int* places[9];
         WORD w[16], w2[16];
         BYTE *list = NULL, *item;
-        for (int k = 0; k < 9; k++) if (!(places[k] = (int*)MenuField(g_menu.view, kPlaces[k]))) return 0;
-        int options = *places[OPTIONS_BUTTON], last = *places[EXIT_BUTTON];
+        for (int k = 0; k < 9 && !g_menu.paused; k++) if (!(places[k] = (int*)MenuField(g_menu.view, kPlaces[k]))) return 0;
+        int options = g_menu.paused ? PAUSE_PLACE : *places[OPTIONS_BUTTON];
+        int last = !g_menu.paused ? *places[EXIT_BUTTON] : MenuFlag(g_menu.view, "bHasSaveOption") ? 3 : 2;
         if (options < 0 || last <= options) return 1;        /* not filled yet */
         if (last >= MENU_ROWS) return 0;
         FStr name = MenuStr("dataProvider", w, 16);
@@ -220,7 +252,7 @@ static int MenuShowGame(void)
         }
         count = last + 1;
         g_menu.place = options;
-        for (int k = 0; k < 9; k++) if (*places[k] >= options) ++*places[k];
+        for (int k = 0; k < 9 && !g_menu.paused; k++) if (*places[k] >= options) ++*places[k];
     }
     char line[MENU_TEXT] = "CO-OP";
     if (g_menu.status[0]) { str_cat(line, ": ", sizeof(line)); str_cat(line, g_menu.status, sizeof(line)); }
@@ -262,14 +294,71 @@ static int MenuButton(int row, int step)
     return row;
 }
 
+// ---- the admin controls in the pause menu -------------------------------------------------
+static int MenuCan(int cmd) { return g_menuTestAll || AdminCan(cmd); }
+
+static int MenuFriend(int slot)                              /* host: is this friend here? */
+{
+    return slot != COOP_HOST_SLOT && (g_menuTestAll || g_game.relay.session.players[slot].active);
+}
+static int MenuCanGoTo(int slot) { return MenuFriend(slot) && (g_menuTestAll || AdminSeesFriend(slot)); }
+static int MenuCanLoad(int by) { return g_menuTestAll || WldOrderCheckpoint(by, 0); }
+
+// Changes whenever the rows do.
+static unsigned MenuAdminState(void)
+{
+    if (!g_game.relay.is_host) return 0;
+    unsigned state = AdminIsOn(COOP_ADMIN_NO_DAMAGE) != 0;
+    for (int cmd = COOP_ADMIN_BRING; cmd <= COOP_ADMIN_SUPPLIES; cmd++) state = state << 1 | (unsigned)(MenuCan(cmd) != 0);
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) state = state << 2 | (unsigned)(MenuFriend(i) != 0) << 1 | (unsigned)(MenuCanGoTo(i) != 0);
+    return state << 2 | (unsigned)(MenuCanLoad(-1) != 0) << 1 | (unsigned)(MenuCanLoad(1) != 0);
+}
+
+static void MenuFriendRows(WORD rows[][MENU_TEXT], int action, const char* what)
+{
+    char number[2] = "";
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        number[0] = (char)('0' + i);
+        if (action == DO_GOTO ? MenuCanGoTo(i) : MenuFriend(i)) MenuRow(rows, action + i, what, " Friend ", number);
+    }
+}
+
+static void MenuAdminRows(WORD rows[][MENU_TEXT])            /* what makes no sense now is left out */
+{
+    if (!g_game.relay.is_host) return;
+    if (g_menu.page == PAGE_FRIENDS) {
+        if (MenuCan(COOP_ADMIN_BRING)) MenuFriendRows(rows, DO_BRING, "Bring");
+        if (MenuCan(COOP_ADMIN_GOTO)) MenuRow(rows, DO_GOTO_PAGE, "Go to a Friend", "", "");
+    } else if (g_menu.page == PAGE_GOTO) {
+        if (MenuCan(COOP_ADMIN_GOTO)) MenuFriendRows(rows, DO_GOTO, "Go to");
+    } else if (g_menu.page == PAGE_CHECKPOINT) {
+        if (!MenuCan(COOP_ADMIN_CHECKPOINT)) return;
+        MenuRow(rows, DO_CHECKPOINT, "Restart", "", "");
+        if (MenuCanLoad(-1)) MenuRow(rows, DO_CHECKPOINT + 1, "Previous", "", "");
+        if (MenuCanLoad(1)) MenuRow(rows, DO_CHECKPOINT + 2, "Next", "", "");
+    } else {
+        if (MenuCan(COOP_ADMIN_BRING)) MenuRow(rows, DO_ADMIN + COOP_ADMIN_BRING, "Bring Everyone", "", "");
+        if (MenuCan(COOP_ADMIN_BRING) || MenuCan(COOP_ADMIN_GOTO)) MenuRow(rows, DO_FRIENDS_PAGE, "Bring a Friend", "", "");
+        if (MenuCan(COOP_ADMIN_CHECKPOINT)) MenuRow(rows, DO_CHECKPOINT_PAGE, "Checkpoint", "", "");
+        if (MenuCan(COOP_ADMIN_START_SCENE)) MenuRow(rows, DO_ADMIN + COOP_ADMIN_START_SCENE, "Start Cutscene Now", "", "");
+        if (MenuCan(COOP_ADMIN_REVIVE)) MenuRow(rows, DO_ADMIN + COOP_ADMIN_REVIVE, "Revive Everyone", "", "");
+        if (MenuCan(COOP_ADMIN_NO_DAMAGE)) MenuRow(rows, DO_ADMIN + COOP_ADMIN_NO_DAMAGE, "No Damage: ", AdminIsOn(COOP_ADMIN_NO_DAMAGE) ? "On" : "Off", "");
+        if (MenuCan(COOP_ADMIN_SUPPLIES)) MenuRow(rows, DO_ADMIN + COOP_ADMIN_SUPPLIES, "Give Supplies", "", "");
+    }
+}
+
 static int MenuShowCoop(void)
 {
-    static WORD rows[MENU_ROWS][MENU_TEXT];
+    WORD (*rows)[MENU_TEXT] = g_menuRows;
     FStr labels[MENU_ROWS];
     int text[MENU_ROWS];
     const char* cursor = "_";
+    int was = g_menu.selected < g_menu.rows ? g_menu.action[g_menu.selected] : DO_NOTHING;
     g_menu.rows = 0;
-    if (g_menu.page == PAGE_COOP) {
+    if (g_menu.paused) {
+        g_menu.shown = MenuAdminState();
+        MenuAdminRows(rows);
+    } else if (g_menu.page == PAGE_COOP) {
         if (g_game.relay.started) {
             if (g_game.relay.is_host) {
                 const int* recordings = (const int*)MenuField(g_menu.view, "RecordingButtonIndex");
@@ -302,7 +391,9 @@ static int MenuShowCoop(void)
     if (g_menu.note[0] || g_menu.status[0] || only[0]) MenuRow(rows, DO_NOTHING, " ", "", "");
     if (only[0]) MenuRow(rows, DO_NOTHING, "Your address: ", only, MenuNetwork(only));
     if (g_menu.note[0]) MenuRow(rows, DO_NOTHING, g_menu.note, "", "");
-    if (g_menu.status[0]) MenuRow(rows, DO_NOTHING, g_menu.status, "", "");
+    if (g_menu.status[0] && !(g_menu.paused && g_menu.note[0])) MenuRow(rows, DO_NOTHING, g_menu.status, "", "");
+    /* a row that came or went above must not put another button under the player's finger */
+    for (int i = 0; i < g_menu.rows && was != DO_NOTHING; i++) if (g_menu.action[i] == was) g_menu.selected = i;
     if (g_menu.selected >= g_menu.rows) g_menu.selected = 0;
     g_menu.selected = MenuButton(g_menu.selected, 1);
     for (int i = 0; i < g_menu.rows; i++) {
@@ -358,7 +449,7 @@ static void MenuNote(const char* text) { g_menu.note[0] = '\0'; str_cat(g_menu.n
 static void MenuGo(int page)
 {
     g_menu.page = page;
-    g_menu.selected = g_menu.editing = 0;
+    g_menu.selected = g_menu.editing = g_menu.rows = 0;
     MenuNote("");
 }
 
@@ -433,6 +524,50 @@ static void MenuLoad(void)
     if (!IsTestRun()) g_menu.address[0] = g_menu.password[0] = '\0';
 }
 
+static BYTE* MenuController(void) { return *(BYTE**)(g_moduleBase + LOCAL_CONTROLLER_RVA); }
+
+// Only remembers it: MenuRunAdmin carries it out, what moves players once the game goes on.
+static void MenuAdmin(int action)
+{
+    if (g_menu.cmd) return;
+    int cmd = action < DO_BRING ? action - DO_ADMIN : action < DO_GOTO ? COOP_ADMIN_BRING : action < DO_CHECKPOINT ? COOP_ADMIN_GOTO : COOP_ADMIN_CHECKPOINT;
+    g_menu.cmdSlot = action < DO_BRING || cmd == COOP_ADMIN_CHECKPOINT ? 0xFF : action - (cmd == COOP_ADMIN_BRING ? DO_BRING : DO_GOTO);
+    g_menu.cmdValue = cmd == COOP_ADMIN_CHECKPOINT ? (unsigned)(action - DO_CHECKPOINT) : 0;
+    g_menu.cmdClose = 0;
+    switch (cmd) {
+    case COOP_ADMIN_REVIVE:      MenuNote("Everyone is helped up"); break;
+    case COOP_ADMIN_SUPPLIES:    MenuNote("Everyone got supplies"); break;
+    case COOP_ADMIN_NO_DAMAGE:   g_menu.cmdValue = !AdminIsOn(cmd); MenuNote(g_menu.cmdValue ? "Nobody takes damage now" : "Damage is back"); break;
+    default:
+        g_menu.cmdClose = 1;
+        if (!MenuCall(MenuObject(MenuController(), "HUD"), "ClosePauseMenu", NULL, 0, NULL, 0)) {
+            log_write("[MENU ERROR] cannot close the pause menu");
+            return;
+        }
+    }
+    g_menu.cmd = cmd;
+}
+
+static int MenuGamePaused(void)
+{
+    BYTE* info = MenuObject(MenuController(), "WorldInfo");
+    return info && MenuObject(info, "Pauser");
+}
+
+static void MenuRunAdmin(void)
+{
+    const BYTE* world = World();
+    if (!g_menu.cmd || !Readable(world, UWORLD_TICK_GROUP_OFF + 4) || WorldIsBusy(world) || (g_menu.cmdClose && MenuGamePaused())) return;
+    int cmd = g_menu.cmd;
+    g_menu.cmd = 0;
+    if (!AdminCan(cmd)) return;                              /* the friend left meanwhile */
+    Line l;
+    l.n = 0;
+    put(&l, "[MENU] admin command "); put_int(&l, cmd); put(&l, " slot="); put_int(&l, g_menu.cmdSlot); put(&l, " value="); put_int(&l, (int)g_menu.cmdValue);
+    log_line(&l);
+    AdminDo(cmd, g_menu.cmdSlot, g_menu.cmdValue);
+}
+
 static void MenuDo(int action)
 {
     if (action >= DO_GAME) {                                 /* the game does the rest; backing out of its next screen leads here again */
@@ -443,7 +578,11 @@ static void MenuDo(int action)
         MenuCall(g_menu.view, "OnButtonClick", &give, 1, NULL, 0);
         return;
     }
+    if (action >= DO_ADMIN) { MenuAdmin(action); return; }
     switch (action) {
+    case DO_FRIENDS_PAGE:    MenuGo(PAGE_FRIENDS); break;
+    case DO_GOTO_PAGE:       MenuGo(PAGE_GOTO); break;
+    case DO_CHECKPOINT_PAGE: MenuGo(PAGE_CHECKPOINT); break;
     case DO_HOST_PAGE:
         MenuFindOwn();
         if (!g_menu.hostPassword[0]) coop_auth_make_password(g_menu.hostPassword, 8);
@@ -451,7 +590,7 @@ static void MenuDo(int action)
         break;
     case DO_JOIN_PAGE: MenuGo(PAGE_JOIN); break;
     case DO_BACK:
-        MenuGo(g_menu.page == PAGE_COOP ? PAGE_GAME : PAGE_COOP);
+        MenuGo(g_menu.page == PAGE_COOP ? PAGE_GAME : g_menu.page == PAGE_GOTO ? PAGE_FRIENDS : PAGE_COOP);
         break;
     case DO_ADDRESS:
         if (g_menu.page == PAGE_HOST) { if (g_menu.ownCount) g_menu.ownPick = (g_menu.ownPick + 1) % g_menu.ownCount; }
@@ -527,7 +666,10 @@ static int MenuEvent(void* obj, void* fn, BYTE* parms)
     if (g_menu.view && fn == g_menu.clickFn && obj == g_menu.view) {
         int place = *(const int*)(parms + EVENT_INDEX_OFF);
         if (IsTestRun()) { Line l; l.n = 0; put(&l, "[MENU] click event:"); for (int i = 0; i < 14; i++) { put(&l, " "); put_hex(&l, ((const DWORD*)parms)[i], 8); } log_line(&l); }
-        if (g_menu.page == PAGE_GAME && (place != g_menu.place || !MenuHasPlace())) return 0;
+        if (g_menu.page == PAGE_GAME && (place != g_menu.place || !MenuHasPlace())) {
+            if (g_menu.paused && MenuHasPlace() && place > g_menu.place) --*(int*)(parms + EVENT_INDEX_OFF);
+            return 0;
+        }
         if (place >= 0) g_menu.clicked = place;                              /* the next tick acts: not while the movie is running */
         return 1;
     }
@@ -560,7 +702,7 @@ static void MenuSetStatus(void)
         str_cat(now, n ? "hosting, " : "hosting, waiting for friends", sizeof(now));
         if (n) { str_cat(now, count, sizeof(now)); str_cat(now, n == 1 ? " friend here" : " friends here", sizeof(now)); }
     } else if (r->started) {
-        str_cat(now, r->slot >= 0 ? "connected, waiting for the host" : r->answer == COOP_JOIN_WRONG_PASSWORD ? "wrong password" :
+        str_cat(now, r->slot >= 0 ? g_menu.paused ? "connected" : "connected, waiting for the host" : r->answer == COOP_JOIN_WRONG_PASSWORD ? "wrong password" :
                      r->answer == COOP_JOIN_FULL ? "the game is full" : r->answer == COOP_JOIN_VERSION ? "not the same mod version" : "looking for the host...", sizeof(now));
     }
     if (StrEq(now, g_menu.status)) return;
@@ -568,22 +710,33 @@ static void MenuSetStatus(void)
     if (g_menu.page <= PAGE_COOP) g_menu.dirty |= MENU_STATUS;
 }
 
-// The main menu, when it is on screen with no other screen above it.
+// The main menu or, during co-op, the pause menu, when its buttons are on screen with no other screen above it. It stays last in the list of screens
+// while it shows the texts of a new game, which have no button bar to fill, and in a movie that was closed.
 static int MenuLook(void)
 {
     BYTE* controller = *(BYTE**)(g_moduleBase + LOCAL_CONTROLLER_RVA);
     BYTE* hud = Readable(controller, CONTROLLER_HERO_OFF + 8) ? MenuObject(controller, "HUD") : NULL;
     BYTE* movie = hud ? MenuObject(hud, "MenuManager") : NULL;
-    BYTE* view = movie ? MenuObject(movie, "MainMenuView") : NULL;
-    const CoopTArray* stack = view ? (const CoopTArray*)MenuField(movie, "ViewStack") : NULL;
+    const CoopTArray* stack = movie ? (const CoopTArray*)MenuField(movie, "ViewStack") : NULL;
+    if (!stack || stack->Num < 1 || stack->Num > 16 || !Readable(stack->Data, (uintptr_t)stack->Num * 8)) return 0;
+    BYTE* view = MenuObject(movie, "PauseMenuView");
+    int paused = view && stack->Data[stack->Num - 1] == view;
+    if (!paused) view = MenuObject(movie, "MainMenuView");
     BYTE* bar = view ? MenuObject(view, "ButtonBar") : NULL;
-    if (!bar || !stack || stack->Num < 1 || stack->Num > 16 || !Readable(stack->Data, (uintptr_t)stack->Num * 8) || stack->Data[stack->Num - 1] != view) return 0;
+    if (!bar || stack->Data[stack->Num - 1] != view || !MenuFlag(movie, "bMovieIsOpen") ||
+        MenuFlag(view, paused ? "bShowingConfirmExitDialog" : "bShowingIntroMsg") || (paused && !g_game.relay.started)) return 0;
     if (view != g_menu.view || bar != g_menu.bar) {
+        if (paused) {                                               /* back to the game's own list, whatever is in it */
+            if (!MenuCall(view, "PopulateButtons", NULL, 0, NULL, 0)) return 0;
+            g_menu.place = -1;
+            if (movie != g_menu.movie) g_menu.selected = 0;
+        }
+        g_menu.paused = paused;
         g_menu.view = view; g_menu.movie = movie; g_menu.bar = bar;
         g_menu.clickFn = MenuFind(view, "OnButtonClick");
         g_menu.keyFn = MenuFind(movie, "FilterButtonInput");
         g_menu.dirty = MENU_NEW;                                    /* the place stays: it may be the same list, with our button in it */
-        log_write(g_menu.clickFn && g_menu.keyFn ? "[MENU] main menu found" : "[MENU ERROR] main menu without its functions");
+        log_write(g_menu.clickFn && g_menu.keyFn ? paused ? "[MENU] pause menu found" : "[MENU] main menu found" : "[MENU ERROR] a menu without its functions");
     }
     return g_menu.clickFn && g_menu.keyFn;
 }
@@ -613,6 +766,7 @@ static void MenuTick(void)
         else if (row < g_menu.rows) { g_menu.selected = row; MenuDo(g_menu.action[row]); }
     }
     MenuSetStatus();
+    if (g_menu.paused && g_menu.page != PAGE_GAME && MenuAdminState() != g_menu.shown) g_menu.dirty |= MENU_STATUS;
     if (!(g_menu.dirty & MENU_NEW)) {                        /* follow the player; keys also stop on text, so go on from there */
         int at = MenuAt();
         if (at >= 0 && g_menu.page != PAGE_GAME && at < g_menu.rows && g_menu.action[at] == DO_NOTHING) {
@@ -630,7 +784,7 @@ static void MenuTick(void)
         if (++failed != 1 && failed != 10) return;           /* it keeps trying; the game's own menu works all the while */
         Line l;
         l.n = 0;
-        put(&l, failed == 1 ? "[MENU] trying again, last call: " : "[MENU ERROR] cannot fill the menu, last call: "); put(&l, g_menuFailed);
+        put(&l, failed == 1 && !IsTestRun() ? "[MENU] trying again, last call: " : "[MENU ERROR] cannot fill the menu, last call: "); put(&l, g_menuFailed);
         log_line(&l);
     } else {
         if (failed) log_write("[MENU] filled after all");
@@ -639,12 +793,18 @@ static void MenuTick(void)
 }
 
 // Called for every script event. The controller's own tick is a moment when neither the movie nor
-// its scripts are half-way through something.
+// its scripts are half-way through something. It has none while the game is paused; the HUD's goes on.
 static void MenuOnEvent(const void* obj, const void* fn)
 {
     static DWORD last = 0;
     BYTE* controller = *(BYTE**)(g_moduleBase + LOCAL_CONTROLLER_RVA);
-    if (!obj || obj != controller || fn != MenuFind(controller, "PlayerTick") || GetTickCount() - last < 30) return;
+    MenuRunAdmin();
+    if (!obj || !Readable(controller, CONTROLLER_HERO_OFF + 8)) return;
+    if (obj != controller || fn != MenuFind(controller, "PlayerTick")) {
+        BYTE* hud = *(BYTE**)(controller + WLD_PC_HUD_OFF);
+        if (obj != hud || fn != MenuFind(hud, "Tick") || !MenuGamePaused()) return;
+    }
+    if (GetTickCount() - last < 30) return;
     last = GetTickCount();
     MenuTick();
 }
@@ -673,8 +833,9 @@ static void MenuCheck(const char* what, int ok)
 }
 
 // One letter per step. c = down to CO-OP, d = down, e = Enter, b = back, S = screenshot, * = BackSpace, 7 and k = typed,
-// @ and a letter of kGoTo = down to that button, the other capitals are checks.
-static const char kGoTo[] = "-HJBAPCVSTN";                   /* in the order of DO_NOTHING...; N = New Game */
+// @ and a letter of kGoTo = down to that button, or up if it is not below, the other capitals are checks.
+#define VK_UP 0x26
+static const char kGoTo[] = "-HJBAPCVSTNG";                  /* in the order of DO_NOTHING...; N = New Game, G = Load Game */
 
 static int MenuPlay(BYTE* hero, const char* steps)           /* one step a call; 1 = all done, ready for other steps */
 {
@@ -705,10 +866,10 @@ static int MenuPlay(BYTE* hero, const char* steps)           /* one step a call;
         break;
     case '@': {
         int want = 0;
-        const int* start = (const int*)MenuField(g_menu.view, "StartButtonIndex");
+        const int* start = (const int*)MenuField(g_menu.view, steps[step + 1] == 'G' ? "LoadButtonIndex" : "StartButtonIndex");
         while (kGoTo[want] && kGoTo[want] != steps[step + 1]) want++;
-        if (steps[step + 1] == 'N' && start) want = DO_GAME + *start;
-        if (g_menu.action[g_menu.selected] != want && down++ < MENU_ROWS) { MenuTestKey(VK_DOWN); return 0; }
+        if ((steps[step + 1] == 'N' || steps[step + 1] == 'G') && start) want = DO_GAME + *start;
+        if (g_menu.action[g_menu.selected] != want && down < 2 * MENU_ROWS) { MenuTestKey(down++ < MENU_ROWS ? VK_DOWN : VK_UP); return 0; }
         if (g_menu.action[g_menu.selected] != want) MenuCheck("found the button", 0);
         down = 0; step++;
         break;
@@ -820,10 +981,11 @@ static void MenuPairTest(BYTE* hero)
 
 // ================= Test `menustart` (-Pair, no -Map; also with more guests) ===============
 // The whole way a player goes, by keys only: the host hosts, opens New Game on the CO-OP page, goes back, opens it
-// again and starts; the guests join from their menu. Passed once everybody stands in the host's level.
+// again and starts; the guests join from their menu. Once everybody stands in the host's level, the host quits to the
+// main menu, still hosting, and starts again from the CO-OP page, now with Load Game: there the menu closes at once. Needs -Seconds 150 and a saved game.
 static void MenuStartTest(BYTE* hero)
 {
-    static int step = 0, host = -1, guests = 1;
+    static int step = 0, host = -1, guests = 1, again = 0, loads = 0;
     static DWORD at = 0, started = 0;
     DWORD now = GetTickCount();
     char text[8];
@@ -833,7 +995,7 @@ static void MenuStartTest(BYTE* hero)
         started = now;
     }
     if (step < 0) return;
-    if (now - started > 110000) { MenuCheck("everybody is in the host's level in time", 0); step = -1; return; }
+    if (now - started > 170000) { MenuCheck("everybody is in the host's level in time", 0); step = -1; return; }
     int menu = WldAtMainMenu();
     switch (step) {
     case 0:
@@ -842,14 +1004,14 @@ static void MenuStartTest(BYTE* hero)
         break;
     case 1:                                                  /* the difficulty screen is open: close it */
         if (now - at < 2500) return;
-        MenuCheck("New Game opens the game's own screen", !g_menu.view && menu);
+        MenuCheck(loads ? "Load Game opens the game's own screen" : "New Game opens the game's own screen", !g_menu.view && menu);
         TakeScreenshot(hero);
         MenuTestKey(VK_ESCAPE);
         step = 2;
         break;
     case 2:
-        if (now - at < 1500 || !MenuPlay(hero, "HS" "@Ne")) return;
-        step = 3;
+        if (now - at < 1500 || !MenuPlay(hero, loads ? "HS" "@Ne" : "HS" "@Ge")) return;
+        step = loads++ ? 3 : 1;
         break;
     case 3: {
         int here = 0;
@@ -866,11 +1028,119 @@ static void MenuStartTest(BYTE* hero)
         step = 4;
         break;
     }
+    case 5:
+        if (!menu) { at = now; return; }
+        if (!MenuPlay(hero, "ce" "PHS" "@Ge")) return;
+        step = 3;
+        break;
     default:
         if (now - at < 8000) return;
+        if (host && !again) {
+            again = 1;
+            WldQuitToMenu(hero);
+            step = 5;
+            break;
+        }
         log_write("[TEST] menustart passed");
         step = -1;
         return;
     }
     at = now;
+}
+
+// ================= Test `menuadmin` (-Pair, with -Map) ====================================
+// Needs -Seconds 160. The host opens the pause menu with real keys and goes through the admin pages; the guest opens its own, with
+// nothing to click but Back. Both check every page they see. The host also uses Go to Friend 1 and Bring Everyone, which close the menu.
+#define ADMIN_PAGE(noDamage) "Bring Everyone|Bring a Friend|Checkpoint|No Damage: " noDamage "|Give Supplies|Back"
+#define ADMIN_ALL "Bring Everyone|Bring a Friend|Checkpoint|Start Cutscene Now|Revive Everyone|No Damage: Off|Give Supplies|Back"
+enum { GO_COOP = -1, GO_OPTIONS = -2, GO_ALL = -3 };         /* the CO-OP row, the game's Options, CO-OP with every row shown */
+typedef struct { int go; const char* shows; } MenuTestStep;  /* a row to press, and the buttons after it; "" = the menu has closed */
+
+static int MenuShows(const char* want)                       /* the buttons on the page, from top to bottom; the rest must be text */
+{
+    int n = 0;
+    for (int i = 0; i < g_menu.rows; i++) {
+        if (g_menu.action[i] == DO_NOTHING) continue;
+        if (n && want[n++] != '|') return 0;
+        for (int k = 0; g_menuRows[i][k]; k++) if ((WORD)(BYTE)want[n++] != g_menuRows[i][k]) return 0;
+    }
+    return n && !want[n];
+}
+
+static int MenuTestAt(int go)
+{
+    if (go >= 0) return g_menu.selected < g_menu.rows && g_menu.action[g_menu.selected] == go;
+    return MenuAt() == g_menu.place + (go == GO_OPTIONS);
+}
+
+static void MenuAdminTest(BYTE* hero, DWORD ms)
+{
+    static const MenuTestStep kHost[] = {
+        { GO_OPTIONS, NULL }, { GO_COOP, ADMIN_PAGE("Off") },
+        { DO_ADMIN + COOP_ADMIN_NO_DAMAGE, ADMIN_PAGE("On") },
+        { DO_ADMIN + COOP_ADMIN_SUPPLIES, ADMIN_PAGE("On") },
+        { DO_FRIENDS_PAGE, "Bring Friend 1|Go to a Friend|Back" }, { DO_GOTO_PAGE, "Go to Friend 1|Back" },
+        { DO_BACK, "Bring Friend 1|Go to a Friend|Back" }, { DO_BACK, ADMIN_PAGE("On") },
+        { DO_CHECKPOINT_PAGE, "Restart|Previous|Next|Back" }, { DO_BACK, ADMIN_PAGE("On") },
+        { DO_ADMIN + COOP_ADMIN_NO_DAMAGE, ADMIN_PAGE("Off") },
+        { DO_FRIENDS_PAGE, "Bring Friend 1|Go to a Friend|Back" }, { DO_GOTO_PAGE, "Go to Friend 1|Back" }, { DO_GOTO + 1, "" },
+        { GO_COOP, ADMIN_PAGE("Off") }, { DO_ADMIN + COOP_ADMIN_BRING, "" },
+        { GO_ALL, ADMIN_ALL },
+        { DO_FRIENDS_PAGE, "Bring Friend 1|Bring Friend 2|Bring Friend 3|Bring Friend 4|Bring Friend 5|Bring Friend 6|Bring Friend 7|Go to a Friend|Back" },
+        { DO_BACK, ADMIN_ALL }, { DO_BACK, NULL }, { 0, NULL },
+    };
+    static const MenuTestStep kGuest[] = { { GO_COOP, "Back" }, { DO_BACK, NULL }, { 0, NULL } };
+    static int step = 0, phase = 0, presses = 0, switched = 0;
+    static DWORD at = 0, heard = 0, longest = 0, started = 0;
+    int host = g_game.relay.is_host;
+    const MenuTestStep* s = (host ? kHost : kGuest) + step;
+    DWORD now = GetTickCount();
+    CoopPlayerState other;
+    if (step < 0) return;
+    if (!started) started = heard = now;
+    if (coop_interp_sample(&g_game.interp, host ? 1 : COOP_HOST_SLOT, now, &other)) heard = now;
+    if (now - heard > longest) longest = now - heard;
+    if (AdminIsOn(COOP_ADMIN_NO_DAMAGE)) switched = 1;
+    if (now - started > 130000) { MenuCheck("done in time", 0); step = -1; return; }
+    if (now - at < 400 || (!host && ms < 6000)) return;
+    at = now;
+    if (!s->go) {                                            /* the end: close the menu, stay until the switches were seen */
+        if (phase++ == 0) { MenuTestKey(VK_ESCAPE); return; }
+        if (phase < 6 || !switched) return;
+        MenuCheck("the menu is closed and the game goes on", !g_menu.view && !MenuGamePaused());
+        MenuCheck("the friend was heard all the time, paused or not", longest < 1000);
+        log_write("[TEST] menuadmin passed");
+        step = -1;
+        return;
+    }
+    switch (phase) {
+    case 0:                                                  /* open the menu if it is closed, go to the row and press it */
+        if (s->go == GO_ALL) g_menuTestAll = 1;
+        if (!g_menu.view) {                                  /* Options asks "discard changes?" here, as test runs force the window's size */
+            if (MenuGamePaused()) { if (presses++ > 2) MenuTestKey(presses & 1 ? VK_RETURN : VK_LEFT); }
+            else if (presses++ % 5 == 0) MenuTestKey(VK_ESCAPE);
+            return;
+        }
+        if (!MenuHasPlace() || g_menu.dirty) return;
+        if (!MenuTestAt(s->go)) {
+            if (presses++ > 2 * MENU_ROWS) { MenuCheck("found the row", 0); step = -1; return; }
+            MenuTestKey(presses < MENU_ROWS ? VK_DOWN : VK_UP);
+            return;
+        }
+        if (s->go < 0) TakeScreenshot(hero);
+        phase = 1;
+        return;
+    case 1: MenuTestKey(VK_RETURN); phase = 2; return;
+    case 2: phase = 3; return;                               /* time to act and to draw */
+    case 3: TakeScreenshot(hero); phase = 4; return;
+    default:
+        if (s->go == GO_OPTIONS) {                           /* the game's own button below ours still does its own thing */
+            MenuCheck("Options opens the options", !g_menu.view && MenuGamePaused());
+            MenuTestKey(VK_ESCAPE);
+        } else if (!s->shows) MenuCheck("back at the pause menu", g_menu.view && g_menu.page == PAGE_GAME && MenuHasPlace());
+        else if (!s->shows[0]) MenuCheck("the menu closed, the command went out and the game goes on", !g_menu.view && !g_menu.cmd && !MenuGamePaused());
+        else MenuCheck(s->shows, g_menu.view && MenuShows(s->shows));
+        phase = presses = 0;
+        step++;
+    }
 }

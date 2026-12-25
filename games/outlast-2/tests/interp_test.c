@@ -192,7 +192,7 @@ static void test_fake_network(void)
     // 25 Hz sender for 2 s: 50 packets, x advances 100 units per packet.
     // Every 3rd packet is lost, every 7th duplicated, adjacent pairs are
     // swapped now and then, and arrival jitters by up to 10 ms.
-    CoopPlayerState st[64];
+    static CoopPlayerState st[64]; // too large for the stack without the CRT
     unsigned int send_ms[64];
     int n = 0;
     for (int tick = 0; tick < 50; tick++) {

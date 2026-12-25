@@ -15,10 +15,16 @@
 //
 // Enemies: the host's game lists its own through `read_enemies`; the clients' games get them,
 // interpolated, through `enemies`. Hits on a client: coop_game_send_message and `message`.
+//
+// The host's admin orders: the toggles are world events, so that who joins later gets them; they are
+// kept here. What happens once (bring, revive, supplies) is a message.
+//
+// Cutscenes: the game side talks to `scene` directly, see coop_scene.h.
 
 #include "coop_protocol.h"
 #include "coop_relay.h"
 #include "coop_interp.h"
+#include "coop_scene.h"
 
 #define COOP_GAME_SPAWN_RETRY_MS 1000
 
@@ -27,7 +33,7 @@ typedef struct CoopGameCalls {
     void*        user;
     unsigned int (*now_ms)(void* user);
     void         (*log)(void* user, const char* line);
-    // Fills pos, vel, yaw, pitch, level and flags; the rest is already zero. 0 = no hero right now.
+    // Fills pos, vel, yaw, pitch, level, flags, pose and COOP_MISC_DOWN; the rest is already zero. 0 = no hero right now.
     int          (*read_hero)(void* user, CoopPlayerState* out);
     void*        (*spawn)(void* user, int slot, const CoopPlayerState* at);          // NULL = failed
     int          (*move)(void* user, void* puppet, const CoopPlayerState* to);       // 0 = the game already destroyed it
@@ -55,6 +61,7 @@ typedef struct CoopGame {
     CoopRelay     relay;
     CoopInterp    interp;
     CoopEnemies   enemies;
+    CoopScene     scene;
     void*         puppets[COOP_MAX_PLAYERS];
     unsigned int  spawn_failed_ms[COOP_MAX_PLAYERS];
     int           spawn_failed[COOP_MAX_PLAYERS];
@@ -63,6 +70,9 @@ typedef struct CoopGame {
     unsigned int  last_enemy_ms;
     unsigned int  level;       // of the local hero, also while it is dead: enemies stay in step
     int           alive;       // 0 = the local hero is dead or missing: no puppets
+    int           down;        // waiting to be revived (COOP_MISC_DOWN)
+    unsigned int  admin;       // toggles that are on, one bit per COOP_ADMIN_*
+    unsigned int  admin_stream; // client: the connection they came by
     int           applying;
     int           logged_slot; // client: last connection state logged
     int           logged_answer;
@@ -96,6 +106,14 @@ int coop_game_send_event(CoopGame* g, const CoopWorldEvent* ev);
 // order, but only for those connected now. Clear the unused fields. Returns 1 when queued, 0
 // when invalid, not the host, or that client is not connected.
 int coop_game_send_message(CoopGame* g, const CoopMessage* msg);
+
+// Host: sends an order to one client or all (to), or turns a toggle on or off for all, itself
+// included (on; to is ignored). COOP_ADMIN_BRING, _REVIVE and _SUPPLIES leave the host's own part to the
+// caller. Returns 1 when queued, 0 when not the host or not one of these.
+int coop_game_admin(CoopGame* g, int cmd, int to, int on);
+
+// Is this toggle on? Never without a connection.
+int coop_game_admin_is_on(const CoopGame* g, int cmd);
 
 // Removes every puppet, tells the others and closes the socket. Call it when the game quits. Can be started again afterwards.
 void coop_game_stop(CoopGame* g);

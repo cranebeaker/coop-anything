@@ -30,6 +30,15 @@ static void become(CoopRevive* r, int state, unsigned int now)
     set_me(r, state, COOP_SLOT_NONE, r->me.down_no, now);
 }
 
+int coop_revive_get_up(CoopRevive* r, unsigned int now)
+{
+    if (r->me.state != COOP_REVIVE_DOWN) return 0;
+    become(r, COOP_REVIVE_UP, now);
+    r->is_protected = 1;
+    r->protect_ms = now;
+    return 1;
+}
+
 static int near_peer(const CoopRevive* r, int slot, float limit, float* dist_sq)
 {
     float d = 0.0f;
@@ -115,9 +124,7 @@ int coop_revive_tick(CoopRevive* r, int slot, const CoopReviveInput* in, unsigne
     if (!someone_helps_me(r)) r->being_helped = 0;
     else if (!r->being_helped) { r->being_helped = 1; r->help_ms = now; }
     else if (now - r->help_ms >= COOP_REVIVE_HOLD_MS) {         // before the timer: a tie saves the player
-        become(r, COOP_REVIVE_UP, now);
-        r->is_protected = 1;
-        r->protect_ms = now;
+        coop_revive_get_up(r, now);
         return COOP_REVIVE_GOT_UP;
     }
     if (now - r->down_ms >= r->bleed_ms || !someone_standing(r)) {

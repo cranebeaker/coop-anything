@@ -972,14 +972,15 @@ and works on the invisible desktop.
 2. **It has no player controller.** `OLHero` keeps one at `+0x6680`, and 106 native functions use it
    unchecked (first crashes: `0xE847E7` in the per-frame update, `0xEE28B3` on a footstep). Patching
    them one by one is not workable. Instead the puppet gets its own function table: `OLHero`'s
-   (`0x1BCFCB0`, 491 slots) with slots 77 to 410 taken from its parent `OLPawn` (`0x1BAF080`, 411
-   slots). It keeps the hero's data and mesh and behaves like a character nobody plays. At runtime the
+   (`0x1BCFCB0`, 491 slots) with slots 77 to 398 taken from its parent `OLPawn` (`0x1BAF080`, 399
+   slots; it was taken for 411 at first, and slot 401, "does it run?", then crashed a guest at `0xC5307`
+   when a friend's walk animation began). It keeps the hero's data and mesh and behaves like a character nobody plays. At runtime the
    parent class name and its default object's table are checked before this is used.
 
 After the spawn the only actor field still pointing at the puppet is the world's pawn list
 (`WorldInfo+0x6F4`), which is normal.
 
-Third, 13 of `OLHero`'s own slots (412, 413, 415, 422, 433 to 435, 437, 441, 443, 465, 470, 476) still
+Third, 20 of `OLHero`'s own slots (400, 403, 404, 408 to 410, 412, 413, 415, 422, 432 to 435, 437, 441, 443, 465, 470, 476) still
 use the controller; on a puppet they point at an empty engine function (`0x4DA0`).
 
 The puppet must not block players (`bBlockActors`, `+0xF8` bit 4, cleared): both players load at the
@@ -1133,7 +1134,10 @@ DERIVED (disassembly) unless marked.
   bWantsToCrouch, with or without bDuck (controller+0x468), leaves the hero standing.
 - A stored status (catch_up = 1) is ignored and a slot is forgotten when its player disappears, so a new player does not
   inherit "down" from the last one. Every player repeats their own status every 3 s (1 s while it matters).
-- bIsGhost (hero+0x68CC, 0x100000) makes enemies ignore the hero.
+- bIsGhost (hero+0x68CC, 0x100000) makes enemies ignore the hero, but also makes the game's touch events skip him (0x6DEF10) and
+  changes his movement speeds (0xE32720). OBSERVED: with it on, a standing hero never walked and some cutscenes never ended. Good for
+  a player who is down, not for a "enemies ignore us" option (removed from the host menu). DERIVED: enemies ask 0xDE39D0 before they
+  hear, chase or attack; hooking that let both players walk unhunted in one run, but the enemy did not hunt again afterwards.
 - One line of text: 0xF0E920 (hud, type 3, priority 0, FString*, seconds). OBSERVED on screen; it goes away by itself.
   OBSERVED: ShowSubtitle (0xF2E9D0) showed nothing; DERIVED: the HUD update overwrites it every frame.
 
@@ -1168,9 +1172,9 @@ Tests: `run_test_client.ps1 -Pair -Test world` and `-Test wdeath`, both with `-M
 Gaps:
 - Not tested: more than 2 players, both dead at once, packet loss with the real game, two players using one door at the same moment.
 - A session started from the main menu: see "From the main menu" below.
-- A new checkpoint in another chapter pulls the other player there by a map load at once, whatever they are doing.
+- A new checkpoint in another chapter pulls the other player there by a map load, whatever they are doing; only a shared cutscene is left to end first (§16.16).
 - Only keys in the mod's list are shared; batteries, bandages, notes and recordings stay personal.
-- An enemy, a door in motion or a cutscene is not covered here.
+- A door in motion is not covered. Enemies are in §16.13, cutscenes in §16.16.
 
 After the third review (tests `wwipe`, `wback`, `saves`); this replaces anything above that disagrees.
 
@@ -1318,3 +1322,50 @@ Bugs found by reading everything again (2026-12-24), each fixed with an offline 
 - Two enemies could share an id; an enemy could change its target during a killing scene; a guest's enemy could stay invisible.
 - Co-op kept ticking while the game shut down (no test).
 - OBSERVED: with four copies on one PC (640x480) the graphics card uses about 9 GB together with two more copies.
+- OBSERVED: the texts of a new game are a frame of the main menu view without a button bar (`bShowingIntroMsg`). After Load Game has been opened once, the game refills its list on every return, and filling then failed with GetObject. The mod now leaves the menu alone there and in a closed movie. BoolProperty bit mask: property +0xB0.
+
+The pause menu (2026-12-24)
+- DERIVED (script listings): `OLUIFrontEnd_PauseMenu` is in the same movie and has the same `ButtonBar`. Its script uses fixed places (Return 0, Options 1,
+  Save Slot 2 if present, then Exit), so our row sits at 1 and clicks below it are passed on one lower. OBSERVED for Options; the others were not pressed.
+- OBSERVED: the host's own copy really pauses and `PlayerController.PlayerTick` stops, so the page runs from `OLHUD.Tick`. The network goes on: neither
+  side went 1 s without hearing the other. DERIVED, not tested: enemies run on the host's copy, so they stand still for everybody meanwhile.
+
+### 16.16 Shared cutscenes (src/coop_scene.c, src/ol_scene.h, 2026-12-24)
+
+First thing two real players reported: only one of them saw a cutscene, or both at different times.
+
+How the game starts them
+- Kismet (UE3's level scripts) starts every cutscene. OBSERVED: every op passes `USequence::QueueSequenceOp`, RVA 0x6DCE90 (sequence, op, front), also a
+  running timeline each frame. An event or action can be held there and let go later.
+- `USequenceEvent::ActivateEvent`, RVA 0x6DE1B0 (event, originator, instigator, outputs or NULL, front, queued), checks neither bEnabled nor MaxTriggerCount.
+  OBSERVED: it starts the scene in a copy whose trigger was not touched.
+- A scene's id is a hash (FNV-1a) of the lower-case path package.theworld.persistentlevel.main_sequence.name, the same in every copy.
+- All 145 scenes were read from the level files. Shared: the ones both players would notice. Local on purpose: levers, deaths, climbs, camera tutorials.
+
+Kinds: HOLD waits until everybody is within 6 m. PULL (chases, falls, the raft) starts for all at once. OWN follows a walk with Lynn or Jessica, which each
+copy has to end first; somebody without a walk counts as there when near a friend who waits. A dead, loading or absent player is waited for 15 s at most,
+one who is down 35 s, one who just stands elsewhere without limit; the host can start it.
+
+What broke, and why
+- `OLPawnLynn` and `OLPawnJessica` are of the enemy class. As host-run enemies their walk never ended on a guest. Now every copy runs its own.
+- OBSERVED: before a timeline the game may walk the hero to its mark at walking speed. One pulled in from 57 m took 28 s, and the timeline then never
+  started. With `FixedDuration` (+0x174 of `OLSeqAct_HeroControl`) set to 1 s it does. Why it did not go on is UNKNOWN.
+- OBSERVED: a scene that changes the map relies on triggers on the way there (show the next map, unpause the timeline). A player brought past them gets a
+  frozen picture or falls out of the map. `kSceneBefore` sets those off with the scene.
+- OBSERVED: a level is in the world's list some 250 ms before its sequence hears remote events. An event raised in between is lost, and with it the
+  cliff fall: its camera never came. The mod waits until that sequence has a parent.
+- OBSERVED: some map changes move the player by a distance (`OLSeqAct_TeleportRelative`), not to a place. A player fetched from elsewhere landed beside
+  the cliff and his scene did not end. `kSceneFromTrigger` lists these scenes; he is put at the trigger first.
+- A held trigger's level can be streamed out; it is let go then.
+- Launching with `Map#Checkpoint` dies with "Could not find a starting spot" when the checkpoint's level is not in that map. `Crash_Persistent#Checkpoint`
+  works for all, and is what the mod itself uses.
+
+`tests/scenes.tsv` lists where each one is; `run_test_client.ps1 -Pair -Test scene -Scene ID` runs one.
+
+### 16.17 The host's commands (src/ol_admin.h, 2026-12-24)
+
+- God mode is bit 2 at controller +0x26C (DERIVED, works in the game). Deaths after a deep fall come from a mark in the landing animation (0xD80D00).
+- Turning a player needs the hero, the controller and the eye rotation (+0x7E80) together; the controller alone is undone (OBSERVED).
+- Line check 0x56F030, body extent 0x39EAA0, SetLocation 0x56B540. Supplies are at controller +0xC80 to +0xC8C (all OBSERVED).
+- The host's checkpoint order is a counter in the checkpoint event, so guests reload even when they are there already.
+- Limits: No Damage does not stop bottomless falls or deaths the story orders. Bring waits up to 10 s until the player is free, 60 s with a level load.

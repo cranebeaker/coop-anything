@@ -1,0 +1,69 @@
+at	map	x	y	z	level	kind	changes_map
+8EDD2BEC	Crash_Persistent#CP_Chopper	0	-451	-19890	School-00_Art_LD	PULL	
+D9783FE0	Crash_Persistent#CP_Crash_ToLynn	-28539	-6036	-1302	Crash-04_LD	HOLD	
+DC784499	Crash_Persistent#CP_Crash_ToLynn	-27067	-7098	-1344	Crash-04_LD	HOLD	
+0D289B13	Crash_Persistent#CP_Crash_CoreSequence	-20909	2142	-1712	Crash-03_LD	PULL	
+6D13F466	Crash_Persistent#CP_Crash_ToLynn	-25805	-8301	-1921	Crash-04_LD	OWN	
+BB2E130D	Crash_Persistent#CP_Crash2_PostSlide	-25805	-8301	-1921	Crash-04_LD	OWN	
+5C6CE77D	Crash_Persistent#CP_Crash2_Riverwalk	-23419	-10973	-2242	Crash-05_SE	OWN	
+F8701338	MineFacility_Persistent#CP_MF_PushPull2	1088	-2477	1168	MineFacility-04_LD	PULL	yes
+A47103FB	School_Part05#CP_School_Library_2	12515	-7881	-19541	MineFacility-04_LD	HOLD	yes
+8BC8FDD6	MineFacility_Persistent#CP_MF_FirstRoomFacility	2837	-404	-780	MineFacility-02_SE	HOLD	yes
+B914E39E	MineFacility_Persistent#CP_MF_CrochedBuilding_2	4335	67	-84	MineFacility-03_SE	PULL	
+BEB50F82	MineFacility_Persistent#CP_MF_BeforeSilo	1680	-4440	2137	MineFacility-06_LD	PULL	
+D6B333FD	MineFacility_Persistent#CP_MF_Silo	1480	-9624	3754	MineFacility-06_SE	PULL	
+C2EDF9DF	MineFacility_Persistent#CP_MF_Roof_2_2	750	-10700	3850	MineFacility-07_SE	PULL	yes
+A62ACCE7	UnderGround_Mine_Persistent#CP_MU_GoGetLynn	-10768	-3517	-5518	UG_Mine_Cavern_1_SE	HOLD	
+A52ACB54	UnderGround_Mine_Persistent#CP_MU_ToCeremony	-8959	-1427	-5710	UG_Mine_Cavern_1_SE	HOLD	yes
+2C306990	UnderGround_Mine_Persistent#CP_MU_ValChase	-9728	-5769	-5714	UG_Mine_Cavern_1_SE	OWN	
+95152C73	BurntForest_Persistent#CP_MU_WithLynnSoGetOut	16096	23711	983	BurntForest-01-LD	HOLD	
+CAEBC968	BurntForest_Persistent#CP_BF_FinalChase	12015	15870	341	BurntForest-01-LD	OWN	
+94152AE0	BurntForest_Persistent#CP_BF_BurntRuins	10997	15697	48	BurntForest-01-LD	HOLD	
+8ACC271B	BurntForest_Persistent#CP_BF_Chapel	1350	1597	1028	BurntForest-01-SE	HOLD	yes
+D1EBD46D	BurntForest_Persistent#CP_BF_FinalChase	10967	14389	290	BurntForest-01-LD	OWN	
+18C4594E	VillageDestroyed_Persistent#CP_BF_BaByIsBorn	-11679	-2419	-765	BurntForest_BG-Final_Art	HOLD	yes
+09F02CB9	River_Persistent#CP_RV_FirstRapid	2354	-4968	-905	River-01_SE	PULL	
+81D1CDED	River_Persistent#CP_RV_RaftStart	2600	2495	-680	River-01_LD	PULL	
+3BCF16BE	River_Persistent#CP_RV_HurrytoRaft	18077	9925	-862	River-02_LD	PULL	
+39CF1398	River_Persistent#CP_RV_HurrytoRaft	18250	10005	-862	River-02_LD	PULL	
+3ACF152B	River_Persistent#CP_RV_HurrytoRaft	18396	10072	-862	River-02_LD	PULL	
+3643DEAB	River_Persistent#CP_RV_SecondRapid	19815	7190	-871	River-02_SE	PULL	
+FCDC8FE4	River_Persistent#CP_RV_MinePrez	41488	25971	-893	River-03_LD	PULL	
+FADC8CBE	River_Persistent#CP_RV_FinalChase	45916	26631	-657	River-03_LD	PULL	yes
+226C8ED6	School_Part02#CP_School_LoutermilchHasHer	-3945	2954	-19885	School-02_LD	HOLD	yes
+C8ED26A2	School_Part02#CP_School_ToLoutermilch	-1117	3915	-20000	School-02_LD	OWN	
+D632572B	School_Part06#CP_School_ToPool	-2603	537	-19458	School-06_LD	PULL	yes
+D5325598	School_Part06#CP_School_ToPool	-2855	537	-19458	School-06_LD	PULL	yes
+DC32609D	School_Part06#CP_School_ToPool	-3105	537	-19458	School-06_LD	PULL	yes
+DB325F0A	School_Part06#CP_School_ToPool	-3347	537	-19458	School-06_LD	PULL	yes
+C33C02D5	School_Part07#CP_School_ToRoof	1413	-3016	-18685	School-07_Out	HOLD	yes
+AE04F19E	Syphilitics2_Persistent#CP_SY_NicLairdsDeath	-97689	60404	-10699	School-09_In	HOLD	yes
+C55413BF	School_Part10#CP_School_ToPhone	1238	-4556	-19889	School-10_LD	HOLD	
+7E2FB6EF	Syphilitics_Persistent#CP_SY_OneOfUs	-49193	1858	-4274	School-11_IN	PULL	yes
+22A5FBA2	school_part12#CP_School_AdminDemon	4300	-2540	-19995	School-12_LD	PULL	
+354D738A	school_part09#CP_School_CourtyardTunnel	8365	2892	-19897	School-09_Out	PULL	yes
+FDCC9CEB	School_Part12#CP_School_AdminDemon	4084	-1452	-19639	School-12_Out	HOLD	yes
+857FB473	School_Part13#CP_School_Vent	2936	-1478	-19639	School-13_LD	PULL	
+63D5AA36	VSlice2_Persistent#CP_VS2_Pavilion_1	-10087	-2153	-761	School-13_In	HOLD	yes
+6FD5BD1A	VSlice2_Persistent#CP_VS2_Pavilion_1	-10087	-2153	-765	School-13_In	HOLD	yes
+E0D29D66	VSlice2_Persistent#CP_VS2_Pavilion_1	-10088	-2153	-755	School-13_In	HOLD	yes
+DFD29BD3	VSlice2_Persistent#CP_VS2_Pavilion_1	-10087	-2153	-757	School-13_In	HOLD	yes
+1F7C6E65	VSlice2_Persistent#CP_VS2_Pavilion_1	-10088	-2153	-778	School-13_In	HOLD	yes
+1E7C6CD2	VSlice2_Persistent#CP_VS2_Pavilion_1	-10087	-2154	-775	School-13_In	HOLD	yes
+237C74B1	VSlice2_Persistent#CP_VS2_Pavilion_1	-10087	-2154	-771	School-13_In	HOLD	yes
+227C731E	VSlice2_Persistent#CP_VS2_Pavilion_1	-10087	-2154	-768	School-13_In	HOLD	yes
+8ED6842A	School_Part13#CP_School_Vent	-909	2109	-19901	School-13_Out	HOLD	yes
+B899AAFF	School_Part14#CP_School_Classroom	-1699	-8077	-20180	School-14_Out	PULL	yes
+17287CEF	VillageDestroyed_Persistent#CP_BF_BaByIsBorn	1081	-2177	-19959	School-EndGame_LD	HOLD	
+423A1311	Syphilitics_Persistent#CP_SY_BottomBridge	-36888	-3575	-699	Syphilitics-01_SE	PULL	
+A5C16BC4	Syphilitics2_Persistent#CP_SY_Follow_NL_4	-90493	70748	-7128	Syphilitics2-01_SE	HOLD	yes
+F9002B8C	Syphilitics2_Persistent#CP_SY_ToTheCrusifix	-78346	75866	-6459	Syphilitics2-01_SE	HOLD	
+B3C47A12	Syphilitics2_Persistent#CP_SY_Rope2	-96820	60138	-9648	Syphilitics2-04_Art	PULL	yes
+F636844C	Syphilitics2_Persistent#CP_SY_Sniping4	-105958	69904	-9125	Syphilitics2-03_SE	PULL	
+1ADFC04B	Syphilitics2_Persistent#CP_SY_NeedARope	-93159	65280	-8261	Syphilitics2-04_SE	HOLD	
+26D17751	VSlice1_Persistent#CP_VS1_Cornfield1_Done	-8765	-11855	-622	VSlice1-02_LD	PULL	
+C571925F	VSlice1_Persistent#CP_VS1_Cliff	10883	-9442	-1490	VSlice1-01_SE	HOLD	
+DDB0240E	VSlice1_Persistent#CP_VS1_Cornfield1_4	-2908	-17603	-457	VSlice1-02_SE	PULL	
+4CA1BB4D	VSlice2_Persistent#CP_VS2_Pavilion_2	-11459	-3431	-697	VSlice2-02_SE	PULL	
+1DE821EB	VSlice2_Persistent#CP_VS2_CreaksideEast_3	-5511	-4647	-325	VSlice2-03_SE	PULL	
+ECA77B95	VSlice3_Persistent#CP_VS3_MartaShowdown	-5744	17569	224	VSlice3-03_LD	HOLD	

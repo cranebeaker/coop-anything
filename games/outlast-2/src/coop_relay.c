@@ -28,7 +28,9 @@ void coop_relay_init(CoopRelay* r, int is_host)
     memset(r->key, 0, sizeof(r->key));
     memset(r->challenge, 0, sizeof(r->challenge));
     r->nonce = 0;
-    r->acked_join_seq = 0;
+    r->acked_join_seq = r->sent_join_seq = 0;
+    r->host_clock = 0;
+    r->clock_rtt = 0;
     r->peers[COOP_HOST_SLOT] = r->msg_peers[COOP_HOST_SLOT] = kNoPeer;
     coop_feed_init(&r->feed);
     coop_feed_init(&r->msg_feed);
@@ -120,6 +122,7 @@ static int send_join(CoopRelay* r)
 {
     CoopJoin join;
     default_header(r, &join.hdr, COOP_PKT_JOIN);
+    r->sent_join_seq = join.hdr.seq;
     join.nonce = r->nonce;
     memcpy(join.challenge, r->challenge, sizeof(join.challenge));
     if (make_proof(r, r->challenge, r->nonce, join.proof) != 0) return -1;
@@ -211,6 +214,7 @@ static void handle_join(CoopRelay* r, const CoopJoin* join, const CoopNetAddress
     int is_new = 0;
     memset(&ack, 0, sizeof(ack));
     ack.join_seq = join->hdr.seq;
+    ack.now_ms = r->now_ms;
     ack.slot = COOP_SLOT_NONE;
     ack.answer = (unsigned char)check_password(r, join, from, ack.challenge);
     if (ack.answer == COOP_JOIN_OK) {
@@ -423,7 +427,14 @@ static void handle_client_packet(CoopRelay* r, const void* data, int len,
             return;
         }
         r->answer = ack->answer;
-        if (r->slot >= 0 && ack->stream != host->stream) {
+        const int is_new = ack->stream != host->stream;
+        const unsigned int rtt = r->now_ms - r->last_join_ms;
+        r->clock_rtt++; // clocks drift: an old measurement counts less and less
+        if (ack->join_seq == r->sent_join_seq && (is_new || rtt <= r->clock_rtt)) {
+            r->clock_rtt = rtt;
+            r->host_clock = ack->now_ms + rtt / 2 - r->now_ms;
+        }
+        if (r->slot >= 0 && is_new) {
             // First connection, or the host had forgotten us. Our undelivered events go out
             // again in the new stream; one whose ack was lost can then arrive twice.
             host->stream = ack->stream;
@@ -581,6 +592,11 @@ int coop_relay_send_enemies(CoopRelay* r, unsigned int level, const CoopEnemy* l
         if (relay_to_others(r, COOP_HOST_SLOT, &pkt, coop_enemy_packet_size(pkt.count)) != 0) result = -1;
     }
     return result;
+}
+
+unsigned int coop_relay_host_ms(const CoopRelay* r)
+{
+    return r->now_ms + r->host_clock;
 }
 
 int coop_relay_player_count(const CoopRelay* r)

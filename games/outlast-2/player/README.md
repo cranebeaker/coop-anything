@@ -1,7 +1,7 @@
 # Outlast 2 co-op: how to install and play
 
-**Early test version.** Only automatic tests with two to four copies on one PC have been run. Two PCs, play over the internet, and
-more than four players have not been tried yet. Expect problems, and tell us what happened.
+**Early test version.** It has been tested automatically with two to four copies on one PC, and played once by two people. More than
+four players have not been tried yet. Expect problems, and tell us what happened.
 
 One player hosts and up to 7 friends join, so 8 play at most.
 
@@ -62,6 +62,23 @@ The invite contains your address and password, so send it only to your friends. 
 else: it is stored as plain text in `outlast2_coop.ini`. It keeps strangers out, but it does not encrypt the game's
 traffic, so still use a VPN or a network you trust, and do not forward UDP port 27777 on your router.
 
+## Host controls
+
+While playing, the host can pause the game and choose **CO-OP**:
+
+| Choice | What it does |
+|---|---|
+| Bring Everyone, Bring a Friend | Puts friends beside the host, also from another chapter or their main menu |
+| Go to a Friend | Puts the host beside a friend in the same chapter |
+| Checkpoint | Restarts the checkpoint, or loads the one before or after it, for everybody |
+| Start Cutscene Now | Starts a cutscene that is waiting for somebody |
+| Revive Everyone | Gets everybody up who is down |
+| No Damage | Hits and normal falls do nothing. Bottomless falls and deaths in the story still kill |
+| Give Supplies | Fills everybody's spare batteries and bandages |
+
+You see only what makes sense at that moment. Friends see the connection there, not the controls. The enemies run on the host's
+PC, so they probably stand still while the host has the pause menu open.
+
 ## What to expect
 
 - You see each other walk, run, crouch, crawl, fall, climb, swim and use the camcorder. The other players'
@@ -75,7 +92,14 @@ traffic, so still use a VPN or a network you trust, and do not forward UDP port 
   be revived if it happened on a ladder or ledge, in a hiding place or while swimming.
 - **Enemies** hunt and hit all of you, and you see them in the same places. They cannot grab players who
   joined or play a killing scene on them. Only one kind of enemy has been tested so far.
-- Not shared yet: cutscenes and recordings.
+- **Cutscenes** wait until everybody is within about 6 meters: you see "Waiting for the others". Then they start for all at the same
+  time. Chases and falls start for everybody at once, wherever they are, and bring the others along. You do not see each other
+  during a cutscene. If you have to press a button in one, each of you does it alone.
+- In a few places everybody first has to finish their own walk with Lynn or Jessica. If somebody missed it, the host
+  chooses **Bring a Friend**.
+- Small scenes that belong to one player, such as pulling a lever, dying or a camera tutorial, play for that player only. Meanwhile
+  that player does not see the others.
+- Not shared: recordings.
 
 ## If you don't see each other
 
@@ -89,6 +113,7 @@ Otherwise open `outlast2_coop.log` in the game folder, under `Binaries\Win64`, a
 | `joining`, then nothing | Old or wrong invite, the host has not chosen **Start Hosting** yet, VPN off, or firewall. In Windows' "Allow an app through firewall", allow Outlast2 on the host's PC. |
 | `lost the host, retrying` | The host left, or the connection broke. It connects again by itself when the host is back. |
 | `the session is full, retrying` | There are 8 players already. You get in when somebody leaves. |
+| Somebody is stuck after a cutscene | Not a line in the log: the host pauses, chooses **CO-OP**, then **Bring a Friend**, or **Checkpoint** and **Restart**. |
 | `the host has another version of the mod` | You and the host need the same download. Get the newest one, then run the setup and choose **Install** on every PC. |
 | `wrong password` | Your password is not the host's. The host copies a new invite, the friend pastes it. |
 | `cannot listen` | The host's address changed (is the VPN on?), or another program uses the port. Choose **Host a Game** again, check the address and send a new invite. If that does not help, restart the PC. |

@@ -26,6 +26,7 @@ static void on_packet(void* user, const void* packet, int len, const CoopNetAddr
         // Our own, from before our address changed and the host gave us a new slot.
         if (!g->relay.is_host && ((const CoopPlayerState*)packet)->slot == g->relay.slot) return;
         coop_interp_push(&g->interp, (const CoopPlayerState*)packet, g->relay.now_ms);
+        coop_scene_receive(&g->scene, ((const CoopPlayerState*)packet)->slot, (const CoopPlayerState*)packet, g->relay.now_ms);
         g->left[((const CoopPlayerState*)packet)->slot] = 0;
     } else if (((const CoopPacketHeader*)packet)->type == COOP_PKT_ENEMY_STATE) {
         coop_enemies_push(&g->enemies, (const CoopEnemyPacket*)packet, g->relay.now_ms);
@@ -34,17 +35,40 @@ static void on_packet(void* user, const void* packet, int len, const CoopNetAddr
         if (left == COOP_HOST_SLOT) { // the session is over
             coop_interp_reset(&g->interp);
             coop_enemies_reset(&g->enemies);
+            coop_scene_alone(&g->scene);
             for (int i = 0; i < COOP_MAX_PLAYERS; i++) g->left[i] = 1;
         } else {
             coop_interp_remove(&g->interp, left);
+            coop_scene_leave(&g->scene, left);
             g->left[left] = 1;
         }
+    } else if (((const CoopPacketHeader*)packet)->type == COOP_PKT_JOIN) {
+        coop_scene_join(&g->scene, slot, g->relay.now_ms);
     }
+}
+
+// A new connection: what the host of the last one had turned on no longer counts.
+static void check_admin_stream(CoopGame* g)
+{
+    if (g->relay.is_host || g->admin_stream == g->relay.peers[COOP_HOST_SLOT].stream) return;
+    g->admin_stream = g->relay.peers[COOP_HOST_SLOT].stream;
+    g->admin = 0;
+}
+
+static void set_admin(CoopGame* g, int cmd, int on)
+{
+    if (on) g->admin |= 1u << cmd;
+    else g->admin &= ~(1u << cmd);
 }
 
 static int on_event(void* user, const CoopWorldEvent* ev, int catch_up)
 {
     CoopGame* g = (CoopGame*)user;
+    if (ev->kind == COOP_EVENT_ADMIN) { // coop_event_ok has checked the id; the host's feed takes none from a client
+        check_admin_stream(g);
+        set_admin(g, (int)ev->id, ev->flags);
+        return 1;
+    }
     if (!g->calls.apply) return 1;
     g->applying = 1;
     int done = g->calls.apply(g->calls.user, ev, catch_up);
@@ -55,12 +79,31 @@ static int on_event(void* user, const CoopWorldEvent* ev, int catch_up)
 static void on_message(void* user, const CoopMessage* msg)
 {
     CoopGame* g = (CoopGame*)user;
-    if (g->calls.message) g->calls.message(g->calls.user, msg);
+    if (msg->kind == COOP_MSG_SCENE_START) coop_scene_start(&g->scene, msg, coop_relay_host_ms(&g->relay), g->relay.now_ms);
+    else if (g->calls.message) g->calls.message(g->calls.user, msg);
 }
 
 int coop_game_send_message(CoopGame* g, const CoopMessage* msg)
 {
     return coop_relay_send_message(&g->relay, msg) == 0;
+}
+
+int coop_game_admin(CoopGame* g, int cmd, int to, int on)
+{
+    if (!g->relay.started || !g->relay.is_host) return 0;
+    if (cmd == COOP_ADMIN_NO_DAMAGE || cmd == COOP_ADMIN_ENEMIES_OFF) {
+        CoopWorldEvent ev = { (unsigned int)cmd, 0.0f, COOP_EVENT_ADMIN, on != 0, 0 };
+        if (coop_relay_send_event(&g->relay, &ev) != 0) return 0;
+        set_admin(g, cmd, on);
+        return 1;
+    }
+    CoopMessage msg = { 0, 0, (unsigned char)cmd, 0, COOP_MSG_ADMIN, (unsigned char)to, 0 };
+    return coop_relay_send_message(&g->relay, &msg) == 0;
+}
+
+int coop_game_admin_is_on(const CoopGame* g, int cmd)
+{
+    return g->relay.started && (g->relay.is_host || g->relay.slot >= 0) && g->admin >> cmd & 1;
 }
 
 int coop_game_send_event(CoopGame* g, const CoopWorldEvent* ev)
@@ -81,12 +124,15 @@ int coop_game_start(CoopGame* g, const CoopGameCalls* calls, int is_host,
     g->last_send_ms = g->last_enemy_ms = calls->now_ms(calls->user);
     g->level = 0;
     g->alive = 0;
+    g->down = 0;
+    g->admin = g->admin_stream = 0;
     g->applying = 0;
     g->logged_slot = -1;
     g->logged_answer = COOP_JOIN_OK;
     g->logged_version = 0;
     coop_interp_init(&g->interp, COOP_INTERP_DELAY_MS);
     coop_enemies_reset(&g->enemies);
+    coop_scene_init(&g->scene);
     coop_relay_init(&g->relay, is_host);
     coop_relay_set_sink(&g->relay, on_packet, g);
     coop_relay_set_apply(&g->relay, on_event);
@@ -193,6 +239,7 @@ void coop_game_stop(CoopGame* g)
     if (!g->relay.started) return;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) remove_puppet(g, i);
     coop_relay_stop(&g->relay);
+    coop_scene_alone(&g->scene);
     coop_net_shutdown();
 }
 
@@ -218,14 +265,24 @@ static void send_hero(CoopGame* g, unsigned int now)
     CoopPlayerState state;
     if (!is_due(&g->last_send_ms, now, COOP_TICK_RATE)) return;
 
-    if (!g->relay.is_host && g->relay.slot < 0) return; // the host would ignore it
     memset(&state, 0, sizeof(state));
     int have_hero = g->calls.read_hero(g->calls.user, &state);
     g->alive = have_hero && !(state.flags & COOP_FLAG_DEAD);
+    g->down = (state.misc & COOP_MISC_DOWN) != 0;
     if (!have_hero) return;
     g->level = state.level;
+    if (!g->relay.is_host && g->relay.slot < 0) return; // the host would ignore it
+    coop_scene_fill(&g->scene, state.scene);
     for (int i = 0; i < 3; i++) state.vel[i] = clamp_speed(state.vel[i]);
     coop_relay_send_state(&g->relay, &state);
+}
+
+static void update_scenes(CoopGame* g, unsigned int now)
+{
+    CoopMessage msg;
+    coop_scene_tick(&g->scene, g->relay.is_host ? COOP_HOST_SLOT : g->relay.slot,
+                    !g->alive || !g->level ? COOP_HERO_NONE : g->down ? COOP_HERO_DOWN : COOP_HERO_STANDING, g->level, now);
+    while (coop_scene_outgoing(&g->scene, &msg)) coop_relay_send_message(&g->relay, &msg);
 }
 
 // Host: sends its enemies. Client: shows the host's.
@@ -275,6 +332,7 @@ void coop_game_tick(CoopGame* g)
     unsigned int now = g->calls.now_ms(g->calls.user);
 
     coop_relay_pump(&g->relay, now);
+    check_admin_stream(g);
     if (g->relay.slot != g->logged_slot) {
         g->logged_slot = g->relay.slot;
         coop_interp_remove(&g->interp, g->relay.slot); // whoever had this slot, it is ours now
@@ -293,6 +351,7 @@ void coop_game_tick(CoopGame* g)
     }
 
     send_hero(g, now);
+    update_scenes(g, now);
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) update_puppet(g, i, now);
     update_enemies(g, now);
 }

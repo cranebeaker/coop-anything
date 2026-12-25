@@ -69,6 +69,9 @@ void coop_revive_init(CoopRevive* r);
 // Call every frame with the current state of the game. Returns what to do to the local hero.
 int  coop_revive_tick(CoopRevive* r, int slot, const CoopReviveInput* in, unsigned int now);
 
+// The host's order. 1 = was down and is up now: do what COOP_REVIVE_GOT_UP says. 0 = was not down.
+int  coop_revive_get_up(CoopRevive* r, unsigned int now);
+
 // The local hero is about to die of damage. Returns COOP_LETHAL_*.
 int  coop_revive_lethal(CoopRevive* r, unsigned int now);
 

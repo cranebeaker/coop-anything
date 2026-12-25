@@ -21,7 +21,7 @@
 #include "coop_auth.h"
 
 #define COOP_MAGIC          0x4F4C // 'OL'
-#define COOP_PROTO_VERSION  6
+#define COOP_PROTO_VERSION  8
 #define COOP_MAX_PLAYERS    8      // the host plus 7 clients
 #define COOP_HOST_SLOT      0      // clients get 1..7
 #define COOP_SLOT_NONE      0xFF
@@ -51,21 +51,33 @@
 #define COOP_FLAG_DIVE       0x10
 #define COOP_FLAG_SPRINT     0x20
 #define COOP_FLAG_DEAD       0x40
-#define COOP_FLAG_CAMCORDER  0x80 // raised (camcorder in hand)
+// 0x80 is free: the camcorder is in misc
 
 // Extra state byte (u8 misc)
 #define COOP_MISC_NIGHTVISION 0x01
 #define COOP_MISC_MIC         0x02 // directional microphone extended
 #define COOP_MISC_BLEEDING    0x04
 #define COOP_MISC_BANDAGE     0x08
-#define COOP_MISC_INTERACT    0x10 // holding use/interact
+#define COOP_MISC_DOWN        0x10 // waiting to be revived
+#define COOP_MISC_CAMCORDER_SHIFT 5 // bits 5-7, the camcorder: 0 away, 1 raised, 2 raising, 3 lowering, 4 and 5 new battery
+
+// What a player has to do with a cutscene, see coop_scene.h
+#define COOP_SCENE_FAR      1 // someone waits for it, this player is not there yet
+#define COOP_SCENE_READY    2 // there, but has not triggered it
+#define COOP_SCENE_HELD     3 // triggered it and waits
+#define COOP_SCENE_PLAYING  4
+#define COOP_SCENE_PLAYED   5 // since this player's last death or level load
+#define COOP_SCENE_PULLS    6 // triggered one that cannot wait: start it for all
+#define COOP_SCENES_PER_PLAYER 4
 
 // World event kinds
 #define COOP_EVENT_DOOR       1 // id = coop_door_id, value = open ratio (-1 to 1), flags = COOP_DOOR_*
 #define COOP_EVENT_STORY      2 // id = index in the game's state list (0-255), flags = 1 on, 0 off
-#define COOP_EVENT_CHECKPOINT 3 // id = index in the game's checkpoint list (0-255), flags = COOP_CHECKPOINT_BACK or 0
+#define COOP_EVENT_CHECKPOINT 3 // id = index in the game's checkpoint list, flags = COOP_CHECKPOINT_BACK or 0, value = how often the host has ordered everybody to a checkpoint
 #define COOP_EVENT_REVIVE     4 // id = slot of the player it is about, the rest see coop_revive_to_event
 #define COOP_EVENT_ITEM       5 // id = index in the mod's list of key items (0-255): everybody has it now
+
+#define COOP_EVENT_ADMIN      6 // from the host only: id = COOP_ADMIN_NO_DAMAGE or _ENEMIES_OFF, flags = 1 on, 0 off
 
 #define COOP_CHECKPOINT_BACK     0x01 // from the host: go there even if that is further back
 #define COOP_DOOR_LOCKED         0x01
@@ -74,8 +86,21 @@
 
 // Message kinds
 #define COOP_MSG_DAMAGE       1 // to the player hit: id = enemy (0 = none), amount, type, flags
+#define COOP_MSG_SCENE_START  2 // to all: id = cutscene, type = one bit per slot that starts it, amount = when: low 16 bits of the host's clock
+
+#define COOP_MSG_ADMIN        3 // to one or all: type = COOP_ADMIN_BRING, _REVIVE or _SUPPLIES
 
 #define COOP_DAMAGE_NON_FATAL 0x01
+
+// What the host can order, see ol_admin.h
+#define COOP_ADMIN_BRING       1
+#define COOP_ADMIN_GOTO        2
+#define COOP_ADMIN_CHECKPOINT  3
+#define COOP_ADMIN_START_SCENE 4
+#define COOP_ADMIN_REVIVE      5
+#define COOP_ADMIN_NO_DAMAGE   6
+#define COOP_ADMIN_ENEMIES_OFF 7 // for the tests only, not in the menu: a hero that enemies ignore seems unable to walk
+#define COOP_ADMIN_SUPPLIES    8
 
 // Answers to a JOIN
 #define COOP_JOIN_OK             0
@@ -108,6 +133,7 @@ typedef struct CoopJoinAck {
     unsigned char  answer;   // COOP_JOIN_*
     unsigned char  reserved[2];
     unsigned char  challenge[COOP_PROOF_SIZE]; // with COOP_JOIN_PROVE
+    unsigned int   now_ms;   // the host's clock, so that both can start something at one moment
 } CoopJoinAck;
 
 // What the body is doing, 4 bytes. The game side checks every value before use.
@@ -122,6 +148,11 @@ typedef struct CoopPose {
     signed int   lean   : 5; // -15 left .. 15 right
 } CoopPose;
 
+typedef struct CoopSceneEntry {
+    unsigned int   scene;   // hash of the cutscene's object path, 0 = unused
+    unsigned char  state;   // COOP_SCENE_*, 0 = unused
+} CoopSceneEntry;
+
 typedef struct CoopPlayerState {
     CoopPacketHeader hdr;
     unsigned char  slot;    // player id, always set by the host
@@ -134,6 +165,7 @@ typedef struct CoopPlayerState {
     float          pitch;   // head / camera pitch, degrees
     unsigned int   level;   // hash of the chapter name; a puppet is shown only when equal. 0 = none
     CoopPose       pose;
+    CoopSceneEntry scene[COOP_SCENES_PER_PLAYER];
 } CoopPlayerState;
 
 // One change to the shared world, as the game code sees it.
@@ -260,8 +292,9 @@ static __inline int coop_event_ok(const CoopWorldEvent* ev)
     switch (ev->kind) {
     case COOP_EVENT_DOOR:       return ev->id != 0 && ev->flags <= 7 && ev->value >= -1.0f && ev->value <= 1.0f;
     case COOP_EVENT_STORY:      return ev->id <= 255 && ev->flags <= 1;
-    case COOP_EVENT_CHECKPOINT: return ev->id < 181 && ev->flags <= COOP_CHECKPOINT_BACK;
+    case COOP_EVENT_CHECKPOINT: return ev->id < 181 && ev->flags <= COOP_CHECKPOINT_BACK && ev->value >= 0.0f && ev->value <= 255.0f;
     case COOP_EVENT_ITEM:       return ev->id <= 255;
+    case COOP_EVENT_ADMIN:      return (ev->id == COOP_ADMIN_NO_DAMAGE || ev->id == COOP_ADMIN_ENEMIES_OFF) && ev->flags <= 1;
     case COOP_EVENT_REVIVE:     return ev->id < COOP_MAX_PLAYERS && (ev->flags & 0x0F) <= 2 &&
                                        (ev->flags >> 4 < COOP_MAX_PLAYERS || ev->flags >> 4 == 0x0F);
     default:                    return 0;
@@ -270,8 +303,10 @@ static __inline int coop_event_ok(const CoopWorldEvent* ev)
 
 static __inline int coop_message_ok(const CoopMessage* m)
 {
-    return m->kind == COOP_MSG_DAMAGE && m->amount >= 0 && m->flags <= 1 &&
-           ((m->to > COOP_HOST_SLOT && m->to < COOP_MAX_PLAYERS) || m->to == COOP_SLOT_ALL);
+    if (m->kind == COOP_MSG_SCENE_START) return m->id != 0 && m->type != 0 && m->flags == 0 && m->to == COOP_SLOT_ALL;
+    if (m->kind == COOP_MSG_ADMIN ? m->flags || m->amount || (m->type != COOP_ADMIN_BRING && m->type != COOP_ADMIN_REVIVE && m->type != COOP_ADMIN_SUPPLIES)
+                                  : m->kind != COOP_MSG_DAMAGE || m->amount < 0 || m->flags > 1) return 0;
+    return (m->to > COOP_HOST_SLOT && m->to < COOP_MAX_PLAYERS) || m->to == COOP_SLOT_ALL;
 }
 
 static __inline int coop_enemy_ok(const CoopEnemy* e)
@@ -319,6 +354,8 @@ static __inline int coop_packet_validate(const void* buf, int len)
         const CoopPlayerState* st = (const CoopPlayerState*)buf;
         for (int i = 0; i < 3; i++)
             if (!coop_float_ok(st->pos[i], COOP_WORLD_LIMIT) || !coop_float_ok(st->vel[i], COOP_SPEED_LIMIT)) return 0;
+        for (int i = 0; i < COOP_SCENES_PER_PLAYER; i++)
+            if (st->scene[i].state > COOP_SCENE_PULLS || !st->scene[i].scene != !st->scene[i].state) return 0;
         return st->slot < COOP_MAX_PLAYERS && coop_float_ok(st->yaw, 360.0f) && coop_float_ok(st->pitch, 360.0f);
     }
     if (hdr->type == COOP_PKT_LEAVE) return ((const CoopLeave*)buf)->slot < COOP_MAX_PLAYERS;

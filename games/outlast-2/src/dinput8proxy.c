@@ -334,7 +334,7 @@ typedef void (*fn_SetScreenMode)(BYTE* effects, int mode);
 #define RET_ZERO_RVA          0x00004DA0   /* an empty engine function */
 #define OLPAWN_VTBL_RVA       0x01BAF080
 #define UOBJECT_VTBL_SLOTS    77
-#define OLPAWN_VTBL_SLOTS     411
+#define OLPAWN_VTBL_SLOTS     399          /* what follows in memory is another class's table */
 typedef BYTE* (*fn_GetDefaultObject)(void* cls, int force);
 
 static int PuppetTakeDamage(BYTE* puppet, int damage, BYTE* attacker, BYTE type, const FVec* dir, int nonFatal);  /* ol_enemy.h */
@@ -354,8 +354,8 @@ static void** PuppetTable(void* const* heroTable, void* heroClass)
     if (!Readable(pawnDefault, 8) || *(void* const**)pawnDefault != pawnTable) return NULL;
     for (int i = 0; i < OLHERO_VTBL_SLOTS; i++)
         g_puppetTable[i] = i >= UOBJECT_VTBL_SLOTS && i < OLPAWN_VTBL_SLOTS ? pawnTable[i] : heroTable[i];
-    /* OLHero's own functions that still use the controller; nothing needs their result. */
-    static const WORD kStubbed[] = { 412, 413, 415, 422, 433, 434, 435, 437, 441, 443, 465, 470, 476 };
+    /* OLHero's own functions that still use the controller or act on the player; nothing needs their result. */
+    static const WORD kStubbed[] = { 400, 403, 404, 408, 409, 410, 412, 413, 415, 422, 432, 433, 434, 435, 437, 441, 443, 465, 470, 476 };
     for (int i = 0; i < (int)(sizeof(kStubbed) / sizeof(kStubbed[0])); i++)
         g_puppetTable[kStubbed[i]] = g_moduleBase + RET_ZERO_RVA;
     g_puppetTable[407] = (void*)&PuppetTakeDamage;           /* enemy hits, see ol_enemy.h */
@@ -371,10 +371,14 @@ static void** PuppetTable(void* const* heroTable, void* heroClass)
 #define SET_HIDDEN_VTBL       0x04D0       /* UPrimitiveComponent */
 #define GET_MATERIAL_VTBL     0x0538       /* UMeshComponent */
 #define SET_MATERIAL_VTBL     0x0540
+#define COMP_SCALE_OFF        0x0248       /* UPrimitiveComponent.Scale */
+#define COMP_MOVED_RVA        0x003C4A90   /* what SetScale calls after a change */
+#define PUPPET_SCALE          0.95f        /* friends looked too tall: the top of the head comes down to about the eye level of who looks */
 #define BLAKE_ARMS_MATERIAL   2            /* element of 02_Blake.Blake */
 typedef void  (*fn_SetBodySetup)(BYTE* hero, int setup);
 typedef void  (*fn_UpdatePockets)(BYTE* hero);
 typedef void  (*fn_SetHidden)(BYTE* comp, int hidden);
+typedef void  (*fn_CompMoved)(BYTE* comp);
 typedef void* (*fn_GetMaterial)(BYTE* comp, int element);
 typedef void  (*fn_SetMaterial)(BYTE* comp, int element, void* material);
 
@@ -390,6 +394,9 @@ static void ShowPuppetHead(BYTE* puppet)
     void* skin = (*(fn_GetMaterial*)(*(BYTE**)body + GET_MATERIAL_VTBL))(body, BLAKE_ARMS_MATERIAL);
     if (skin) (*(fn_SetMaterial*)(*(BYTE**)head + SET_MATERIAL_VTBL))(head, 0, skin);
     (*(fn_SetHidden*)(*(BYTE**)head + SET_HIDDEN_VTBL))(head, 0);
+    /* only the drawing: head and camcorder hang on this mesh, the collision cylinder does not */
+    *(float*)(body + COMP_SCALE_OFF) = PUPPET_SCALE;
+    ((fn_CompMoved)(g_moduleBase + COMP_MOVED_RVA))(body);
 
     Line l;
     l.n = 0;
@@ -633,6 +640,14 @@ static void ForgetPose(const BYTE* puppet);
 static void ReviveTick(void);                                         /* ol_revive.h */
 static void ReviveReadPose(CoopPlayerState* out);
 static void ReviveReceive(const CoopWorldEvent* ev, int catch_up);
+static void SceneTick(void);                                          /* ol_scene.h */
+static int SceneHides(const CoopPlayerState* to);
+static int SceneCinematic(const BYTE* hero);
+static int SceneRuns(void);
+static void AdminTick(void);                                          /* ol_admin.h */
+static void AdminReceive(const CoopMessage* m);
+static int AdminIsOn(int cmd);
+static int AdminHidesUs(void);
 
 static unsigned int GameNow(void* user) { return GetTickCount(); }
 static void GameLog(void* user, const char* line) { log_write(line); }
@@ -687,7 +702,7 @@ static int GameMovePuppet(void* user, void* puppet, const CoopPlayerState* to)
     p[ACTOR_PHYSICS_OFF] = 0;                                /* PHYS_None: we place it, gravity must not */
     MovePuppet(p, (const FVec*)to->pos, &rot);
     int dead = (to->flags & COOP_FLAG_DEAD) != 0;
-    HidePuppet(p, dead);
+    HidePuppet(p, dead || SceneHides(to));
     FVec vel = { dead ? 0.0f : to->vel[0], dead ? 0.0f : to->vel[1], 0.0f };
     FRot view = { (int)(to->pitch * (65536.0f / 360.0f)), rot.yaw, 0 };
     AnimatePuppet(p, &vel, &view, to->flags & COOP_FLAG_CROUCH, 0);
@@ -701,6 +716,7 @@ static void* GameSpawnPuppet(void* user, int slot, const CoopPlayerState* at)
     FRot rot = PuppetRotation(at);
     BYTE* puppet = hero ? SpawnPuppet(hero, (const FVec*)at->pos, &rot) : NULL;
     ForgetPose(puppet);
+    if (puppet && SceneHides(at)) HidePuppet(puppet, 1);     /* a scene that loads a map: the first move can be a second away */
     return puppet;
 }
 
@@ -719,8 +735,14 @@ static int GameApply(void* user, const CoopWorldEvent* ev, int catch_up)
     return 1;
 }
 
+static void GameReceive(void* user, const CoopMessage* m)
+{
+    if (m->kind == COOP_MSG_ADMIN) AdminReceive(m);
+    else GameMessage(user, m);
+}
+
 static const CoopGameCalls kCoopCalls = { NULL, GameNow, GameLog, GameReadHero, GameSpawnPuppet, GameMovePuppet, GameRemovePuppet,
-                                          GameApply, GameReadEnemies, GameEnemies, GameMessage };
+                                          GameApply, GameReadEnemies, GameEnemies, GameReceive };
 
 typedef void (__fastcall *fn_ProcessEvent)(void* pObject, void* pFunction, void* pParms, void* pResult);
 static fn_ProcessEvent g_originalProcessEvent = NULL;
@@ -740,6 +762,8 @@ static int CoopTick(void)
     coop_game_tick(&g_game);
     EnemiesGuestTick();
     ReviveTick();
+    SceneTick();
+    AdminTick();
     WldTick();   /* last: it can start a map load */
     return 1;
 }
@@ -759,10 +783,13 @@ static int CoopTick(void)
 //   pair    two copies: the client walks its own hero about, the host logs and photographs the puppet
 //   anims   a second OLHero goes through every state a player can be in, see ol_anim.h
 //   menu    at the main menu: walks through the CO-OP pages with real key presses
+//   menuadmin  two copies: the pause menu's CO-OP pages by key presses, see ol_menu.h
 //   menupair  two copies started without a role: one hosts and one joins through the CO-OP pages, then the other way round
 //   life    two copies: the client destroys its puppet, dies, reloads and changes map; the host watches
 //   revive  the hero goes down, is revived, and dies when nobody comes; alone or with two copies, see ol_revive.h
 //   revlag, revgone  two copies with a line that gets cut while someone is down, see ol_revive.h
+//   scene   two copies: one reaches a cutscene and waits for the other, see ol_scene.h; needs a map with one near
+//   admin   two copies: the host gives every admin command once, see ol_admin.h
 //   hunted  a real enemy attacks a weak hero whose friend is near; needs a map with an enemy
 #include "ol_life.h"
 #define PHYS_FALLING 2
@@ -784,6 +811,8 @@ static void ActivateHook(DWORD rva, int size, const void* detour);
 
 #include "ol_anim.h"
 #include "ol_revive.h"
+#include "ol_scene.h"
+#include "ol_admin.h"
 
 static void TestStep(BYTE* hero)
 {
@@ -801,9 +830,12 @@ static void TestStep(BYTE* hero)
     if (StrEq(test, "menu")) { MenuTest(hero); return; }
     if (StrEq(test, "menupair")) { MenuPairTest(hero); return; }
     if (StrEq(test, "menustart")) { MenuStartTest(hero); return; }
+    if (StrEq(test, "scene")) SceneTestWatch(hero);
 
     if (state == 1) {
-        if (hero[ACTOR_PHYSICS_OFF] != PHYS_WALKING) { since = 0; return; }
+        static DWORD first = 0;
+        if (!first) first = now;
+        if (hero[ACTOR_PHYSICS_OFF] != PHYS_WALKING && (!StrEq(test, "scene") || now - first < 40000)) { since = 0; return; }   /* on a raft it never stands */
         if (!TestReady() || !since) since = now;
         if (now - since < 5000) return;
         since = now;
@@ -821,7 +853,7 @@ static void TestStep(BYTE* hero)
         home.x += 205.0f; home.y += 144.0f;                  /* 250 units along yaw 6432 */
         if (StrEq(test, "door") || StrEq(test, "enemy") || StrEq(test, "enemymap")) return;
         if (StrEq(test, "world") || StrEq(test, "wdeath")) { g_worldPair = g_game.relay.started; return; }
-        if (StrEq(test, "wwipe") || StrEq(test, "wback")) return;
+        if (StrEq(test, "wwipe") || StrEq(test, "wback") || StrEq(test, "scene") || StrEq(test, "admin") || StrEq(test, "menuadmin")) return;
         if (StrEq(test, "life") || StrEq(test, "saves")) { g_wldOff = 1; return; }  /* it wants the players in different chapters */
         if (StrEq(test, "pair")) { log_write("[TEST] pair started"); return; }
         if (StrEq(test, "anims") && AnimPair()) { log_write("[TEST] anims: two copies"); return; }
@@ -835,6 +867,9 @@ static void TestStep(BYTE* hero)
         return;
     }
 
+    if (StrEq(test, "menuadmin")) { MenuAdminTest(hero, now - since); return; }
+    if (StrEq(test, "admin")) { AdminTest(hero, now - since); return; }
+    if (StrEq(test, "scene")) { SceneTest(hero, now - since); return; }
     if (StrEq(test, "world")) { if (g_worldPair) WldPairTest(hero); else WldTest(hero); return; }
     if (StrEq(test, "wwipe")) { WldWipeTest(hero); return; }
     if (StrEq(test, "wback")) { WldBackTest(hero); return; }
@@ -1237,6 +1272,7 @@ static void InstallHooks(void)
     if (g_originalEngineExit) ActivateHook(ENGINE_EXIT_RVA, sizeof(kEngineExitPrologue), (const void*)&Hook_EngineExit);
     InstallSurfaceFix();
     InstallReviveHooks();
+    InstallSceneHook();
     if (InstallEnemyHooks()) log_write("[HOOK] enemy functions hooked");
 }
 

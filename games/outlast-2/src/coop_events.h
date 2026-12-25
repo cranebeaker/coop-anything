@@ -63,7 +63,7 @@ void coop_feed_add(CoopFeed* f, const CoopWorldEvent* ev, unsigned char origin, 
 void coop_feed_add_message(CoopFeed* f, const CoopMessage* msg);
 
 // Host: may this change from a client be recorded? A checkpoint may not be lower than the current
-// one, nor come from before the host went back to an earlier one.
+// one, nor come from before the host went back to an earlier one. Admin orders are refused.
 int coop_feed_accepts(const CoopFeed* f, const CoopWorldEvent* ev, unsigned int seen);
 
 // Host: a new player has this slot. What was done from it before is news to them.

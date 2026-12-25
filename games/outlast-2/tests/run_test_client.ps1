@@ -14,7 +14,11 @@ param(
   [int]$Height = 480,
   [string]$Map = '',        # e.g. Crash_Persistent; empty = main menu
   [string]$Install = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance1'),
-  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'revive', 'hunted', 'revlag', 'revgone', 'world', 'wdeath', 'wwipe', 'wback', 'saves', 'menustart', 'mainmenu', 'enemy', 'enemymap', 'menu', 'menupair')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
+  [ValidateSet('', 'hop', 'puppet', 'door', 'pair', 'life', 'anims', 'revive', 'hunted', 'revlag', 'revgone', 'world', 'wdeath', 'wwipe', 'wback', 'saves', 'menustart', 'mainmenu', 'enemy', 'enemymap', 'menu', 'menupair', 'menuadmin', 'scene', 'admin')][string]$Test = '',   # in-game test, see TestStep in dinput8proxy.c
+  [string]$Scene = '',      # with -Test scene: this entry of kScenes (8 hex digits); where it is, and the -Map if none is given, come from scenes.tsv. Exit 2 = its level did not load
+  [switch]$StartNow,        # with -Scene: the host starts it by command while the guests are still far away
+  [switch]$HolderLeaves,    # with -Scene: the host is put 50 m away once the scene is held, before the guests come
+  [switch]$Paused,          # with -Scene (a PULL or OWN one): the guests are in the pause menu as it starts, until the host has been in it for 10 s
   [switch]$KeepRunning,
   [switch]$Pair,            # run a host and a client together, from two install folders
   [string]$SecondInstall = (Join-Path $PSScriptRoot '..\..\..\local\installs\instance2'),
@@ -38,16 +42,6 @@ public static class Win {
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
-  [DllImport("user32.dll")] static extern bool GetClipCursor(out Rect r);
-  [DllImport("user32.dll")] static extern bool ClipCursor(IntPtr none);
-  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
-  // Is the mouse locked to less than the whole desktop? A lock to a single spot is not the game's
-  // (it locks to its window): the owner is dragging in an editor that holds the mouse still.
-  public static bool MouseLocked() {
-    Rect r; if (!GetClipCursor(out r) || r.right - r.left < 100) return false;
-    return r.right - r.left < GetSystemMetrics(78) || r.bottom - r.top < GetSystemMetrics(79); }
-  public static void FreeMouse() { ClipCursor(IntPtr.Zero); }
   // Kills the games if this script is killed: `finally` does not run then.
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr sec, string name);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int cls, byte[] info, int len);
@@ -75,6 +69,12 @@ public static class Win {
   }
 }
 "@
+if ($Scene) {
+  if ($Test -ne 'scene' -or $Scene -notmatch '^[0-9A-Fa-f]{8}$') { throw '-Scene takes 8 hex digits and needs -Test scene' }
+  $row = Import-Csv (Join-Path $PSScriptRoot 'scenes.tsv') -Delimiter "`t" | Where-Object { $_.at -eq $Scene }
+  if (-not $row) { throw "scenes.tsv has no $Scene" }
+  if (-not $Map) { $Map = $row.map -replace '^[^#]+', 'Crash_Persistent' }   # the game loads the checkpoint's chapter into it; started from their own map, some have no place to stand yet
+}
 # One entry per copy to run. The networking code reads COOP_ROLE, COOP_ADDRESS and COOP_PORT.
 $copies = @(@{ role = ''; install = $Install })
 if ($Pair) { $copies = @(@{ role = 'host'; install = $Install }, @{ role = 'client'; install = $SecondInstall }) }
@@ -96,6 +96,12 @@ foreach ($c in $copies) {
 # Two copies in one folder would share the logs, config, profile and saves.
 if (@($copies | ForEach-Object { $_.dir } | Sort-Object -Unique).Count -lt $copies.Count) { throw 'the copies need separate install folders' }
 
+# Never beside a game with an anti-cheat: it may take these modified copies for a cheat and act against the owner's account.
+function Get-ProtectedGame {
+  (Get-Process VALORANT*, vgc, EasyAntiCheat*, BEService*, FortniteClient*, cs2, faceit* -ErrorAction SilentlyContinue | Select-Object -First 1).Name
+}
+if ($protected = Get-ProtectedGame) { throw "$protected is running; not starting test copies beside it." }
+
 # A running copy locks the DLL and the log.
 # Test runs in other install folders beside these may go on at the same time, with another -Port; the owner's own game may not.
 $tests = Split-Path (Resolve-Path $Install).Path
@@ -111,12 +117,14 @@ $copies | ForEach-Object { $_.log, $_.gameLog } | Where-Object { Test-Path $_ } 
 
 # The map must come first: UE3 reads the first argument as the map to load.
 $gameArgs = @($Map | Where-Object { $_ }) + @('-windowed', "-ResX=$Width", "-ResY=$Height", '-NOHOMEDIR', '-nosound', '-nosplash', '-FORCELOGFLUSH')   # the last one: the game's log is complete even when stopped
-$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair passed'; life = 'life passed'; enemy = 'enemy done: ignored first=1 chased=1 hits=[1-9]\d* .* drifted=0 hits by the copy=0 blocked=[1-9]\d* bad states refused=2 of 2 hidden while not listed=1 repeated moves=2 of 2|enemy pair (host|client) done'; enemymap = 'enemy map (host|client) done'; anims = 'anims: (all steps shown|two copies)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$'; revlag = 'revive done, failures=0$'; revgone = 'revive done, failures=0$'; world = 'world passed'; wdeath = 'wdeath passed'; wwipe = 'wwipe passed'; wback = 'wback passed'; saves = 'saves done'; mainmenu = 'mainmenu passed'; menu = 'menu done'; menupair = 'menupair passed'; menustart = 'menustart passed' }   # log line that proves each -Test
+$testPassed = @{ hop = 'hop: velocity set'; puppet = 'spawn returned 0x0*[1-9A-F]'; door = 'door test started'; pair = 'pair passed'; life = 'life passed'; enemy = 'enemy done: ignored first=1 chased=1 hits=[1-9]\d* .* drifted=0 hits by the copy=0 blocked=[1-9]\d* bad states refused=2 of 2 hidden while not listed=1 repeated moves=2 of 2|enemy pair (host|client) done'; enemymap = 'enemy map (host|client) done'; anims = 'anims: (all steps shown|pair passed)'; revive = 'revive done, failures=0$'; hunted = 'revive done, failures=0$'; revlag = 'revive done, failures=0$'; revgone = 'revive done, failures=0$'; world = 'world passed'; wdeath = 'wdeath passed'; wwipe = 'wwipe passed'; wback = 'wback passed'; saves = 'saves done'; mainmenu = 'mainmenu passed'; menu = 'menu done'; menupair = 'menupair passed'; menuadmin = 'menuadmin passed'; menustart = 'menustart passed'; scene = 'scene passed'; admin = 'admin passed' }   # log line that proves each -Test
 $failures = @()
 $env:COOP_TEST_RUN = '1'   # the DLL caps the frame rate at 30 and keeps the window size above
 $env:COOP_TEST = $Test
-$lockedBefore = [Win]::MouseLocked()   # by the owner's own game
-$locked = 0   # checks in a row that found it locked
+$env:COOP_TEST_SCENE = if ($Scene) { "$Scene $($row.x) $($row.y) $($row.z)$(if ($StartNow) { ' now' } elseif ($HolderLeaves) { ' leaves' } elseif ($Paused) { ' paused' })" } else { '' }
+$sceneAway = 'scene not loaded here'
+$sceneOver = "$($testPassed.scene)|scene failed"
+$notLoaded = $false
 try {
   foreach ($c in $copies) {
     $env:COOP_ROLE = if ($Test -notin 'menupair', 'menustart') { $c.role } else { '' }   # there the CO-OP menu gives it
@@ -131,10 +139,14 @@ try {
   }
   $end = (Get-Date).AddSeconds($Seconds)
   while (-not $failures -and (Get-Date) -lt $end) {
-    if ($Test -in 'menu', 'mainmenu', 'menupair', 'menustart' -and -not @($copies | Where-Object { -not ((Test-Path $_.log) -and (Select-String $testPassed[$Test] $_.log -Quiet)) })) { break }   # nothing left to see
+    if ($Test -in 'menu', 'mainmenu', 'menupair', 'menustart', 'menuadmin' -and -not @($copies | Where-Object { -not ((Test-Path $_.log) -and (Select-String $testPassed[$Test] $_.log -Quiet)) })) { break }   # nothing left to see
+    if ($Test -eq 'scene' -and (Test-Path $copies[0].log)) {
+      if (Select-String $sceneAway $copies[0].log -Quiet) { $notLoaded = $true; break }
+      if (-not @($copies | Where-Object { -not ((Test-Path $_.log) -and (Select-String $sceneOver $_.log -Quiet)) })) { break }
+      if ($copies | Where-Object { (Test-Path $_.gameLog) -and (Select-String 'Critical error' $_.gameLog -Quiet) }) { break }   # a crashed copy may not exit; reported below
+    }
     Start-Sleep -Milliseconds 100
-    $locked = if ([Win]::MouseLocked()) { $locked + 1 } else { 0 }
-    if (-not $lockedBefore -and $locked -ge 2) { [Win]::FreeMouse(); $failures += 'the mouse was locked; freed it and stopped' }
+    if ($protected = Get-ProtectedGame) { $failures += "stopped: $protected is running" }
     $front = [Win]::ForegroundPid()
     foreach ($c in $copies) {
       if ($c.p.HasExited) {
@@ -160,10 +172,20 @@ try {
     if ($lines -match 'ERROR\]') { $failures += "$($c.name): the hook reported an error" }
     $seen = @($lines | Select-String 'player (\d) here, puppet spawned' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique).Count
     if ($Pair -and $seen -lt $others) { $failures += "$($c.name): saw $seen of $others other players" }
-    $ownDoing = [int]@{ 'life client' = 1; 'revgone client' = 1; 'world client' = 2; 'enemy host' = 1; 'wback client' = 2; 'wwipe client' = [int]($others -gt 1); 'saves ' = 2; 'saves host' = 2; 'saves client' = 2 }["$Test $($c.role)"] * $others   # puppets these tests destroy themselves, a map load takes everyone's
+    $ownDoing = [int]@{ 'life client' = 1; 'menustart host' = 1; 'revgone client' = 1; 'world client' = 2; 'enemy host' = 1; 'wback client' = 2; 'wwipe client' = [int]($others -gt 1); 'scene host' = 6; 'scene client' = 6; 'saves ' = 2; 'saves host' = 2; 'saves client' = 2; 'admin host' = 4; 'admin client' = 5 }["$Test $($c.role)"] * $others   # puppets these tests destroy themselves, a map load takes everyone's
     if (($Test -notin 'revgone', 'menupair' -and $lines -match 'lost the host') -or $lines -match 'session is full' -or @($lines -match 'destroyed by the game').Count -gt $ownDoing) { $failures += "$($c.name): the connection or the puppet broke" }
     if ($Test -and -not ($lines -match $testPassed[$Test])) { $failures += "$($c.name): the $Test test did not run or did not work" }
   }
+  if ($Test -eq 'scene' -and -not $notLoaded) {   # every copy's clock is this PC's
+    $from = if ($copies[0].log -and (Select-String '\[SCENE\] start ' $copies[0].log -Quiet)) { 'start [0-9A-F]{8}' } else { 'camera taken 0{8}' }   # one that began with the load is not started by the mod
+    $id = if ($Scene) { [regex]::Match((Get-Content (Join-Path $PSScriptRoot '..\src\ol_scene.h') -Raw), "\{ 0x$Scene, 0x([0-9A-F]{8})").Groups[1].Value }
+    if ($id) { $from = "start $id" }
+    $starts = @($copies | ForEach-Object { Select-String "\[SCENE\] $from ms=(\d+)" $_.log | Select-Object -First 1 | ForEach-Object { [int]$_.Matches[0].Groups[1].Value } })
+    $apart = ($starts | Measure-Object -Maximum -Minimum | ForEach-Object { $_.Maximum - $_.Minimum })
+    Write-Output "scene started in $($starts.Count) copies, $apart ms apart"
+    if ($starts.Count -lt $copies.Count -or $apart -gt $(if ($Paused) { 15000 } else { 500 })) { $failures += 'the scene did not start in all copies at the same time' }
+  }
+  if ($notLoaded) { $failures = @($failures | Where-Object { $_ -notmatch 'the scene test did not run' }) }   # no result; a crash still counts
   $ok = -not $failures
 } finally {
   if (-not ($ok -and $KeepRunning)) {
@@ -173,7 +195,7 @@ try {
       if (-not $c.p.WaitForExit($StopTimeoutMs)) { $failures += "$($c.name) did not stop, process id $($c.p.Id)" }
     }
   }
-  if (-not $lockedBefore -and [Win]::MouseLocked()) { [Win]::FreeMouse() }
-  'COOP_TEST_RUN', 'COOP_TEST', 'COOP_ROLE', 'COOP_ADDRESS', 'COOP_PORT', 'COOP_PASSWORD', 'COOP_TEST_SIDE', 'COOP_TEST_PLAYERS' | ForEach-Object { Set-Item "env:$_" $null }
+  'COOP_TEST_RUN', 'COOP_TEST', 'COOP_TEST_SCENE', 'COOP_ROLE', 'COOP_ADDRESS', 'COOP_PORT', 'COOP_PASSWORD', 'COOP_TEST_SIDE', 'COOP_TEST_PLAYERS' | ForEach-Object { Set-Item "env:$_" $null }
 }
 if ($failures) { $failures | ForEach-Object { Write-Output "FAILED: $_" }; exit 1 }
+if ($notLoaded) { Write-Output "NOT LOADED: $Scene, its level is not reached from $Map"; exit 2 }

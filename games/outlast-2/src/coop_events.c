@@ -36,8 +36,9 @@ void coop_feed_add(CoopFeed* f, const CoopWorldEvent* ev, unsigned char origin, 
 
 int coop_feed_accepts(const CoopFeed* f, const CoopWorldEvent* ev, unsigned int seen)
 {
+    if (ev->kind == COOP_EVENT_ADMIN) return 0; // only the host orders
     if (ev->kind != COOP_EVENT_CHECKPOINT) return 1;
-    if (ev->flags) return 0; // only the host may go back
+    if (ev->flags || ev->value != 0.0f) return 0; // only the host may go back
     for (int i = 0; i < f->table_count; i++) {
         const CoopFeedEntry* e = &f->table[i];
         if (e->ev.kind == COOP_EVENT_CHECKPOINT)

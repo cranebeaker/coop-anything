@@ -68,6 +68,9 @@ typedef struct CoopRelay {
     unsigned char    challenge[COOP_PROOF_SIZE];  // client only
     unsigned int     nonce;          // client only
     unsigned int     acked_join_seq; // client only: newest JOIN the host has answered
+    unsigned int     sent_join_seq;  // client only: newest JOIN sent
+    unsigned int     host_clock;     // client only: add to now_ms for the host's, see coop_relay_host_ms
+    unsigned int     clock_rtt;      // client only: round trip of the JOIN that told, a little more every second
     CoopFeed         feed;
     CoopFeedPeer     peers[COOP_MAX_PLAYERS]; // host: by client slot, [COOP_HOST_SLOT] = its own game; client: [COOP_HOST_SLOT] only
     CoopFeed         msg_feed;                     // the same two for messages; the host's feed only
@@ -126,6 +129,9 @@ int coop_relay_send_enemies(CoopRelay* r, unsigned int level, const CoopEnemy* l
 // `now_ms` drives JOIN repeats and expiry.
 // Returns the number of packets processed.
 int coop_relay_pump(CoopRelay* r, unsigned int now_ms);
+
+// The host's clock now. On a client an estimate, off by half of what the way there and back differ.
+unsigned int coop_relay_host_ms(const CoopRelay* r);
 
 // Host: number of connected clients.
 int coop_relay_player_count(const CoopRelay* r);

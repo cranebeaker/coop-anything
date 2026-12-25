@@ -49,10 +49,12 @@ static BYTE* g_moduleBase;
 static CoopGame g_game;
 static CoopRevive g_revive;
 static uintptr_t g_worldMem[0x100], g_levelMem[0x20], g_infoMem[0x100], g_gameMem[0x100], g_pcMem[0x200], g_hudMem[2], g_invMem[0x20], g_heroMem[2][0xD00];
-static int g_heroNow, g_dead, g_menuOpen;
+static int g_heroNow, g_dead, g_menuOpen, g_cinematic, g_sceneRuns;
 static BYTE* World(void) { return (BYTE*)g_worldMem; }
 static BYTE* Hero(void) { return (BYTE*)g_heroMem[g_heroNow]; }
 static int IsDead(const BYTE* hero) { return g_dead; }
+static int SceneCinematic(const BYTE* hero) { return g_cinematic; }
+static int SceneRuns(void) { return g_sceneRuns; }
 static int WorldIsBusy(const BYTE* world) { return 0; }
 static int Readable(const void* p, uintptr_t size) { return p && !((uintptr_t)p & 7); }
 static int ReadArray(const void* at, int maxNum, CoopTArray* out) { *out = *(const CoopTArray*)at; return out->Num > 0; }
@@ -227,7 +229,7 @@ static void test_wipe_keeps_a_checkpoint_only_a_guest_reached(void)
     receive(COOP_EVENT_CHECKPOINT, 5, 0, 0);
     see(1, 7, COOP_FLAG_DEAD);
     die();
-    run_ms(2000);
+    run_ms(4000);
     CHECK(Cp() == 5 && g_steps == 1 && !g_loads && flag_is_on(5));
     CHECK(!sent(COOP_EVENT_CHECKPOINT, 4, -1));              /* it would take the guest back */
 }
@@ -299,6 +301,126 @@ static void test_one_load_is_enough(void)
     CHECK(Cp() == 12 && g_loads == 2 && !g_sentCount);
 }
 
+// A cutscene that ends in the next chapter: the friend was there a moment earlier.
+static void test_a_cutscene_gets_there_by_itself(void)
+{
+    start(1, 9);
+    run_ms(2000);
+    g_cinematic = 1;
+    receive(COOP_EVENT_CHECKPOINT, 10, 0, 0);
+    run_ms(3000);
+    CHECK(Cp() == 9 && !g_loads);
+    SetCp(10);
+    run_ms(20000);
+    CHECK(Cp() == 10 && !g_loads && !g_sentCount);
+    start(1, 19);                                            /* one that does not lead there */
+    run_ms(2000);
+    receive(COOP_EVENT_CHECKPOINT, 20, 0, 0);
+    run_ms(14000);
+    CHECK(!g_loads);
+    run_ms(3000);
+    CHECK(Cp() == 20 && g_loads == 1);
+    g_cinematic = 0;
+}
+
+static int order(int id, int count, BYTE flags, int catchUp)
+{
+    CoopWorldEvent e = { (unsigned int)id, (float)count, COOP_EVENT_CHECKPOINT, flags, 0 };
+    return WldGameApply(NULL, &e, catchUp);
+}
+
+static int told(int id, float count)
+{
+    int n = 0;
+    for (int i = 0; i < g_sentCount; i++) n += g_sent[i].kind == COOP_EVENT_CHECKPOINT && (int)g_sent[i].id == id && g_sent[i].flags == COOP_CHECKPOINT_BACK && g_sent[i].value == count;
+    return n;
+}
+
+static void test_the_host_orders_a_checkpoint(void)
+{
+    start(0, 4);
+    CHECK(!WldOrderCheckpoint(0, 0));                        /* not before the world is known */
+    see(1, 7, 0);
+    run_ms(2000);
+    int before = g_wld.orders;                               /* any number, so that a new session is not taken for the last one */
+    receive(COOP_EVENT_STORY, 5, 1, 0);
+    run_ms(400);
+    CHECK(flag_is_on(5) && WldOrderCheckpoint(0, 0) && !g_loads);
+    g_flagList[5].bits = 0;                                  /* what a load does to it */
+    CHECK(WldOrderCheckpoint(0, 1) && g_loads == 1);
+    CHECK(!WldOrderCheckpoint(1, 1));                        /* one at a time */
+    run_ms(3000);
+    CHECK(Cp() == 4 && g_loads == 1 && told(4, (float)((before + 0) % 255 + 1)) == 1 && !flag_is_on(5));
+    CHECK(WldOrderCheckpoint(-1, 1)); run_ms(3000);
+    CHECK(Cp() == 3 && g_loads == 2 && told(3, (float)((before + 1) % 255 + 1)) == 1);
+    CHECK(WldOrderCheckpoint(1, 1)); run_ms(3000);
+    CHECK(Cp() == 4 && g_loads == 3 && told(4, (float)((before + 2) % 255 + 1)) == 1);
+    see(1, 7, COOP_FLAG_DEAD);
+    die();
+    run_ms(2000);
+    CHECK(told(4, 0.0f) == 2 && g_loads == 3);               /* at the start and now: a plain start-over is no order */
+
+    start(0, 0); run_ms(2000);
+    CHECK(!WldOrderCheckpoint(-1, 1) && WldOrderCheckpoint(1, 0));
+    start(0, 180); run_ms(2000);
+    CHECK(!WldOrderCheckpoint(1, 1) && WldOrderCheckpoint(-1, 0));
+    g_dead = 1; CHECK(!WldOrderCheckpoint(-1, 1)); g_dead = 0;
+    start(1, 4); run_ms(2000);
+    CHECK(!WldOrderCheckpoint(0, 1) && !g_loads);            /* a guest */
+}
+
+static void test_a_guest_follows_an_order(void)
+{
+    start(1, 4);
+    run_ms(2000);
+    order(4, 0, 0, 1);
+    run_ms(1000);
+    CHECK(!g_loads);
+    order(4, 1, COOP_CHECKPOINT_BACK, 0);                    /* the same one again */
+    run_ms(3000);
+    CHECK(g_loads == 1 && Cp() == 4);
+    order(4, 1, COOP_CHECKPOINT_BACK, 1);                    /* repeated when the line comes back */
+    run_ms(3000);
+    CHECK(g_loads == 1);
+    order(3, 2, COOP_CHECKPOINT_BACK, 0); run_ms(3000);
+    CHECK(g_loads == 2 && Cp() == 3);
+    order(4, 3, COOP_CHECKPOINT_BACK, 0); run_ms(3000);
+    CHECK(g_loads == 3 && Cp() == 4);
+    order(4, 0, COOP_CHECKPOINT_BACK, 0); run_ms(3000);
+    CHECK(g_loads == 3 && !g_sentCount);
+    g_dead = 1; order(4, 4, COOP_CHECKPOINT_BACK, 0); run_ms(3000);
+    CHECK(g_loads == 3);                                     /* dead: once it is back */
+    g_dead = 0; g_heroNow ^= 1; run_ms(3000);
+    CHECK(g_loads == 4 && Cp() == 4);
+
+    start(2, 30);                                            /* one who joins after an order is taken there once */
+    run_ms(2000);
+    order(4, 7, COOP_CHECKPOINT_BACK, 1);
+    run_ms(5000);
+    CHECK(g_loads == 1 && Cp() == 4);
+}
+
+// A shared scene saves its own checkpoint. The friend's may come first: raised from here, it would skip the scene.
+static void test_a_shared_scene_reaches_its_own_checkpoint(void)
+{
+    start(1, 4);
+    run_ms(2000);
+    receive(COOP_EVENT_CHECKPOINT, 5, 0, 0);
+    run_ms(1000);
+    CHECK(Cp() == 4);                                        /* the word to start may come right after it */
+    g_sceneRuns = 1;
+    run_ms(20000);
+    CHECK(Cp() == 4 && !g_steps);
+    SetCp(5);                                                /* the scene did it */
+    run_ms(1000);
+    g_sceneRuns = 0;
+    run_ms(3000);
+    CHECK(Cp() == 5 && !g_steps && !g_loads && !g_sentCount);
+    receive(COOP_EVENT_CHECKPOINT, 6, 0, 0);                 /* no scene: follows soon */
+    run_ms(3000);
+    CHECK(Cp() == 6 && g_steps == 1);
+}
+
 void test_entry(void)
 {
     build_game();
@@ -311,5 +433,9 @@ void test_entry(void)
     RUN(test_a_later_save_during_the_session_is_news);
     RUN(test_changes_wait_for_the_new_session);
     RUN(test_one_load_is_enough);
+    RUN(test_a_cutscene_gets_there_by_itself);
+    RUN(test_a_shared_scene_reaches_its_own_checkpoint);
+    RUN(test_the_host_orders_a_checkpoint);
+    RUN(test_a_guest_follows_an_order);
     finish("world_test");
 }

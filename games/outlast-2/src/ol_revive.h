@@ -6,7 +6,7 @@
 // be refused, and the player goes down instead. All other callers are deaths that cannot be
 // survived and are left alone: falling (0xE84839, 0xE848D0, 0xEF4D8A, 0xEF4DDF), kill volumes
 // (0xECAF6F), the end of a killing animation (0xEE87C4), drowning and the caught-while-hidden
-// moves (0xE72AB5, 0xE72DC5) and deaths ordered by the level's script (0xD80D73).
+// moves (0xE72AB5, 0xE72DC5) and a mark in an animation (0xD80D73), such as the landing after a deep fall.
 //
 // An enemy whose next hit would kill normally plays a killing animation instead, after asking
 // CanBeFatalitized. While a friend can help the answer is no, so it hits as usual and the
@@ -14,6 +14,7 @@
 
 #define HERO_DEATH_RVA            0x00EE87F0   /* (hero, killer, flag) */
 #define HERO_DEATH_BY_DAMAGE_RVA  0x00EE7454   /* where the call for 0 health returns to */
+#define HERO_DEATH_BY_MARK_RVA    0x003D6B7A   /* and the one of an animation's mark, a jump from the engine's own caller of those */
 #define HERO_DAMAGE_RVA           0x00EE5220   /* all damage passes here: (hero, amount, attacker, params, direction) */
 #define IS_DEATH_MOVE_RVA         0x00EE81F0   /* (hero, special move): being killed by an animation? */
 #define CAN_BE_FATALITIZED_RVA    0x00EA47D0   /* (hero) -> 1 or 0 */
@@ -26,6 +27,8 @@
 #define HERO_PRECISE_HEALTH_OFF   0x7F58       /* float; Health is copied from it every frame */
 #define HERO_NO_MOVES_UNTIL_OFF   0x8DF4       /* no vault, door, hiding place... before this time */
 #define WORLDINFO_TIME_OFF        0x0610       /* TimeSeconds */
+#define PC_GOD_OFF                0x026C
+#define PC_GOD                    0x2u         /* bGodMode: no damage, no killing moves, and HeroDeath only heals */
 #define PC_CINEMATIC_OFF          0x044C
 #define PC_CINEMATIC              0x100000u
 #define PC_IGNORE_MOVE_OFF        0x0465       /* bIgnoreMoveInput */
@@ -122,18 +125,41 @@ static int CanGoDown(BYTE* hero)
 
 // Lethal damage that no friend can undo: the level's script (type 6, also "at the wrong
 // checkpoint") and running out of air (type 8). NativeTakeDamage passes one entry of the
-// effects manager's table per type.
-static int IsFinalHit(BYTE* hero, int amount, const void* params)
+// effects manager's table per type. air = 0: the script only.
+static int IsFinalHit(BYTE* hero, int amount, const void* params, int air)
 {
     BYTE* pc = HeroController(hero);
     BYTE* effects = pc ? *(BYTE**)(pc + CONTROLLER_EFFECTS_OFF) : NULL;
     const BYTE* table = effects + DAMAGE_PARAMS_OFF;
-    return effects && (params == table + 6 * DAMAGE_PARAMS_SIZE || params == table + 8 * DAMAGE_PARAMS_SIZE) &&
+    return effects && (params == table + 6 * DAMAGE_PARAMS_SIZE || (air && params == table + 8 * DAMAGE_PARAMS_SIZE)) &&
            (float)amount >= *(float*)(hero + HERO_PRECISE_HEALTH_OFF);
+}
+
+// No damage (admin): deaths a player can be spared. Every other one is the level's: its script, kill volumes,
+// a fall into the void. Where each of these calls returns to; the numbers are explained above.
+static int IsSparedDeath(const BYTE* from)
+{
+    static const DWORD kSpared[] = { 0xE8483E, 0xE848D5, 0xEF4DE4, 0xEE87C9, 0xE72ABA, 0xE72DCA, HERO_DEATH_BY_DAMAGE_RVA };
+    for (int i = 0; i < (int)(sizeof(kSpared) / sizeof(kSpared[0])); i++) if (from == g_moduleBase + kSpared[i]) return 1;
+    return 0;
 }
 
 static uintptr_t Hook_HeroDeath(BYTE* hero, BYTE* killer, int flag)
 {
+    if (hero == Hero() && AdminIsOn(COOP_ADMIN_NO_DAMAGE)) {
+        BYTE* pc = HeroController(hero);
+        /* a mark in an animation: the player's own fall or killing move, or a scene of the story */
+        int marked = (BYTE*)_ReturnAddress() == g_moduleBase + HERO_DEATH_BY_MARK_RVA && pc && !(*(DWORD*)(pc + PC_CINEMATIC_OFF) & PC_CINEMATIC);
+        int spared = hero != g_finalHit && (marked || IsSparedDeath((const BYTE*)_ReturnAddress()));
+        Line l;
+        l.n = 0;
+        put(&l, spared ? "[ADMIN] a death refused, called from " : "[ADMIN] a death of the story or a pit, called from ");
+        put_hex(&l, (uintptr_t)((const BYTE*)_ReturnAddress() - g_moduleBase), 8);
+        log_line(&l);
+        if (pc && spared) *(DWORD*)(pc + PC_GOD_OFF) |= PC_GOD;   /* then the game only heals */
+        else if (pc) *(DWORD*)(pc + PC_GOD_OFF) &= ~PC_GOD;       /* AdminTick puts it back */
+        return g_originalHeroDeath(hero, killer, flag);
+    }
     if ((BYTE*)_ReturnAddress() == g_moduleBase + HERO_DEATH_BY_DAMAGE_RVA && hero == Hero() && hero != g_finalHit && CanGoDown(hero)) {
         int what = coop_revive_lethal(&g_revive, GetTickCount());
         if (what != COOP_LETHAL_DIE) {
@@ -148,7 +174,12 @@ static uintptr_t Hook_HeroDeath(BYTE* hero, BYTE* killer, int flag)
 static uintptr_t Hook_HeroDamage(BYTE* hero, int amount, BYTE* attacker, const void* params, const FVec* dir)
 {
     if (hero == Hero()) {
-        if (IsFinalHit(hero, amount, params)) g_finalHit = hero;    /* stays so: the game may take a second to act on it */
+        if (AdminIsOn(COOP_ADMIN_NO_DAMAGE)) {
+            BYTE* pc = HeroController(hero);
+            if (g_finalHit != hero && !IsFinalHit(hero, amount, params, 0)) return 0;
+            if (pc) *(DWORD*)(pc + PC_GOD_OFF) &= ~PC_GOD;
+        }
+        if (IsFinalHit(hero, amount, params, 1)) g_finalHit = hero;    /* stays so: the game may take a second to act on it */
         if (coop_revive_shielded(&g_revive) && g_finalHit != hero) return 0;
     }
     uintptr_t result = g_originalHeroDamage(hero, amount, attacker, params, dir);
@@ -195,7 +226,8 @@ static void InstallReviveHooks(void)
 static void ShowText(BYTE* hero, const char* text)
 {
     WORD wide[96];
-    BYTE* hud = *(BYTE**)(HeroController(hero) + PC_HUD_OFF);
+    const BYTE* pc = HeroController(hero);
+    BYTE* hud = pc ? *(BYTE* const*)(pc + PC_HUD_OFF) : NULL;   /* no controller: just spawned */
     int n = 0;
     if ((uintptr_t)hud < 0x10000 || !ReadableSpan(hud, HUD_SIZE)) return;
     for (; text[n] && n < 95; n++) wide[n] = (BYTE)text[n];
@@ -243,8 +275,8 @@ static void ReviveTick(void)
         in.peer[i].present = 1;
         memcpy(in.peer[i].pos, puppet + ACTOR_LOCATION_OFF, sizeof(in.peer[i].pos));
         /* the host's enemies hunt puppets as well */
-        if (coop_revive_peer_down(&g_revive, i)) *(DWORD*)(puppet + HERO_FLAGS_OFF) |= HERO_GHOST;
-        else                                     *(DWORD*)(puppet + HERO_FLAGS_OFF) &= ~HERO_GHOST;
+        if (coop_revive_peer_down(&g_revive, i) || AdminHidesUs()) *(DWORD*)(puppet + HERO_FLAGS_OFF) |= HERO_GHOST;
+        else *(DWORD*)(puppet + HERO_FLAGS_OFF) &= ~HERO_GHOST;
     }
     if (g_reviveFriend) { in.peer[1].present = 1; memcpy(in.peer[1].pos, in.pos, sizeof(in.pos)); }
 
@@ -280,6 +312,7 @@ static void ReviveReadPose(CoopPlayerState* out)
     lying.mode = 16;
     out->pose = lying;
     out->flags |= COOP_FLAG_CROUCH | COOP_FLAG_PRONE;
+    out->misc |= COOP_MISC_DOWN;
     memset(out->vel, 0, sizeof(out->vel));
 }
 
