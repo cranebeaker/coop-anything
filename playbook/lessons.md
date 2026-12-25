@@ -558,3 +558,23 @@ view shook 20 times a second. On getting up, the commands his PC made before it 
 him down again, online for a whole round trip. Mark the state in a field that is sent (the eye height target, as IW4 does), and
 let the movement code ignore the stance part of a player's commands for a short window after the level changes his stance
 (games/call-of-duty-4).
+
+144. **In ENet, send your reliable messages before the engine's unreliable world update, never right after it.** Within one channel
+ENet sends reliable data first, and the receiver throws away every unreliable packet that was queued before it. In Metro 2033
+Redux a script sent 100 events a second, and only 12 of the host's 30 world updates arrived, on a line without any loss; with the
+events sent just before the update, 27 did. Count the updates that arrive in the other game, not those that were sent
+(games/metro-2033-redux).
+
+145. **Test revived netcode on a slow line before you trust it.** 4A starts an ENet peer with a round trip of 50 ms where ENet uses
+500. On loopback and LAN nothing shows. At 120 ms every answer looks like a jam, the packet throttle falls to 0 within 0.2 s, 31 of
+32 unreliable packets are dropped and one packet per round trip is under way: the joiner waited 25 s for the world. Opening the
+throttle when the peer connects, and never stepping it down, made it 2 s (games/metro-2033-redux).
+
+146. **A multiplayer flag switches the rules too.** In Metro 2033 Redux 187 functions read it, and many play deathmatch: no third gun,
+dropped guns vanish after 10 s, everything in the shops is free. Clearing the flag is no way out, because the network runs only while
+it is set. Point the single checks at a byte that is always 0 instead, one by one, each with a test (games/metro-2033-redux).
+
+147. **Let a program compare the two games' memory; two screens look alike long before they are.** A read-only tool that walks both
+games' entity tables and compares place, pose, guns with their rounds, lamps and items found what no screenshot had shown in Metro
+2033 Redux: the joiner's eyes 20 cm too low in one scene, soldiers in cover on one side only, magazines with other counts. Let it
+run in every level, and check the tool itself on a pair that is known to agree (games/metro-2033-redux).

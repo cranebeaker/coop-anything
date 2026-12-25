@@ -11550,32 +11550,32 @@
   url: https://github.com/realblastex/metro2033redux-coop
   other_urls: []
   kind: mod
-  status: prototype
+  status: alpha
   coop_scope:
     players_visible: 'yes'
-    story: partial
-    enemies: unknown
-    world_state: unknown
-    items: unknown
+    story: 'yes'
+    enemies: 'yes'
+    world_state: 'yes'
+    items: per-player
   players: 2 (two copies on one PC)
-  networking: direct-ip
+  networking: steam-relay
   open_source: 'yes'
-  last_activity: 2026-11
+  last_activity: 2026-12
   qa: automated
-  notes: Prototype for the Steam Next-Gen build (app 286690), not playable, no release, MIT. Revives the engine's own
-    leftover dev multiplayer (ENet on UDP 1000, console server/connect) instead of new netcode. Two copies on one PC - the
-    host turns a running story level into a server, the client joins and loads the host's quick save, the host clones
-    the player through the engine's player spawn event for the joiner. Both players walk their own Artyom and see each
-    other move; shots and damage between players work on an armed level. Host death restarts both from the last
-    checkpoint; a story level change takes the joiner along without a restart (it rejoins the new level in the same
-    game process; carried-over inventory kept). A small message channel inside the engine's ENet link forwards the
-    host's player script actions. Doors and vehicles are not networked; loopback only. scripts/smoke_test.ps1 drives both copies (fake XInput pad, console command lists) and checks 8-10
-    shared-state facts (PASS on three levels). See games/metro-2033-redux.
+  notes: Early test build for the Steam Next-Gen version (app 286690), MIT, no release yet (the zip is built from source).
+    Revives the engine's own leftover multiplayer (ENet) instead of new netcode. A lobby in the game's menu style, Steam
+    invites and Steam's relayed packets, or LAN and a direct address (UDP 1000). The host's game runs the story and sends
+    every script action; both games load in step. Enemies, scenes, doors, shops, falling and pushed things, handcar, trolley,
+    trains and lifts match in both games; each player has their own guns, rounds, mask, filters and money. Monsters and traps
+    grab either player. The partner is back 5 s after a death, a host death takes both back to the checkpoint, and level
+    changes take the partner along. All 27 story levels start and were sampled with both players; none was played through
+    yet. Tested with two copies on one PC, Steam only against a stand-in, not with real accounts. scripts/smoke_test.ps1
+    checks 11-15 shared-state facts. See games/metro-2033-redux.
   sources:
   - https://github.com/realblastex/metro2033redux-coop
   - https://github.com/realblastex/metro2033redux-coop/blob/main/docs/FINDINGS.md
   - https://github.com/tsnest/MetroDeveloper
-  checked: '2026-11-15'
+  checked: '2026-12-25'
   made_with_coop_anything: true
 - game: Metro 2033 Redux
   year: 2014
