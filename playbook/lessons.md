@@ -558,3 +558,65 @@ view shook 20 times a second. On getting up, the commands his PC made before it 
 him down again, online for a whole round trip. Mark the state in a field that is sent (the eye height target, as IW4 does), and
 let the movement code ignore the stance part of a player's commands for a short window after the level changes his stance
 (games/call-of-duty-4).
+
+144. **Tell the player "waiting" only after real waiting.** CoD4's lockstep session drew "Waiting for the other player..." when no
+tick had run for half a second, and at once while a level had not run its first tick. So it stood on both screens at every start
+and reload, and flashed whenever this PC itself took long over one frame. Every run had passed; a person looking at the test
+windows saw it. Count only the time in which this PC drew frames without a tick (cap what one frame can add), wait a full second,
+and give the text a test with a short and a long cut that also counts how often it showed (games/call-of-duty-4).
+
+145. **After adding anything that holds the level, check that your old tests still move.** CoD4's new fitting room stops the level until
+both players have chosen, and it is on by default. The survey of all missions went on passing: every level loaded, no script error,
+every state hash equal, because nothing ran in them. Switch new features off in tests that are not about them, and make a survey
+fail when the level's own clock or scripts did not advance (games/call-of-duty-4).
+
+146. **Before two PCs each load their own save, let them agree on which one.** After a failed mission each of CoD4's PCs loaded the
+last checkpoint it had; had a save failed on one of them, the two would have gone on in different places. Now each PC says which one it
+holds through the lockstep, so both read the same two answers at the same tick, and different answers restart the level on both.
+Guard against the save that cannot be survived too: the same failure at the same level time, within two seconds of the load, means
+restart the level. Without the two seconds, a timer that already runs in the save looks the same, and slow players lose their
+checkpoint (games/call-of-duty-4).
+
+147. **A lockstep hash says that two games differ; keep enough to say where.** CoD4's mod keeps, for the last few hundred ticks, each
+entity's number, type, health and origin and the random seed. At the first differing tick the partner sends a short hash per
+entity, the host compares, and both logs name the entities with their values now and one tick before. Sum the console variables
+the scripts read as well, but beside the state hash, not in it: a setting that differs between the PCs differs at every tick, and
+loading a checkpoint cannot cure it. Name it in the log and reload nothing (games/call-of-duty-4).
+
+148. **Add another way to connect as an address, below your session.** CoD4's mod got Steam by giving each Steam friend an address from a
+range no network uses (240.0.0.0/5) and branching only where a packet is sent or received. The lobby, the session, the save
+transfer and the way back after a broken connection worked over it unchanged. Drop packets from a real network that claim such an
+address, and test with every direct packet blocked: with both ways open the direct one wins and the new one is never used
+(games/call-of-duty-4).
+
+149. **Run the player's very first start before every release.** Test copies are weeks old: they have the mod's settings file, a profile
+and a config. On a game that is not in English, every CoD4 Enhanced release up to 0.1.5-beta failed on the first mission of the very
+first start, because the language was worked out from a default and only then set right. The second start was fine, so no test ever saw
+it; a new copy made for a Linux run did. Take the mod's settings, the profile and the caches out of a copy, start it once, play into
+the first mission, and do it with a game in another language too. Lesson 117 is the same trap in the menus (games/call-of-duty-4).
+
+150. **Look at a player's body from outside, not only through the players' eyes.** In CoD4's Game Over player 2 rode beside the truck, running
+on the spot, in every release: the seat had been chosen from the two players' own views, which looked right, and all hashes and
+distances were equal on both PCs. For each ride, seat and scripted scene put a free camera outside, take a frame, and ask of each body
+where it is and what it does. Measure the seat in the vehicle's own axes, against its sides and the other riders. A body that picks its
+animation from how far it moved must not count what the vehicle moved (games/call-of-duty-4).
+
+151. **Test an option that works "from the next start" with a next start.** Six options of CoD4 Enhanced did nothing in every release up to
+0.1.5-beta. The game creates Direct3D once before it reads the player's config, just to ask for the card's name, and the wrapper DLL
+that reads those options was loaded there, with the defaults. The tests had checked the rows on the options page. Change the option, start
+the game again, and read the value in the second run's log where it is used. If your DLL sets itself up in the first call of an API, find
+out whether the settings have been read by then (games/call-of-duty-4).
+
+152. **MSVC does not know what a `call` in an `__asm` block does to the SSE registers.** Mods that call a game's functions through inline
+assembly can get a float or a copied structure back as rubbish: the compiler kept it in xmm0 to xmm7 over the block, and the game's function
+used them. It shows in Release builds only, and any added log line makes it go away. Clear the eight registers in the block after the call
+(`xorps xmm0, xmm0` and so on): a register the block names is one the compiler no longer relies on. Then look for the rest in the built DLL's
+disassembly: a read of an xmm register after such a call with no write between. CoD4 Enhanced had 26 such places in 1219 calls;
+one of them hid the partner's name and markers. Its script is
+[check_asm_calls.py](https://github.com/stxlvn/cod4_enhanced/blob/v0.1.6-beta/tools/qa/check_asm_calls.py) (games/call-of-duty-4).
+
+153. **A start that fails must not fail for ever.** An option that kills the game before the menu cannot be switched off in the menu. CoD4
+Enhanced (after MW2 Enhanced) writes a small file before the renderer starts and removes it after 120 frames and 5 seconds, or at a normal
+quit. A start that finds the file switches off the options that can do harm, after a second failure in a row the wrapper DLL as well, and the
+main menu names what was switched off. Keep the process id and its start time in the file, so that a second copy of the game that is still
+starting does not count as a failure. Then test that a good start in between changes nothing (games/call-of-duty-4).
