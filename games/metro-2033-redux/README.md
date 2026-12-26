@@ -35,7 +35,7 @@ Steam accounts, two PCs, and a playthrough by two people. There is no release; t
   scripts are not in it, and neither is most of what a creature's body does.
 - A story level has one `player`, linked to no network slot. The host can clone it with the engine's own spawn event, which
   also reaches the other game.
-- The flag that says "multiplayer" also switches rules: 187 functions read it, and many of them play deathmatch.
+- The flag that says "multiplayer" also switches rules: 223 functions read it in 248 places, and many of them play deathmatch.
 - The story lives in graphs of script blocks (triggers, actions, links between them), about 145 of which take the player's
   hands or camera. "The player" in them is always the game's own one.
 - Steam's exe is protected by SteamStub: take an unpacked copy for the analysis. A DLL can still come in as `dinput8.dll` and
@@ -49,7 +49,7 @@ Steam accounts, two PCs, and a playthrough by two people. There is no release; t
 |---|---|---|---|
 | the joiner has no body, and the host crashes when somebody connects | nothing spawns a player in a story level; the engine writes the new slot past the end of its list | the host clones its player through the engine's spawn event; the list is grown first | both have a body and see each other in all 27 levels |
 | levels start at different times, scenes run apart | each game loads for itself and runs its own copy of the scripts | a pause of our own until both have loaded; only the host runs the scripts and sends every action, with its age for those who join late | clocks within 0.3 s of each other, the same scene on both screens |
-| no third gun, dropped guns vanish, shops are free | deathmatch rules behind the multiplayer flag | the single checks read a byte that is always 0; the flag stays set for the network code | guns, slots, rounds and prices as in the story, for both |
+| no third gun, dropped guns vanish, shops are free | deathmatch rules behind the multiplayer flag | every place that reads it was looked at; 39 of the 248 now read a byte that is always 0; the flag stays set for the network code | guns, slots, rounds, prices and the way a player starts and stops as in the story, for both |
 | running monsters are 1.7 m, at worst 14 m off | the engine sends about seven creatures every 66 ms | every 33 ms, up to 1024 bytes | 0.5 m and 160 ms behind in a fight with 41 creatures |
 | more than half of the host's world updates get lost while a script sends a lot | in ENet a reliable packet cancels the unreliable ones queued before it on the same channel, and a lost one holds the others up | the world update gets ENet channel 1, which the engine leaves unused | at 60 ms each way and 2 % loss the joiner's newest state is older than 150 ms for at most 0.1 % of the time, before up to 3 % |
 | the joiner waits 25 s for the world on a line with 120 ms | 4A starts ENet with a round trip of 50 ms, takes a slower line for a jam and throttles down to one packet per round trip | open the throttle and never step it down | 440 KB in 2 s instead of 21 to 25 s, at 2 % loss |
@@ -58,6 +58,7 @@ Steam accounts, two PCs, and a playthrough by two people. There is no release; t
 | monsters pass the joiner by | scripts lock them onto "the player", and the triggers for "somebody is close" wait at the host only | the lock moves to the nearer player, the triggers wait at both, and "the player" of a monster's script is its prey | in four levels nobody passed the nearer player by; a sleeping librarian wakes for the joiner too |
 | the joiner dies in one burst, or chokes where the host breathes | 21 blocks of a player's own scripts run once, when the level starts, before the joiner has a body | the mod runs them for every new body and copies the state of the gas script from the host's | the host's and the joiner's own scripts wait for the same things |
 | doors, wheels, shops and traps work for the host only | the scripts ask whether the user is "the player" | whoever starts such a script owns it: hands, camera and keys run in the owner's game, the rest on the host, and the links between both are sent | the joiner pushes doors open, turns wheels, buys, plants the bomb, and fights free from nosalises, demons, watchmen and traps |
+| gifts, prices and looks of the story count for the host only | "the player" gives, pays, takes and looks in each game for itself | the mod remembers who used, paid or looked: what the story hands out goes to both, what one buys, finds or pays is that player's alone | armory gifts, revolver, flamethrower, filters and money in six levels, shops and beggars paid by the joiner |
 | the joiner loses its things at every death and level change | a new body is a copy of the host's | the host keeps a list of what the joiner carries and gives it to the new body, also from a checkpoint | 20 kinds of things with their counts the same after a respawn, a rejoin, a reload and a level change |
 | who joins late sees lamps shine that are off, and no smoke or dust | no save holds scenery: in single player too it is back in its first state after loading | the host writes what differs from the level's start into the joiner's save | about 4,500 lamps, effects and running sounds in 8 levels the same after a rejoin, one lamp excepted |
 | a knife thrown by one player crashes the other's game | it starts at the thrower's first-person hands, and only a game's own player has a model of them | it leaves the other player's hand as it leaves a soldier's | knives and dynamite from either player and sticky bombs from the joiner end in the same spot and go off within 0.1 s of each other |
@@ -75,11 +76,11 @@ Steam accounts, two PCs, and a playthrough by two people. There is no release; t
   joiner's body in both games, equal places, no errors, the host's tasks on the joiner's map, and with `-Respawn` that shots at the
   other player do nothing and that a killed joiner gets a new body. `-Steam` runs it through the lobby, an invite and the stand-in.
 - `lan_test.exe` and `steam_test.exe` check the LAN list and the Steam layer without the game.
-- 2026-12-26, commit `2aa3557`: all four runs of the smoke test passed (11 of 11 checks by address, 15 of 15 with `-Respawn`, 11 of
-  11 from a chapter save, 11 of 11 with `-Steam`). Then all 27 levels in one session: both games alive to the end, no error line, 0 of
-  402 guns different, 5 of 9,545 lamps different (all five blink, and each was read once), 499 of 536 animated creatures with every bone
-  within 5 cm of the host's, and 4 of 1,275 creatures in a body state that the host's had not had in the last half second. 23 were more
-  than 15 cm off, 21 of them a player's own body, which each game poses for the first-person view.
+- 2026-12-26, commit `257c236`: all four runs of the smoke test passed (11 of 11 checks by address, 15 of 15 with `-Respawn`, 11 of
+  11 from a chapter save, 11 of 11 with `-Steam`). All 27 levels, each with both games alive and no error line: 0 of 422 guns
+  different, 0 of 2,132 things usable in one game only, 4 of 9,545 lamps different (a smoker's lighter and a welder's flame, which
+  flicker), 496 of 533 animated creatures with every bone within 5 cm of the host's, 25 more than 15 cm off, and 5 of 1,275 creatures in
+  a body state that the host's had not had in the last half second.
 - Read-only tools compare the memory of both games, entity by entity: place, motion, body state, bones, guns with their rounds,
   lamps, items. They ran in all 27 levels, reached one after the other by the story's own level changes.
 - Special cases by script: the host dies (in a scene, next to enemies, right after a level change), its game is killed and started
@@ -95,6 +96,7 @@ the co-op menu. Guide: [docs/PLAYING.md](https://github.com/realblastex/metro203
 - Not tested: real Steam accounts, two PCs, more than two players.
 - All 27 levels start and were sampled, none was played from start to end by two people.
 - The story follows the host: a scene that begins when somebody walks into a place waits for the host.
+- A mounted gun seats both players when one of them takes it.
 - No slow motion in co-op.
 - The mod uses fixed addresses of one `metro.exe` and stays off with any other.
 

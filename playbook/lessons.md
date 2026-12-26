@@ -572,9 +572,11 @@ game, not those that were sent (games/metro-2033-redux).
 32 unreliable packets are dropped and one packet per round trip is under way: the joiner waited 25 s for the world. Opening the
 throttle when the peer connects, and never stepping it down, made it 2 s (games/metro-2033-redux).
 
-146. **A multiplayer flag switches the rules too.** In Metro 2033 Redux 187 functions read it, and many play deathmatch: no third gun,
+146. **A multiplayer flag switches the rules too.** In Metro 2033 Redux 223 functions read it, and many play deathmatch: no third gun,
 dropped guns vanish after 10 s, everything in the shops is free. Clearing the flag is no way out, because the network runs only while
-it is set. Point the single checks at a byte that is always 0 instead, one by one, each with a test (games/metro-2033-redux).
+it is set. Point the single checks at a byte that is always 0 instead, one by one, each with a test. List every place that reads the flag
+and judge each once: 25 had turned up one by one in tests, and going through all 248 found 14 more, down to what a monster does while
+it has nobody to hunt (games/metro-2033-redux).
 
 147. **Let a program compare the two games' memory; two screens look alike long before they are.** A read-only tool that walks both
 games' entity tables and compares place, pose, guns with their rounds, lamps and items found what no screenshot had shown in Metro
