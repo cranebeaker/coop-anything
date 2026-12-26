@@ -601,3 +601,9 @@ dice below the first: here the animation graph has its own (games/metro-2033-red
 menu. In a level with 8,000 entities and scripts that ask 170 times a frame it cost the host 1.4 ms in every frame and hitches of
 17 ms. The table was sorted, so halving it made that 0.12 and 1.5 ms. Put timers around the hooks that run every frame and log the mean
 and the worst frame (games/metro-2033-redux).
+
+152. **What single player forgets on loading a save, a late joiner never sees.** The joiner starts from the host's save, and a save leaves
+out what its authors thought unimportant. In Metro 2033 Redux that is all scenery: lamps the host had switched off shone for the
+joiner, and the smoke of a wreck was missing. Where a state is saved it may be the wrong one, "shines right now" instead of "was
+switched on". Compare the memory of both games before the joiner leaves and after it is back, class by class, and write what differs
+from the level's start into the joiner's save only (games/metro-2033-redux).

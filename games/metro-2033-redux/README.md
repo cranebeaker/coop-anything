@@ -6,7 +6,7 @@
 | Versions tested | Steam (app 286690), Next-Gen update, Windows 11 x64. The tests run `metro.exe` without SteamStub, SHA-256 `097df1a2be592e652e5f082bb7ecbcf4043d159034f65d2ec6ed34b7efb96f31`; the file Steam installs is `7c35095f27beab83b31914029eca0da07991bba8630ec12ba97eec43ffc60c38` |
 | Projects | [metro2033redux-coop](https://github.com/realblastex/metro2033redux-coop) (MIT), directory entry "Metro 2033 Redux"; the axp fork of an early version has a directory entry of its own |
 | QA level | automated (smoke test and scripted sessions with two copies, see QA) |
-| Last updated | 2026-12-25 |
+| Last updated | 2026-12-26 |
 
 ## Where things stand
 
@@ -59,6 +59,8 @@ Steam accounts, two PCs, and a playthrough by two people. There is no release; t
 | the joiner dies in one burst, or chokes where the host breathes | 21 blocks of a player's own scripts run once, when the level starts, before the joiner has a body | the mod runs them for every new body and copies the state of the gas script from the host's | the host's and the joiner's own scripts wait for the same things |
 | doors, wheels, shops and traps work for the host only | the scripts ask whether the user is "the player" | whoever starts such a script owns it: hands, camera and keys run in the owner's game, the rest on the host, and the links between both are sent | the joiner pushes doors open, turns wheels, buys, plants the bomb, and fights free from nosalises, demons, watchmen and traps |
 | the joiner loses its things at every death and level change | a new body is a copy of the host's | the host keeps a list of what the joiner carries and gives it to the new body, also from a checkpoint | 20 kinds of things with their counts the same after a respawn, a rejoin, a reload and a level change |
+| who joins late sees lamps shine that are off, and no smoke or dust | no save holds scenery: in single player too it is back in its first state after loading | the host writes what differs from the level's start into the joiner's save | about 4,500 lamps, effects and running sounds in 8 levels the same after a rejoin, one lamp excepted |
+| a knife thrown by one player crashes the other's game | it starts at the thrower's first-person hands, and only a game's own player has a model of them | it leaves the other player's hand as it leaves a soldier's | knives and dynamite from either player and sticky bombs from the joiner end in the same spot and go off within 0.1 s of each other |
 | riders hang a metre behind on trains and lifts | vehicles are not networked, and a place in the world is old by the time it arrives | each game moves its own vehicle by the same inputs; a rider's place is sent relative to it | 0.01 m (median) on handcar, trolley, railcar, train and lifts |
 | the host's death ends the session | loading a save right after hosting crashes | load the main menu's map in between, then the checkpoint, host again; the joiner waits and comes back by itself | seven deaths in a row in the same two processes, about 20 s each |
 | a level change crashes or loses the joiner | the client's own way loads the level without a network | keep the connection, wait for "level ready", then join again in the same process | all 27 levels one after the other in one session |
@@ -73,11 +75,11 @@ Steam accounts, two PCs, and a playthrough by two people. There is no release; t
   joiner's body in both games, equal places, no errors, the host's tasks on the joiner's map, and with `-Respawn` that shots at the
   other player do nothing and that a killed joiner gets a new body. `-Steam` runs it through the lobby, an invite and the stand-in.
 - `lan_test.exe` and `steam_test.exe` check the LAN list and the Steam layer without the game.
-- 2026-12-25, commit `4f3f6b7`: all four runs of the smoke test passed (11 of 11 checks by address, 15 of 15 with `-Respawn`, 11 of
+- 2026-12-26, commit `2aa3557`: all four runs of the smoke test passed (11 of 11 checks by address, 15 of 15 with `-Respawn`, 11 of
   11 from a chapter save, 11 of 11 with `-Steam`). Then all 27 levels in one session: both games alive to the end, no error line, 0 of
-  402 guns and 0 of 9,486 lamps different, 500 of 536 animated creatures with every bone within 5 cm of the host's, and 16 of 1,275
-  creatures in a body state that the host's had not had in the last half second. 24 were more than 15 cm off, 19 of them a player's
-  own body, which each game poses for the first-person view.
+  402 guns different, 5 of 9,545 lamps different (all five blink, and each was read once), 499 of 536 animated creatures with every bone
+  within 5 cm of the host's, and 4 of 1,275 creatures in a body state that the host's had not had in the last half second. 23 were more
+  than 15 cm off, 21 of them a player's own body, which each game poses for the first-person view.
 - Read-only tools compare the memory of both games, entity by entity: place, motion, body state, bones, guns with their rounds,
   lamps, items. They ran in all 27 levels, reached one after the other by the story's own level changes.
 - Special cases by script: the host dies (in a scene, next to enemies, right after a level change), its game is killed and started
