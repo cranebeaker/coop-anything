@@ -637,3 +637,49 @@ texts that the game's publisher has uploaded; ask
 `https://api.steampowered.com/ICommunityService/GetAppRichPresenceLocalization/v1/?appid=<appid>&language=english` whether there are any.
 Give the player a switch for each, and keep test copies away from Discord, or every test run shows on your profile
 (games/metro-2033-redux).
+
+157. **Compare the exes of sister games before you plan a port.** Metro: Last Light Redux looked like a second job as big as the
+first. Without Steam's wrapper its `metro.exe` equals that of Metro 2033 Redux in all seven sections, byte for byte, so every
+address, structure and hook holds, and a port is about levels, names and scenes. On disk the two files differ, because the wrapper
+encrypts the code: two different hashes prove nothing. Unpack both and compare section by section; that takes a few lines of
+Python and a minute (games/metro-2033-redux).
+
+158. **A comparison of two games finds differences, not what is wrong in both.** Tools had compared all 27 levels of Metro 2033
+Redux in thousands of values when two people played for a few minutes and found four faults. Loot went to whoever came first: the
+same in both games, so nothing differed. The other player's hands did nothing: first-person hands exist in one game only, so there
+was nothing to compare them with. The mouse stayed free after Alt-Tab: that can't happen to a bot with a virtual gamepad. Only the
+fourth, people moving out of step, was a difference, and it took a tool that samples both games 60 times a second; the others had
+looked at single moments. Write down what a player sees, touches and gets in the first five minutes, and look at each point on
+film from the other player's side (games/metro-2033-redux).
+
+159. **Let both players press the key at one thing in the same moment.** Between the key and the script that takes hold of its
+user lie one or more frames, and until then the thing still looks free. In Metro 2033 Redux the second player took it over, the
+script waited for an answer from the wrong game, and a mounted gun was dead for both. Now whoever comes first has it for a second.
+The test: 30 rounds at one thing, the two presses 0 to 110 ms apart, and in each round exactly one player has to get it
+(games/metro-2033-redux).
+
+160. **What a mod puts into the game's objects can end up in the game's save.** A save of Metro 2033 Redux holds the links between
+the blocks of every script. While the joiner used something, the mod's own links stood there, and the engine left those out of the
+save. Nothing was wrong to see until the next death: after the checkpoint every door, switch and gun that the joiner had used was
+dead for both. Put the engine's own values back while a save is written, and test each feature as a row: the joiner uses it,
+checkpoint, death, both use it again (games/metro-2033-redux).
+
+161. **A late joiner gets the past in one frame, and the order may turn round.** 4A keeps requests to attach and to detach in two
+queues, and works off all detaches of a frame before its attaches. The host had hung a man on a camera and taken him off two
+seconds later. A joiner got both in one frame and kept him hanging, 10 m from his place. Send a joiner the state instead of the
+history, or let an event remove the opposite one that is still waiting. In the test, join in the middle of a scene and compare
+what hangs on what (games/metro-2033-redux).
+
+162. **Down instead of dead: change the decision, not the hits, and leave the other deaths alone.** In Metro 2033 Redux one
+function decides that a hit was deadly, on the host only. There the player gets 0.01 health and lies down, and belongs to no team,
+so that monsters and soldiers let go by themselves. What kills without a hit stays deadly: bad air, water, pits, and scripts or
+monsters that hold the player's camera, because these go on as if the player were dead. Get everybody up before a checkpoint is
+written, before a level change and before a scene. Test the odd places too: at a mounted gun, on a ladder, both down at once (see
+lesson 140) (games/metro-2033-redux).
+
+163. **Count the level scripts by class, offline, before you mend levels one by one.** The 27 levels of Metro 2033 Redux hold
+159,609 script blocks. Each starts with the CRC32 of its class name, and the names are strings in the exe, so a small reader
+counts them in seconds without the game; check it against one running level. Following the links from every zone that waits for
+"the player" shows what it starts, from the end of a level to a hint. Of 3,347 such zones 1,400 already count either player,
+through a few rules by kind at the one place where the engine asks who has walked in. The rest is a worklist by kind, not by level
+(games/metro-2033-redux).

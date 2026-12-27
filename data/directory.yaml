@@ -11557,27 +11557,59 @@
     enemies: 'yes'
     world_state: 'yes'
     items: per-player
-  players: 2 (two copies on one PC)
+  players: '2'
   networking: steam-relay
   open_source: 'yes'
   last_activity: 2026-12
   qa: automated
-  notes: Early test build for the Steam Next-Gen version (app 286690), MIT, first release v0.1.0 of 2026-12-26 (a zip
-    to extract). Revives the engine's own leftover multiplayer (ENet) instead of new netcode. A lobby in the game's
-    menu style, Steam invites and Steam's relayed packets, or LAN and a direct address (UDP 1000). The host's game
-    runs the story and sends every script action; both games load in step. Enemies and their shots, scenes, doors,
-    shops, falling and pushed things, mounted guns, handcar, trolley, trains and lifts match in both games; each
-    player has their own guns, rounds, mask, filters and money. Monsters and traps grab either player. The partner is
-    back 5 s after a death, a host death takes both back to the checkpoint, and level changes take the partner along.
-    All 27 story levels start and were sampled with both players; none was played through yet. Tested with two copies
-    on one PC, Steam against a stand-in and, as the host only, with one real account. scripts/smoke_test.ps1 checks
-    11-15 shared-state facts. See games/metro-2033-redux.
+  notes: Early build for the Steam Next-Gen version (app 286690), GPL-3.0 or later, release v0.2.1 of 2026-12-27 (a zip
+    to extract). Revives the engine's own leftover multiplayer (ENet) instead of new netcode. A lobby in the game's menu
+    style, Steam invites and Steam's relayed packets, or LAN and a direct address (UDP 1000). The host's game runs the
+    story and sends every script action; both games load in step. Enemies and their shots, scenes, doors, shops, falling
+    and pushed things, mounted guns, handcar, trolley, trains and lifts match in both games; each player has their own
+    guns, rounds, mask, filters, money and loot. Monsters and traps grab either player. When one dies, both go back to
+    the last checkpoint; if the host picks REVIVE, that player goes down instead and can be helped up. Two people played
+    v0.1.0 over Steam for a few minutes; all else was tested with two copies on one PC and a stand-in for Steam. All 27
+    story levels start and were sampled with both players, a script played six of them to their end, nobody has played
+    the whole story. scripts/smoke_test.ps1 checks 11 to 17 shared-state facts. See games/metro-2033-redux.
   sources:
   - https://github.com/realblastex/metro2033redux-coop
+  - https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.2.1
   - https://github.com/realblastex/metro2033redux-coop/blob/main/docs/FINDINGS.md
   - https://github.com/tsnest/MetroDeveloper
-  checked: '2026-12-26'
+  checked: '2026-12-27'
   made_with_coop_anything: true
+- game: Metro 2033 Redux
+  year: 2014
+  engine: 4A Engine
+  project: metronet
+  url: https://github.com/int3re/METRO-2033-REDUX-COOP
+  other_urls: []
+  kind: mod
+  status: alpha
+  coop_scope:
+    players_visible: 'yes'
+    story: partial
+    enemies: 'yes'
+    world_state: 'yes'
+    items: per-player
+  players: 2-3
+  networking: steam-relay
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: none
+  notes: For the GOG version only, MIT, release 0.5.6 of 2026-12-08, called a trial build by its author. Turns on the
+    engine's own leftover network mode for the story. A launcher installs it; friends join through Steam (shown as
+    Spacewar), or by IP. The host leads the story; combat, vehicles, doors, levers and wheels are shared, scripted
+    scenes can still diverge. Players take ammunition, medkits and filters each for themselves, a dead enemy's gun goes
+    to one. A wounded player is helped up by holding the use key; if all are down, the checkpoint is loaded. All of this
+    is what the author reports and was not tested by us, also the tests (two PCs over Steam in the prologue, joining at
+    the start of all 27 levels with copies on one PC). A whole campaign and three PCs are open. Its test scripts are in
+    tools/lab.
+  sources:
+  - https://github.com/int3re/METRO-2033-REDUX-COOP/blob/main/README.en.md
+  - https://github.com/int3re/METRO-2033-REDUX-COOP/releases/tag/v0.5.6
+  checked: '2026-12-27'
 - game: Metro 2033 Redux
   year: 2014
   engine: 4A Engine
