@@ -108,10 +108,10 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
   of 2,136 things usable in one game only, 4 of 9,545 lamps different (two parts of a welder's flame, which flickers, and two lamps), 532
   of 546 animated creatures with every bone within 5 cm of the host's, 8 more than 15 cm off, and 9 of 1,275 creatures in a body state
   that the host's had not had in the last half second.
-- REVIVE and the fix for two presses in one moment came after that (`256ebd1`) and were tested one by one, see the table. The smoke test
-  with `-Revive` passed 15 of 17 checks. The other two compare the players' places, and their log lines were 3 s apart, probably
-  while a scene moved both players; that was not looked into further. **The release `v0.2.1` itself has not been through the smoke tests and the walk
-  yet**; from `256ebd1` it differs in comments, two texts and the version number.
+- 2026-12-28, the release `v0.2.1` (`948d1b0`), with REVIVE and the fix for two presses in one moment: all four runs passed again (17 of
+  17 checks with `-Revive`, 15 of 15 with `-Death`, 11 of 11 from a chapter save and with `-Steam`). All 27 levels, both games alive and
+  no error line: 0 of 426 guns and 2 of 9,545 lamps different, 527 of 552 animated creatures with every bone within 5 cm of the
+  host's, 8 more than 15 cm off, and 3 of 1,277 creatures in a body state that the host's had not had in the last half second.
 - A script that follows the story with both players has played all 27 levels, up to 9 minutes each and six of them to their end.
 - Read-only tools compare the memory of both games, entity by entity: place, motion, body state, bones, guns with their rounds,
   lamps, items. They ran in all 27 levels, reached one after the other by the story's own level changes.
@@ -137,6 +137,6 @@ into the game folder and start the game from Steam. Both need the same version. 
 
 ## Next steps
 
-The whole test round with the release, then a longer session of two people and a playthrough, level by level. After that the zones that
-hear the host only: one rule for each kind (ends of levels, rides, scenes, walls, checkpoints, enemies, people) at the one place where
-the engine asks who has walked in. What was not measured yet is listed in section 14 of the project's FINDINGS.
+A longer session of two people and a playthrough, level by level. The zones that hear the host only are in work on `main`, not
+released yet: one rule for each kind (ends of levels, rides, scenes, walls, checkpoints, enemies, people) at the one place where the
+engine asks who has walked in. What was not measured yet is listed in section 14 of the project's FINDINGS.
