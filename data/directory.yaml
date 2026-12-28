@@ -8979,6 +8979,34 @@
   - https://github.com/hogsy/jaded
   checked: '2026-11-06'
   made_with_coop_anything: false
+- game: Tony Hawk's American Wasteland
+  year: 2005
+  engine: Neversoft engine
+  project: thaw-coop
+  url: https://github.com/LeftGamer1/thaw-coop
+  other_urls: []
+  kind: mod
+  status: prototype
+  coop_scope:
+    players_visible: 'yes'
+    story: partial
+    enemies: unknown
+    world_state: partial
+    items: unknown
+  players: '2'
+  networking: direct-ip
+  open_source: 'no'
+  last_activity: 2026-12
+  qa: none
+  notes: No release, and the source is not uploaded to the repo yet. Story Mode for two (a dinput8.dll proxy), for the
+    plain PC game and for reTHAWed 5.0.5.2. The friend joins the host's story and gets its progress, and a goal is won
+    once both have done it. Run only as two copies on one PC, with goals won by script command; no two-PC session or
+    mission played through. Write-up in games/tony-hawks-american-wasteland.
+  sources:
+  - https://github.com/LeftGamer1/thaw-coop
+  - https://github.com/cranebeaker/coop-anything/tree/main/games/tony-hawks-american-wasteland
+  checked: '2026-12-29'
+  made_with_coop_anything: true
 - game: Tony Hawk's Underground 2
   year: 2004
   engine: Neversoft engine
