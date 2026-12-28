@@ -4,15 +4,16 @@
 |---|---|
 | Engine | Neversoft engine (the THUG2 lineage), QB (QScript) bytecode scripts in `.pak` / `.pab` archives |
 | Versions tested | PC 1.01, no-CD `THAW.exe` SHA-256 `32c15de0a0f88b667128fece494395d69220d7c9ed5c2beba20dbf99e8528a8e`; the same game with reTHAWed 5.0.5.2 |
-| Projects | [thaw-coop](https://github.com/LeftGamer1/thaw-coop) (story co-op, this write-up; the source is not uploaded there yet) |
-| QA level | none (scripted runs of two copies on one PC, results read by hand; nobody has played it yet) |
+| Projects | [thaw-coop](https://github.com/LeftGamer1/thaw-coop) (story co-op, this write-up) |
+| QA level | automated (scripted runs of two copies on one PC with PASS/FAIL checks; no two-PC session yet) |
 | Last updated | 2026-12-29 |
 
 ## Where things stand
 
-Not playable for others yet: there is no release and the source is not published. A working prototype runs on two
-copies of the game on one PC. The host opens their own story, the friend joins from the main menu, both see each other
-skate in the first level, and a goal is won once both have done it. It works on the plain game and with reTHAWed.
+The source is public, there is no release yet. The host starts or continues a story, the friend joins from the main
+menu or before the host starts, and each picks their own skater in a new story. Goals and scenes start for both, a goal
+is won once both have done it, and both change level together. Name labels, chat, teleport, watching the friend, BMX and
+saving are in. It works on the plain game and with reTHAWed. Tested so far only with two copies on one PC.
 
 ## Existing work
 
@@ -48,28 +49,33 @@ The mod is a `dinput8.dll` proxy (C++17, MinGW i686) with its script compiled in
 | The friend did not get goals the host had just won | They were still in the goal objects, not in the params that are sent | `LevelUnload` is called before sending, as a save does | The same three goals won on both sides |
 | Goals went to whoever was first | Each game wins its own goals | `WinGoal` waits until both players have done the goal | Host, then friend: won on both only after the second |
 | The game froze without the focus | `WM_ACTIVATE` clears a flag and the main loop then blocks in `GetMessage` | In a window the flag stays set | CPU time and log while unfocused and minimised |
+| The host crashed when two scenes started at once | The scene player has no guard, and both scenes make and destroy the same screen element | A scene waits for the one before it | A lost lesson taken again at once: crashes the old build, not the new one |
+| A friend on a BMX had no bike and stood with the arms out | The bike is an object only the rider's game makes, and only one of the two animation packs is in memory | The other game makes a bike too, and both packs are loaded | Pictures from the other screen |
+| The friend crashed on a level change | The old textures were freed while the panel still drew them | The friend takes the level down before the host's change message | Level change test, both versions |
 | Two copies on one PC hit the "disc error" screen | The file thread's events are named, so the copies wake each other's reads | Test copies make them nameless | No more error 996 in the later runs |
 
 ## QA
 
-Scripts (private, not published) start two windowed copies with their own save folders on one PC, drive them through a
-command file and print the log lines and both skaters' positions from each side. The results were read by hand: there are
-no PASS/FAIL asserts, so this is not claimed as `automated`.
+Scripts (private, not published) start two windowed copies with their own save folders on one PC and drive them through
+a command file. They check the log, both skaters' positions from each side, scene state, faults and error windows, and
+print PASS or FAIL. Runs of 2026-12-29 cover, on the plain game and on reTHAWed 5.0.5.2: a new story from the menu,
+continuing one, a goal for both, changing level, saving, BMX, teleport and chat, leaving, and the host's game being
+killed. The table is in [NOTES.md](NOTES.md).
 
-Last runs, 2026-12-29, on the plain game and on reTHAWed 5.0.5.2, in the Hollywood level: host, join, positions agree
-within network delay, one goal needs both players. The goal was won by a script command, not by playing it. A friend with
-plain THAW is refused by a reTHAWed host with a message.
+Goals were won by a script command, not by playing. Not tested: two PCs, real lag, long sessions, a real gamepad.
 
 ## How to play
 
-There is no release yet. Watch [thaw-coop](https://github.com/LeftGamer1/thaw-coop).
+There is no ready-made download yet: build the DLL from [thaw-coop](https://github.com/LeftGamer1/thaw-coop) and follow
+its README.
 
 ## Known issues
 
 - Both players need the same setup: both with reTHAWed or both without it. Later reTHAWed versions are not guaranteed.
-- The friend should not save during co-op: the host's progress may end up in their save.
-- Cutscenes, taking a goal from an NPC, chat, teleport and name labels are not shared or present yet.
+- World objects and traffic are each player's own.
+- Goals picked at random (cash, graffiti) may differ between the players.
+- A story scene sometimes stays on a line for good; a skip gets past it.
 
 ## Next steps
 
-A session on two PCs, a real mission played through, changing levels together, and a safe save for the friend.
+A session on two PCs, missions played by hand, and a first release.
