@@ -1683,7 +1683,7 @@
 - game: Grand Theft Auto III
   year: 2001
   engine: RenderWare
-  project: GTA III Co-op (coop3)
+  project: GTA III Co-op
   url: https://github.com/Arkkis/gta3-coop-asi
   other_urls:
   - https://github.com/Arkkis/gta-coop-core
