@@ -683,3 +683,56 @@ counts them in seconds without the game; check it against one running level. Fol
 "the player" shows what it starts, from the end of a level to a hint. Of 3,347 such zones 1,400 already count either player,
 through a few rules by kind at the one place where the engine asks who has walked in. The rest is a worklist by kind, not by level
 (games/metro-2033-redux).
+
+164. **Decide for each kind of trigger whom the story waits for.** Level scripts of a single-player game know one player. In Metro 2033
+Redux "the player walks into this zone" means five different things for two people: either of them (people speak, enemies wake up, a
+scene begins), both (the way out, a lift, a train), each for themselves (light, colours, slow steps, drops on the visor), whoever
+stands in there (fire, falling rocks, lightning), and now and then the host alone (a script that somebody has to survive). What a
+zone leads to in the script graph tells its kind, so a few rules sorted the 3,347 zones of 27 levels, and 26 are left for the host
+alone. Let the mod log its verdict for every zone and read that list, level by level, before you play them (games/metro-2033-redux).
+
+165. **A wait for the other player has more than one end.** They come. They never come: after 20 seconds the story goes on and brings
+them along. Whoever came first walks away again. The other one stands two steps beside it. One of them opens the menu, and the clock
+has to stand still. The other one leaves the game. Each of these was a bug in Metro 2033 Redux at some time: a way out that somebody
+had stepped into and out of could never be used again, a train left with the partner on the platform, and a wall stayed open for a
+partner who was gone. Write them down as test cases when you write the wait (games/metro-2033-redux).
+
+166. **A script that puts "the player" somewhere can only have one place in mind.** A train with two wagons has a floor in each, and the
+script puts its player on the floor of the wagon they get into. With one of two people in each wagon both were on the floor that came
+last, and one of them fell through the train, in both games. Doors, signals and speech can be told to both games as they happen.
+What holds a body (floor, seat, vehicle, camera) each game has to decide for its own player, from where that one is
+(games/metro-2033-redux).
+
+167. **Look at the single-player game after an evening of co-op.** The Metro 2033 Redux mod had a save of its own for its
+checkpoints. The save that the game writes when a level begins still went to the single-player slot, and the difficulty of the
+co-op game stayed in the options for good. No test had looked, because all tests were about co-op. List what the game writes to disk
+and to its settings in a session, and compare it with the state before (games/metro-2033-redux).
+
+168. **Let the same shot count in single player and in co-op, and compare the numbers.** The trolley ride of Metro 2033 Redux is lost
+when the pursuers' bullets have hit the trolley 40 to 70 times. With two players each bullet counted three times: hits that came out
+of the network's queue skipped the engine's check for weak ones. Shots at the pursuers' vehicles did not count at all, because the
+queue only took hits on creatures and loose things. Neither looks like a bug, only like a hard level, and it took a person who died
+there six times in a row to ask. Read the counters that the level scripts keep, once in each mode, with nobody playing in between
+(games/metro-2033-redux).
+
+169. **"It always comes first" is not an order.** The host of Metro 2033 Redux tells the partner "the lift leaves with you" and
+"come here, into the lift". The second message was sent later but carried out earlier, because script actions waited for the next tick
+on the other side. Every test passed for a day. Over a line that loses packets the two came one tick apart once, and the partner was
+tied to a lift that was 60 metres away and fell out of the world. If one message needs another one to be done first, send it first. To
+test it, build a version that carries both out strictly in the order of their arrival: the rare case then happens every time
+(games/metro-2033-redux).
+
+170. **What a save leaves out has to be missing everywhere in it.** A checkpoint of Metro 2033 Redux must not hold the partner's body, so
+the mod skips that entity while the engine saves. The same file also holds a list of timed calls, and a sound that was still
+waiting for that body was saved as "call this on entity 1B1A". The loader looked the entity up, got nothing and crashed, at every
+load, because a checkpoint is what a death loads. A sound has to wait in just that moment, so hundreds of deaths in tests went well
+first. If you filter an entity out of a save, look for every other list in it that names entities: timers, queues, script
+references. Then make the rare case by hand: put such an entry there, save, load (games/metro-2033-redux).
+
+171. **A player who falls out of the world is alive and moves.** The walk through all 27 levels of Metro 2033 Redux asks
+whether both games run, whether there was an error and whether the partner can move. In one build the partner fell for ever
+from the first second of a level on, and the walk passed, because a falling body moves. Only the comparison with the numbers
+of the walk before showed a player 770 m deep. Write the distance between the players into every summary line, with a loud
+mark for the height. The cause is worth a look as well: the level's script puts both players on a trolley and takes them
+along 50 ms later. A new rule asked who was not on it yet, and it asked the partner's copy, which the network had not moved
+yet. When the game has just moved the players itself, the copies are the last to know (games/metro-2033-redux).

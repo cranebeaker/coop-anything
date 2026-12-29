@@ -6,13 +6,15 @@
 | Versions tested | Steam (app 286690), Next-Gen update, Windows 11 x64. The tests run `metro.exe` without SteamStub, SHA-256 `097df1a2be592e652e5f082bb7ecbcf4043d159034f65d2ec6ed34b7efb96f31`; the file Steam installs is `7c35095f27beab83b31914029eca0da07991bba8630ec12ba97eec43ffc60c38` |
 | Projects | [metro2033redux-coop](https://github.com/realblastex/metro2033redux-coop) (GPL-3.0 or later; MIT up to v0.2.0), directory entry "Metro 2033 Redux"; the axp fork of an early version and [metronet](https://github.com/int3re/METRO-2033-REDUX-COOP), a mod for the GOG version, have directory entries of their own |
 | QA level | automated (smoke test and scripted sessions with two copies, see QA) |
-| Last updated | 2026-12-27 |
+| Last updated | 2026-12-29 |
 
 ## Where things stand
 
 An early build for two players that covers the whole story. Both games load in step, show the same scenes and the same enemies,
-and each player has their own guns, rounds, mask, money and loot. When one dies, both go back to the last checkpoint. If the host
-picks REVIVE, that player goes down instead, and the other one can help them up. It installs as one DLL (`dinput8.dll`) next to
+and each player has their own guns, rounds, mask, money and loot. Either player leads: the story hears whoever comes first, and a
+level ends when both are at its end. When one dies, both go back to the last checkpoint. If the host picks REVIVE, that player goes
+down instead, and the other one can help them up. NEW GAME for two asks for a difficulty and play style, which hold for both, and
+co-op has saves of its own. It installs as one DLL (`dinput8.dll`) next to
 `metro.exe`. A lobby in the style of the game's menu uses Steam invites and Steam's relay, so nobody opens a port; a list of
 games on the local network and a direct address work too.
 
@@ -20,7 +22,7 @@ Two people on two PCs played v0.1.0 over Steam on 2026-12-26, a few minutes of t
 they saw go wrong was changed for v0.2.0: only the first one got the loot, people moved out of step, the other player's hands did
 nothing, and the mouse stayed free after Alt-Tab. Everything else was tested with two copies of the game on one PC, Steam against a
 stand-in for it. Still open: a longer session, and a playthrough by two people. The newest build is
-[v0.2.1](https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.2.1).
+[v0.5.0](https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.5.0).
 
 Discord and Steam show friends what is played, with nothing to set up. The co-op menu switches each of them off.
 
@@ -81,7 +83,8 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
 | riders hang a metre behind on trains and lifts | vehicles are not networked, and a place in the world is old by the time it arrives | each game moves its own vehicle by the same inputs; a rider's place is sent relative to it | 0.01 m (median) on handcar, trolley, railcar, train and lifts |
 | more than half of the soldiers' shots are missing in the joiner's game, and the rest fly elsewhere | a copy's gun makes bursts and pauses of its own, only some of its states pass the order on, and a copy has no enemy to aim at | the copy fires what the host's soldier has fired, at the enemy the host names; what copies hit is not sent back | 483 of 483 shots in one fight, before 39 to 74 %; 1 to 4 degrees apart (median) |
 | trains, lifts and a whole car chase run apart | they are plain motions of scenery, and each game winds them on by its own clock, which every long frame holds up | the host tells the second of each long motion once a second, that of railcars five times; the joiner's game catches up smoothly | 4 to 18 ms over the whole jeep ride; trolleys 0.02 to 0.18 m, before 1 to 1.8 m |
-| a mounted gun seats both players, nobody sees the other one turn or fire it, and the hands hang beside the grips | its script hangs "the player" on it in each game, and the gun is not networked | the script belongs to whoever takes the gun; where it points and every bullet are sent, also for soldiers at such guns, and so are the player's hands | the same aim and the same shots in both games with either player and with soldiers; hands 0 to 3 cm off the grips, up to 10 cm while the gun turns fast |
+| a mounted gun seats both players, nobody sees the other one turn or fire it, and the hands hang beside the grips | its script hangs "the player" on it in each game, and the gun is not networked | the script belongs to whoever takes the gun, and where the story puts both on one gun each game runs it for its own player; where it points and every bullet are sent, also for soldiers at such guns, and so are the player's hands | the same aim and the same shots in both games with either player and with soldiers; hands 0 to 3 cm off the grips, up to 10 cm while the gun turns fast |
+| a ride with a turret is lost in seconds, and shots at the pursuers' vehicles do nothing | hits travel through the network's queue. What comes out skips the engine's check for weak hits, so one bullet also counted for all that the armour hangs on; and the queue took hits on creatures and loose things only | what a hit hands on goes neither through the queue nor past the check, and the queue takes hits on everything | with nobody shooting back the ride is lost after 10 s as in single player, before after 6.7 s; the first vehicle's count of 65 hits is used up in 12 s of the joiner's fire, before it stayed at 60 |
 | both press the use key at one thing in the same moment, and it is dead for both | a script needs a frame or more to get hold of a player, and until then the thing looks free | who comes first has it for a second | 30 rounds at a mounted gun, the presses 0 to 110 ms apart: exactly one got it each time |
 | the other player's arms hang down while they turn a wheel or change a filter | scripts show such work with a first-person model that only the player's own game has | the places of those hands and of every finger joint are sent 30 times a second, and the arms of the body are put there | 3 cm off on average at two wheels and a switchboard, 0 to 8 cm with filter, watch, lighter, map and charger |
 | the joiner's guns change their keys after a death or level change | a new body puts each gun into the first free slot of its kind | the host tells the old slot of each gun and which one was in hand | the same keys after a respawn, a checkpoint and a level change |
@@ -103,16 +106,19 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
   again, nobody comes, and both are back at the checkpoint. `-Steam` runs it through the lobby, an invite and the stand-in.
 - `lan_test.exe`, `steam_test.exe`, `presence_test.exe` and `limbs_test.exe` check the LAN list, the Steam layer, what Discord gets and
   the arms of the other player's body without the game.
-- 2026-12-27, commit `44cc24b`: all four runs of the smoke test passed (11 of 11 checks by address, 15 of 15 with `-Death`, 11 of 11
+- 2026-12-27, commit `f65f609`: all four runs of the smoke test passed (11 of 11 checks by address, 15 of 15 with `-Death`, 11 of 11
   from a chapter save, 11 of 11 with `-Steam`). All 27 levels, each with both games alive and no error line: 0 of 416 guns different, 0
   of 2,136 things usable in one game only, 4 of 9,545 lamps different (two parts of a welder's flame, which flickers, and two lamps), 532
   of 546 animated creatures with every bone within 5 cm of the host's, 8 more than 15 cm off, and 9 of 1,275 creatures in a body state
   that the host's had not had in the last half second.
-- 2026-12-28, the release `v0.2.1` (`948d1b0`), with REVIVE and the fix for two presses in one moment: all four runs passed again (17 of
+- 2026-12-28, the release `v0.2.1` (`bd51b2a`), with REVIVE and the fix for two presses in one moment: all four runs passed again (17 of
   17 checks with `-Revive`, 15 of 15 with `-Death`, 11 of 11 from a chapter save and with `-Steam`). All 27 levels, both games alive and
   no error line: 0 of 426 guns and 2 of 9,545 lamps different, 527 of 552 animated creatures with every bone within 5 cm of the
   host's, 8 more than 15 cm off, and 3 of 1,277 creatures in a body state that the host's had not had in the last half second.
-- A script that follows the story with both players has played all 27 levels, up to 9 minutes each and six of them to their end.
+- 2026-12-29, the release `v0.5.0` (`3bb3abe`), in which either player leads the story: all four runs passed. All 27 levels, both games alive
+  and no error line: 0 of 426 guns and 1 of 9,545 lamps different, 519 of 527 animated creatures with every bone within 5 cm of the host's, and
+  4 of 1,274 creatures in a body state that the host's had not had in the last half second.
+- A script that follows the story with both players has played all 27 levels, eight of them to their real end, the others for 5 to 10 minutes each.
 - Read-only tools compare the memory of both games, entity by entity: place, motion, body state, bones, guns with their rounds,
   lamps, items. They ran in all 27 levels, reached one after the other by the story's own level changes.
 - Special cases by script: the host dies (in a scene, next to enemies, right after a level change), its game is killed and started
@@ -128,15 +134,12 @@ into the game folder and start the game from Steam. Both need the same version. 
 
 - Two people have played it for a few minutes only. More than two players: not tried.
 - Nobody has played the whole story yet. The script mentioned above has six of the 27 levels behind it from start to end.
-- The story follows the host. Of the 3,347 zones in which a script waits for a player to walk in, up to 1,947 hear the host only
-  (counted from the level files; some of these belong to enemies, whom either player wakes).
 - No slow motion in co-op. The other player's night vision goggles, map and lighter are not drawn.
-- REVIVE was not tested during a level change, in a scene, in a seat that can't be left, and over a real Steam connection.
-- `v0.2.1` does not connect to older versions.
+- REVIVE was not tested over a real Steam connection.
+- `v0.5.0` does not connect to older versions.
 - The mod uses fixed addresses of one `metro.exe` and stays off with any other.
 
 ## Next steps
 
-A longer session of two people and a playthrough, level by level. The zones that hear the host only are in work on `main`, not
-released yet: one rule for each kind (ends of levels, rides, scenes, walls, checkpoints, enemies, people) at the one place where the
-engine asks who has walked in. What was not measured yet is listed in section 14 of the project's FINDINGS.
+A longer session of two people and a playthrough, level by level. What was not measured yet is listed in section 14 of the project's
+FINDINGS.
