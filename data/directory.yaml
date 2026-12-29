@@ -1680,6 +1680,42 @@
   - https://www.grandtheftwiki.com/Vice_City_Multiplayer
   - https://www.gamepressure.com/download/grand-theft-auto-vice-city-vice-city-multiplayer-v04-client-mod/zbce12
   checked: '2026-10-16'
+- game: Grand Theft Auto III
+  year: 2001
+  engine: RenderWare
+  project: GTA III Co-op
+  url: https://github.com/Arkkis/gta3-coop-asi
+  other_urls:
+  - https://github.com/Arkkis/gta-coop-core
+  - https://discord.gg/hBREqxz3Sc
+  - https://www.youtube.com/playlist?list=PLXMDRQH3o8mY
+  kind: mod
+  status: playable
+  coop_scope:
+    players_visible: 'yes'
+    story: 'yes'
+    enemies: 'yes'
+    world_state: 'yes'
+    items: partial
+  players: 2 (more is experimental)
+  networking: direct-ip
+  open_source: 'yes'
+  last_activity: 2026-12
+  qa: automated
+  notes: Story co-op as an ASI plugin for the original 1.0 exe (a separate build for the 1.1 exe is experimental; newer
+    releases need a downgrade; both players need the same version and the same other mods). The host runs the story and
+    the save; either player can start missions, and mission checks pass for either player. Shares cutscenes,
+    pedestrians, traffic, police, vehicles, side jobs and one wallet; each player has their own weapons and armour.
+    Join by address or invite code; hosting online opens the router port (UPnP, PCP or NAT-PMP). MIT. The author's
+    scenario suite drives two linked copies of the game on one PC (under Wine); docs/SYNC-III.md lists what it covers
+    and what it does not; its verified list is mostly from early December 2026 builds, not a full rerun on v0.24.0. No
+    full co-op playthrough is written up. More than two players is new in v0.24.0 (2026-12-29). Entry sent by the
+    author.
+  sources:
+  - https://github.com/Arkkis/gta3-coop-asi
+  - https://github.com/Arkkis/gta3-coop-asi/blob/main/docs/SYNC-III.md
+  - https://github.com/Arkkis/gta3-coop-asi/releases/tag/v0.24.0
+  checked: '2026-12-29'
 - game: Dungeon Keeper
   year: 1997
   engine: KeeperFX
