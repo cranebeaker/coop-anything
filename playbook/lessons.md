@@ -735,4 +735,7 @@ from the first second of a level on, and the walk passed, because a falling body
 of the walk before showed a player 770 m deep. Write the distance between the players into every summary line, with a loud
 mark for the height. The cause is worth a look as well: the level's script puts both players on a trolley and takes them
 along 50 ms later. A new rule asked who was not on it yet, and it asked the partner's copy, which the network had not moved
-yet. When the game has just moved the players itself, the copies are the last to know (games/metro-2033-redux).
+yet. When the game has just moved the players itself, the copies are the last to know. Then count only the passes that met
+the bad order: the fall took a partner who was in the level a few milliseconds before the script ran, and three of our first
+five passes with the fix had the other order, in which the broken build passes too. Let the test print the order it met, and
+slow one of the two copies down to get the rare one (games/metro-2033-redux).
