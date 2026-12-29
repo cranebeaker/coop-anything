@@ -1683,7 +1683,7 @@
 - game: 'Grand Theft Auto: Vice City'
   year: 2002
   engine: RenderWare
-  project: Vice City Co-op (coopvc)
+  project: Vice City Co-op
   url: https://github.com/Arkkis/gtavc-coop-asi
   other_urls:
   - https://github.com/Arkkis/gta-coop-core
