@@ -153,7 +153,7 @@ Bugs on the way: see lessons 84 and 85 in [playbook/lessons.md](../../playbook/l
 
 ## How to play
 
-**Own copies:** get the zip from the [releases](https://github.com/Claudingitup/persona-5-royal-coop/releases), the same version
+**Own copies:** get the zip from [its page](https://github.com/Claudingitup/persona-5-royal-coop#install), the same version
 for everybody, unzip it and start `Start P5R Co-op`. The friend clicks JOIN A FRIEND and waits in the main menu. The host clicks
 HOST A GAME, presses F8, picks the friend and loads a save. The friend answers with F5.
 
