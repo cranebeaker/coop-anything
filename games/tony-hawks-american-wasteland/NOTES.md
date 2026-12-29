@@ -66,6 +66,23 @@
   sets the aspect (0x4ED8B0) and the view angle (0x4EDC90). The scripts know 4:3 with 72 degrees and 16:9 with 88.18:
   both are the same height of view, so any other shape follows from it.
 
+- Name over the friend: 2D text placed every frame with `CViewport::TransformToScreenCoord` (0x431210, 640x480). A 3D text
+  element is rescaled by the engine each frame and came out tiny and too high near the camera.
+- Friend's start: once its level runs with no scene, the friend asks the host where it is (`kWhere`/`kHere`) and moves
+  there. Their own start can be in a part of the city that is still closed for the host.
+- reTHAWed's stories: rthw.dll adds the state of all of them (chapter, scenes seen, flags) to what `CSkaterCareer` writes
+  and reads, so the career message already has it. Which story is current is not in there: it is sent along and set with
+  `RTSM_ChooseStory`. The THUG2 story uses `custom_classic`, not `custom_story`.
+- THUG2 chapters: `GotoNextChapter` runs on the host only (the friend's game asks for it) and `loadcurrentchapter` tells
+  the friend when the next chapter is in the same level. A friend who joins during a chapter's opening scene gets the
+  story as it was when the level was launched, so that theirs plays the scene too.
+- Cutscene files: "PlayerObject" copies the model of skater 0 (0x48FD8E). On the friend's side that is the host's skater
+  (a head without a body): the mod puts the local skater's id there. reTHAWed hooks the same call; ours is chained.
+- `Obj_MoveToNode` (0x458D60) does not check that the node exists. Leaving during a chapter's opening scene crashed the
+  friend's game there (3 of 3): the scene's last step moves the skater after the level is unloaded. The mod skips the move.
+- Cutscene sound: the picture follows the clock (vblanks), and Bink's frame number stays within 17 ms of it over 30 s,
+  with one game running and with two. The offset at the start of a scene was not measured.
+
 ## Unknown
 
 - Goals picked at random (cash, graffiti) may differ between the two players: what happens when only one has the goal.
@@ -74,6 +91,8 @@
 - Why the first story scene sometimes stays on a line for good (its voice seems never to finish). Seen a few times while a
   second copy was starting on the same PC; a skip gets past it. Not checked without the mod.
 - What the zone streaming does when the players are in different zones for long.
+- Whether cutscene sound in the THUG2 story is late to the ear (reported by the owner): the numbers show no drift; not
+  compared by ear, nor without the mod.
 
 ## Test log
 
@@ -94,7 +113,14 @@ faults and error windows. Goals were won by a script command, not by playing. Sk
 | Both see the right skater looks | PASS | PASS |
 | Goal scene right after a fall | PASS | PASS |
 | Two scenes at once | PASS | PASS |
+| Name over the friend at 1.5 to 25 m (pictures) | PASS | PASS |
+| Friend starts a level where the host is | PASS | PASS |
+| Host plays alone from the menu, then co-op: the host's skater stays the same (pictures) | PASS | PASS |
+| THUG2 story: from the menu and joined later, cutscenes, a shared goal, next chapter, own story back | - | PASS |
+| THUG2 story: next chapter in the same level (4 to 5), asked for by the friend; the friend leaves during its scene | - | PASS |
+| THUG2 story: the friend's save keeps their own story | - | PASS |
 | Borderless and windowed mode | PASS (earlier build) | not used there |
 
 Not tested: two PCs, real lag, long sessions, missions played by hand from start to end, exclusive full screen, a real
-gamepad (only injected input), player collision, a refused join, the pause menu.
+gamepad (only injected input), player collision, a refused join, the pause menu. Of the THUG2 story only chapters 0, 1, 4
+and 5 were opened, and its closing cutscenes were not checked by picture.
