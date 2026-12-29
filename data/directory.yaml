@@ -9000,7 +9000,7 @@
   qa: automated
   notes: Story Mode for two (a dinput8.dll proxy), for the plain PC game 1.01 and for reTHAWed 5.0.5.2. Each player picks
     their own skater; goals and scenes start for both, and a goal is won once both have done it. Level changes, BMX,
-    chat, teleport and saving work in scripted tests. Source only, no release yet. Tested only as two copies on one PC,
+    chat, teleport and saving work in scripted tests. Alpha release v0.1. Tested only as two copies on one PC,
     with goals won by script command; no two-PC session or mission played by hand. World objects and traffic are each
     player's own. Write-up in games/tony-hawks-american-wasteland.
   sources:

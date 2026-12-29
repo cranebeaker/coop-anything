@@ -10,7 +10,7 @@
 
 ## Where things stand
 
-The source is public, there is no release yet. The host starts or continues a story, the friend joins from the main
+The first release (v0.1, alpha) is out. The host starts or continues a story, the friend joins from the main
 menu or before the host starts, and each picks their own skater in a new story. Goals and scenes start for both, a goal
 is won once both have done it, and both change level together. Name labels, chat, teleport, watching the friend, BMX and
 saving are in. It works on the plain game and with reTHAWed. Tested so far only with two copies on one PC.
@@ -66,8 +66,8 @@ Goals were won by a script command, not by playing. Not tested: two PCs, real la
 
 ## How to play
 
-There is no ready-made download yet: build the DLL from [thaw-coop](https://github.com/LeftGamer1/thaw-coop) and follow
-its README.
+Both players unpack `thaw-coop.zip` from the [releases](https://github.com/LeftGamer1/thaw-coop/releases) into the game
+folder and edit `coop.ini`. The steps and the ports are in the mod's README.
 
 ## Known issues
 
@@ -78,4 +78,4 @@ its README.
 
 ## Next steps
 
-A session on two PCs, missions played by hand, and a first release.
+A session on two PCs and missions played by hand.
