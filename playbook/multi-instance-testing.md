@@ -102,6 +102,12 @@ within `watch_s` seconds together with its exit code, so you notice at once inst
 Also check the image path of each process: a launcher that starts a second copy of the original game from the
 store folder can take the mutex, and then it is not your copy that is in the way.
 
+Named events are a quieter version of the same problem: both copies run, then fail at random. Tony Hawk's American
+Wasteland creates its file thread's events with fixed names (`io_event`, `queue_event`), so one copy's finished read wakes
+the other copy, whose `GetOverlappedResult` returns 996 (`ERROR_IO_INCOMPLETE`), and the game shows its "disc error"
+screen. If two copies crash in file reading in the same millisecond, check the names passed to `CreateEvent` and make them
+null in the test copies ([games/tony-hawks-american-wasteland](../games/tony-hawks-american-wasteland/README.md)).
+
 Ways around it, best first:
 
 1. **Fix it inside the game process.** A mod, plugin or proxy DLL that loads before the game's own start-up code
