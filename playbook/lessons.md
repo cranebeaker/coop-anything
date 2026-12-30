@@ -739,3 +739,25 @@ yet. When the game has just moved the players itself, the copies are the last to
 the bad order: the fall took a partner who was in the level a few milliseconds before the script ran, and three of our first
 five passes with the fix had the other order, in which the broken build passes too. Let the test print the order it met, and
 slow one of the two copies down to get the rare one (games/metro-2033-redux).
+
+172. **A store's overlay can turn a proxy DLL into an endless loop.** Our mod for Metro 2033 Redux comes in as `dinput8.dll` and hands
+`DirectInput8Create` on to Windows. With the game from the Epic Games Store every start ended after five seconds with a full stack.
+Epic's overlay replaces `GetProcAddress` for the whole process, and for this name it gives out a function of its own, which calls the
+one that the game has imported. That is ours, and ours had asked `GetProcAddress` for the one of Windows: the two called each other
+for ever. A proxy should read the address out of the system DLL's export table itself. The overlay is only there when the store's
+launcher is installed, so a test on a clean machine does not find it (games/metro-2033-redux).
+
+173. **Compare the exes of two stores before you say "Steam only".** Section by section, Epic's `metro.exe` is the one of Steam without
+its DRM, so every fixed address holds, and the mod needed one more accepted image size. What differs is around the game: where the saves
+are (cloud or plain files, here with a checksum behind them), who knows the player's name, and that there are no lobbies. Look for
+every call of the store's API in your own code: each one needs an answer for the player who does not have that store
+(games/metro-2033-redux).
+
+174. **Test with a player who has nothing.** All our test copies of Metro 2033 Redux had an old single-player save. A copy with co-op
+saves only could not load one of them: the engine drops the load command as long as it knows of no save of its own. Everybody who
+bought the game to play it together would have met that on the second evening, and no test had. Keep one test profile that is empty,
+and begin with what such a player does first: new game, quit, start again, go on (games/metro-2033-redux).
+
+175. **A check must not find its own error message.** Our helper waits for a line in the log and prints it, or else "TIMEOUT waiting
+for /that line/". A new test searched this output for the line, and so it passed when nothing had happened. Break the thing on purpose
+once and see the check fail before you believe that it passes (games/metro-2033-redux).

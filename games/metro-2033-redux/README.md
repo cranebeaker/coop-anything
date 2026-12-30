@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | Engine | 4A Engine |
-| Versions tested | Steam (app 286690), Next-Gen update, Windows 11 x64. The tests run `metro.exe` without SteamStub, SHA-256 `097df1a2be592e652e5f082bb7ecbcf4043d159034f65d2ec6ed34b7efb96f31`; the file Steam installs is `7c35095f27beab83b31914029eca0da07991bba8630ec12ba97eec43ffc60c38` |
+| Versions tested | Steam (app 286690) and Epic Games Store, Next-Gen update, Windows 11 x64. The tests run `metro.exe` without SteamStub, SHA-256 `097df1a2be592e652e5f082bb7ecbcf4043d159034f65d2ec6ed34b7efb96f31`; the file Steam installs is `7c35095f27beab83b31914029eca0da07991bba8630ec12ba97eec43ffc60c38`, Epic's is `506e96bef28d0f8f64e682ae0a7d64d8c7164e367154fc5ad4c8cc02871b8cf7` |
 | Projects | [metro2033redux-coop](https://github.com/realblastex/metro2033redux-coop) (GPL-3.0 or later; MIT up to v0.2.0), directory entry "Metro 2033 Redux"; the axp fork of an early version and [metronet](https://github.com/int3re/METRO-2033-REDUX-COOP), a mod for the GOG version, have directory entries of their own |
 | QA level | automated (smoke test and scripted sessions with two copies, see QA) |
-| Last updated | 2026-12-29 |
+| Last updated | 2026-12-30 |
 
 ## Where things stand
 
@@ -16,13 +16,14 @@ level ends when both are at its end. When one dies, both go back to the last che
 down instead, and the other one can help them up. NEW GAME for two asks for a difficulty and play style, which hold for both, and
 co-op has saves of its own. It installs as one DLL (`dinput8.dll`) next to
 `metro.exe`. A lobby in the style of the game's menu uses Steam invites and Steam's relay, so nobody opens a port; a list of
-games on the local network and a direct address work too.
+games on the local network and a direct address work too. Those two are the way for the game from Epic Games, also together with a
+friend who has it on Steam. GOG's version may work, but there is no support for it: we have no copy, and nobody has tried it.
 
 Two people on two PCs played v0.1.0 over Steam on 2026-12-26, a few minutes of the prologue. Invite, join and loading worked. What
 they saw go wrong was changed for v0.2.0: only the first one got the loot, people moved out of step, the other player's hands did
 nothing, and the mouse stayed free after Alt-Tab. Everything else was tested with two copies of the game on one PC, Steam against a
 stand-in for it. Still open: a longer session, and a playthrough by two people. The newest build is
-[v0.5.0](https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.5.0).
+[v0.5.1](https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.5.1).
 
 Discord and Steam show friends what is played, with nothing to set up. The co-op menu switches each of them off.
 
@@ -30,7 +31,7 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
 
 - [metronet](https://github.com/int3re/METRO-2033-REDUX-COOP) (MIT, 0.5.6 of 2026-12-08): a co-op mod for the GOG version, for two or
   three players, on the same leftover netcode. It credits our early prototype. Its author reports a session of the prologue over Steam.
-  It does not support the Steam version, and ours runs on nothing else. We have read its pages, not tried it.
+  It does not support the Steam version. Ours runs on Steam's and Epic's, and was never tried on GOG's. We have read its pages, not tried it.
 - No further co-op campaign mod was found (see the "Metro 2033" gap entry: Metro: Terminus archived, Metro 2033 H Hour dead).
 - [MetroDeveloper](https://github.com/tsnest/MetroDeveloper): developer tools for Redux with a `multiplayer_fix` for the
   engine's leftover multiplayer. It predates the Next-Gen update and disables itself there, but its notes pointed at the
@@ -57,6 +58,9 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
   none of it was run).
 - Steam's exe is protected by SteamStub: take an unpacked copy for the analysis. A DLL can still come in as `dinput8.dll` and
   wait until the code is decrypted.
+- The Epic Games Store sells the same program without SteamStub: every other section of its `metro.exe` and all data files are equal byte
+  for byte. The exe picks its store (Steam, Epic, GOG's Galaxy) at the start by the DLL that it finds (derived). Outside Steam the saves are
+  plain files in `Documents\4A Games\Metro 2033`: what Steam's cloud holds, with a CRC-32 behind it.
 - Addresses and structures, labelled verified, derived or unknown:
   [docs/FINDINGS.md](https://github.com/realblastex/metro2033redux-coop/blob/main/docs/FINDINGS.md).
 
@@ -118,6 +122,12 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
 - 2026-12-29, the release `v0.5.0` (`3bb3abe`), in which either player leads the story: all four runs passed. All 27 levels, both games alive
   and no error line: 0 of 426 guns and 1 of 9,545 lamps different, 519 of 527 animated creatures with every bone within 5 cm of the host's, and
   4 of 1,274 creatures in a body state that the host's had not had in the last half second.
+- 2026-12-30, the release `v0.5.1` (`2510645`), a hotfix: all four runs passed. All 27 levels, both games
+  alive and no error line: 0 of 426 guns and 5 of 9,545 lamps different (ones that flicker), 522 of 530 animated creatures with every bone
+  within 5 cm of the host's, and 4 of 1,275 creatures in a body state that the host's had not had in the last half second. It also plays
+  together with `v0.5.0`, whichever of the two hosts.
+  Epic's program, in a copy of the game, hosted and joined together with a copy of Steam's version: 15 of 15 checks with `-Death`, NEW GAME and LAST
+  CHECKPOINT from the menu, a level change and a death. Not tested: a start by Epic's own launcher, and two copies of Epic's version.
 - A script that follows the story with both players has played all 27 levels, eight of them to their real end, the others for 5 to 10 minutes each.
 - Read-only tools compare the memory of both games, entity by entity: place, motion, body state, bones, guns with their rounds,
   lamps, items. They ran in all 27 levels, reached one after the other by the story's own level changes.
@@ -127,7 +137,7 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
 ## How to play
 
 Both players download the zip from the [release](https://github.com/realblastex/metro2033redux-coop/releases/latest), extract it
-into the game folder and start the game from Steam. Both need the same version. F7 opens the co-op menu. Guide:
+into the game folder and start the game as always. Both need the same version. F7 opens the co-op menu. Guide:
 [docs/PLAYING.md](https://github.com/realblastex/metro2033redux-coop/blob/main/docs/PLAYING.md).
 
 ## Known issues
@@ -136,7 +146,8 @@ into the game folder and start the game from Steam. Both need the same version. 
 - Nobody has played the whole story yet. The script mentioned above has six of the 27 levels behind it from start to end.
 - No slow motion in co-op. The other player's night vision goggles, map and lighter are not drawn.
 - REVIVE was not tested over a real Steam connection.
-- `v0.5.0` does not connect to older versions.
+- `v0.5.0` and `v0.5.1` do not connect to older versions.
+- Lobbies and invites need the game from Steam on both PCs. The game from Epic Games plays over the local network or by address.
 - The mod uses fixed addresses of one `metro.exe` and stays off with any other.
 
 ## Next steps
