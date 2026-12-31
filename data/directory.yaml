@@ -11562,7 +11562,7 @@
   open_source: 'yes'
   last_activity: 2026-12
   qa: automated
-  notes: Early build for the Next-Gen version from Steam (app 286690), Epic Games or GOG, GPL-3.0 or later, release v0.6.0 of
+  notes: Early build for the Next-Gen version from Steam (app 286690), Epic Games or GOG, GPL-3.0 or later, release v0.6.1 of
     2026-12-31 (a zip to extract). Revives the engine's own leftover multiplayer (ENet) instead of new netcode. A lobby in
     the game's menu style, Steam invites and Steam's relayed packets, or LAN and a direct address (UDP 1000), which is the
     way for the other two stores. Text chat. The host's game runs the story and sends every script action; all games load
@@ -11576,7 +11576,7 @@
     their end, nobody has played the whole story. scripts/smoke_test.ps1 checks 11 to 17 shared-state facts. See games/metro-2033-redux.
   sources:
   - https://github.com/realblastex/metro2033redux-coop
-  - https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.6.0
+  - https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.6.1
   - https://github.com/realblastex/metro2033redux-coop/blob/main/docs/FINDINGS.md
   - https://github.com/tsnest/MetroDeveloper
   checked: '2026-12-31'

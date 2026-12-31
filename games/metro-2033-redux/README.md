@@ -24,7 +24,7 @@ prologue to the exhibition on 2026-12-30 (a test build, v0.5.5), without an erro
 fixed since: loot for the first one only, people out of step, hands that stood in the air at wheels and doors, places where nobody
 could crouch. Everything else was tested with two and three copies of the game on one PC, Steam against a stand-in for it. Still open:
 three people on three PCs, and a playthrough. The newest build is
-[v0.6.0](https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.6.0).
+[v0.6.1](https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.6.1).
 
 Discord and Epic Games show friends what is played, with nothing to set up. Steam's friends list takes such a line only from a game's
 publisher; the text stands under "View game info" there. The co-op menu switches each of them off.
@@ -146,6 +146,10 @@ Windows and other programs, which the game swallows.
   and the whole round ran again.
   The versions of Epic Games and GOG, in copies of the game, as host, as guest and for a new player, together with a copy of
   Steam's. Not tested: three people on three PCs, and GOG's version with GOG's own library.
+- 2026-12-31, the release `v0.6.1` (`93d9f5f`), which mends what four reviewers found in `v0.6.0` after it was out: all four runs passed. All 27
+  levels with two players, both games alive and no error line: 0 of 446 guns and 1 of 9,545 lamps different, 521 of 528 animated creatures
+  within 5 cm, 9 of 1,274 in another body state. Three copies, two in a lobby and the third joined through the PC's own network
+  address; a third game that hangs while a level loads; a friend who leaves the lobby after the start; together with `v0.6.0`.
 - A script that follows the story with both players has played all 27 levels, eight of them to their real end, the others for 5 to 10 minutes each.
 - Read-only tools compare the memory of both games, entity by entity: place, motion, body state, bones, guns with their rounds,
   lamps, items. They ran in all 27 levels, reached one after the other by the story's own level changes.
@@ -166,11 +170,10 @@ into the game folder and start the game as always. All need the same version. F7
 - The other player's head hung down on a picture of the real session. The cause is not known, it never came again; the log notes it.
 - No slow motion in co-op. The other player's night vision goggles, map and lighter are not drawn.
 - REVIVE was not tested over a real Steam connection.
-- `v0.6.0` does not connect to older versions.
-- Lobbies and invites need the game from Steam. The game from Epic Games or GOG plays over the local network or by address, and then
-  all players do: with `v0.6.0` nobody on another PC can join by address a game that was started from a Steam lobby. (Our tests had all
-  copies on one PC and could not see it, lesson 184.)
-- With `v0.6.0` and older versions the other player's lamp gets dark on your screen after about a quarter of an hour and stays so.
+- `v0.6.0` and `v0.6.1` connect to each other, not to older versions.
+- Lobbies and invites need the game from Steam. The game from Epic Games or GOG plays over the local network or by address. When two of
+  three are in a Steam lobby, the third joins by address once the level runs. The host needs `v0.6.1` for that: in `v0.6.0` nobody on another
+  PC got in, and our tests, with all copies on one PC, could not see it (lesson 184).
 - The mod uses fixed addresses of one `metro.exe` and stays off with any other.
 
 ## Next steps
