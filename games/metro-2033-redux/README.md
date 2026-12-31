@@ -167,7 +167,10 @@ into the game folder and start the game as always. All need the same version. F7
 - No slow motion in co-op. The other player's night vision goggles, map and lighter are not drawn.
 - REVIVE was not tested over a real Steam connection.
 - `v0.6.0` does not connect to older versions.
-- Lobbies and invites need the game from Steam. The game from Epic Games or GOG plays over the local network or by address.
+- Lobbies and invites need the game from Steam. The game from Epic Games or GOG plays over the local network or by address, and then
+  all players do: with `v0.6.0` nobody on another PC can join by address a game that was started from a Steam lobby. (Our tests had all
+  copies on one PC and could not see it, lesson 184.)
+- With `v0.6.0` and older versions the other player's lamp gets dark on your screen after about a quarter of an hour and stays so.
 - The mod uses fixed addresses of one `metro.exe` and stays off with any other.
 
 ## Next steps

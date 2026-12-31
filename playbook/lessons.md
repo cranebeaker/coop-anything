@@ -816,3 +816,15 @@ our own player existed, and two guests who arrive in the same second get their b
 saw the second without any gun for a whole level. Write down why a warning is harmless, or that nobody knows yet, and never drop that
 half. And with three players test guest against guest, with both arriving at once: ours had always come one after the other
 (games/metro-2033-redux).
+
+184. **On one PC, test who can join whom through the PC's own LAN address, not through 127.0.0.1.** Our release promised that a friend
+without Steam can join by address a game that was started from a Steam lobby. The tests had done exactly that, three copies on one PC, and
+passed. But while the host has a lobby it listens on 127.0.0.1 only, so that no firewall asks, and nobody on another PC could ever have
+come in. A reviewer who only read the code found it, after the release. With the PC's own address the same test fails at once. Write down
+for every mix of players on which address the host listens, and ask the system for it, not the code (games/metro-2033-redux).
+
+185. **What a game does to its player every second, it does to the copy of the other player, too.** Both games drained the lamp battery of
+every body, but only one's own player pumps it up again. After a quarter of an hour the partner's lamp was dark on your side for good, and
+the sign "charge it" came up on your screen for their battery. No test had ever kept one body for so long. Make a list of all that falls
+with time (battery, filter, air, oxygen, stamina) and ask for each: who fills it up on the copy? Then set it close to its end by hand
+instead of waiting for it (games/metro-2033-redux).
