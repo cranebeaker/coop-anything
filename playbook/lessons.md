@@ -558,3 +558,273 @@ view shook 20 times a second. On getting up, the commands his PC made before it 
 him down again, online for a whole round trip. Mark the state in a field that is sent (the eye height target, as IW4 does), and
 let the movement code ignore the stance part of a player's commands for a short window after the level changes his stance
 (games/call-of-duty-4).
+
+144. **In ENet, give the engine's unreliable world update a channel of its own.** Within one channel ENet sends reliable data first,
+and the receiver throws away every unreliable packet that was queued before it. In Metro 2033 Redux a script sent 100 events a
+second, and only 12 of the host's 30 world updates arrived, on a line without any loss. With the events sent just before the update 27
+did, but a lost event still held the world up until it had been sent again. A connection usually has more channels than the game
+uses (the last arguments of `enet_host_create` and `enet_host_connect`). On a second one the joiner's newest state was older than
+150 ms for at most 0.1 % of the time instead of up to 3 %, at 60 ms each way and 2 % loss. Count the updates that arrive in the other
+game, not those that were sent (games/metro-2033-redux).
+
+145. **Test revived netcode on a slow line before you trust it.** 4A starts an ENet peer with a round trip of 50 ms where ENet uses
+500. On loopback and LAN nothing shows. At 120 ms every answer looks like a jam, the packet throttle falls to 0 within 0.2 s, 31 of
+32 unreliable packets are dropped and one packet per round trip is under way: the joiner waited 25 s for the world. Opening the
+throttle when the peer connects, and never stepping it down, made it 2 s (games/metro-2033-redux).
+
+146. **A multiplayer flag switches the rules too.** In Metro 2033 Redux 223 functions read it, and many play deathmatch: no third gun,
+dropped guns vanish after 10 s, everything in the shops is free. Clearing the flag is no way out, because the network runs only while
+it is set. Point the single checks at a byte that is always 0 instead, one by one, each with a test. List every place that reads the flag
+and judge each once: 25 had turned up one by one in tests, and going through all 248 found 14 more, down to what a monster does while
+it has nobody to hunt (games/metro-2033-redux).
+
+147. **Let a program compare the two games' memory; two screens look alike long before they are.** A read-only tool that walks both
+games' entity tables and compares place, pose, guns with their rounds, lamps and items found what no screenshot had shown in Metro
+2033 Redux: the joiner's eyes 20 cm too low in one scene, soldiers in cover on one side only, magazines with other counts. Let it
+run in every level, and check the tool itself on a pair that is known to agree (games/metro-2033-redux).
+
+148. **List what the engine does only once, when a level starts, and do it for the joiner too.** A body that comes later has missed it.
+In Metro 2033 Redux 21 script blocks per player run at that moment. Without them the joiner could be killed in one burst where the
+host is held at the brink for three seconds, and choked in air that the host breathed freely. Compare the state of the two bodies'
+own scripts, block by block, right after joining (games/metro-2033-redux).
+
+149. **Count whom the monsters hunt.** A fight looks right on the host's screen while the joiner walks through it untouched. In Metro
+2033 Redux 193 scripts in 18 levels lock their monster onto "the player", "somebody is close" waits at the host's body only, and the
+one a scripted blow hits is looked up once and kept. A read-only tool that prints, for each monster, whom it is after and who was
+nearer showed it at once; after the fix the nearer player was passed by for 0 % of the time (games/metro-2033-redux).
+
+150. **Don't sync random numbers, sync the order of the choices.** Each game picks one of several clips for idling, attacking and
+dying, and 332 functions of 4A draw from the same generator, so its seeds can't be kept equal. Let both games work the choice out from
+what both know: the creature's id, the name or size of the group, and the host's clock in windows of some seconds. Counting the picks
+instead fails, because the two games don't pick equally often (69 % the same, with time windows 90 %). Look for a second pair of
+dice below the first: here the animation graph has its own (games/metro-2033-redux).
+
+151. **Measure what the mod itself costs per frame.** A search for an entity by its id that walks the table from the start is harmless in a
+menu. In a level with 8,000 entities and scripts that ask 170 times a frame it cost the host 1.4 ms in every frame and hitches of
+17 ms. The table was sorted, so halving it made that 0.12 and 1.5 ms. Put timers around the hooks that run every frame and log the mean
+and the worst frame (games/metro-2033-redux).
+
+152. **What single player forgets on loading a save, a late joiner never sees.** The joiner starts from the host's save, and a save leaves
+out what its authors thought unimportant. In Metro 2033 Redux that is all scenery: lamps the host had switched off shone for the
+joiner, and the smoke of a wreck was missing. Where a state is saved it may be the wrong one, "shines right now" instead of "was
+switched on". Compare the memory of both games before the joiner leaves and after it is back, class by class, and write what differs
+from the level's start into the joiner's save only (games/metro-2033-redux).
+
+153. **Count the shots of other people's copies.** An engine that networks creatures sends "he fires", and a copy still shoots as it likes.
+In Metro 2033 Redux a soldier's copy had bursts and pauses of its own, passed the order on in 4 of its 18 states, forgot the last shot
+before a reload and had no enemy to aim at: the joiner saw 39 to 74 % of the shots. One log line per shot in both games, with shooter,
+place and direction, matched by time, showed each cause; now all of them are there. Look at the damage as well: what the copies hit
+counted too, a tenth more for both players (games/metro-2033-redux).
+
+154. **Two games play the same motion at two speeds.** Trains, lifts and whole chases are often plain animations of scenery that nobody
+syncs, and each game winds them on by its own clock. Every long frame holds one of the clocks up: after a minute a hundred things of
+one level were 0.2 to 0.7 s apart, a trolley up to 1.8 m. Send the second of each long motion once a second and let the client catch up a
+little every frame: 4 to 18 ms. Read how the engine fires the events that hang on a motion before you move its second, or some get
+lost (games/metro-2033-redux).
+
+155. **Your PC has a C++ runtime that the player's PC lacks.** A DLL built with today's Visual Studio needs a Visual C++ runtime that is
+[at least as new](https://learn.microsoft.com/en-us/cpp/porting/binary-compat-2015-2017), and Steam installs only what the game asked
+for, for Metro 2033 Redux those of 2010 and 2012 (`SharedDepots` in the game's `appmanifest_<appid>.acf`). It works on every PC that has
+Visual Studio or a recent game, so no test at home finds it. Link the runtime into the DLL (`/MT`, in CMake
+`CMAKE_MSVC_RUNTIME_LIBRARY`), don't call `DisableThreadLibraryCalls` in such a DLL, and look at its imports before you ship: only DLLs of
+Windows itself should be left (games/metro-2033-redux).
+
+156. **Showing friends what you play needs no library and no work for the player.** Discord's app listens on the pipe
+`\\.\pipe\discord-ipc-0` and takes [JSON](https://github.com/discord/discord-rpc/blob/master/documentation/hard-mode.md): about 100
+lines of code and the public id of one application that the mod's owner makes once in Discord's developer portal. On Steam a mod can set
+the text under "View game info" and `steam_player_group`, which puts the players together in the friends list. A line in that list needs
+texts that the game's publisher has uploaded; ask
+`https://api.steampowered.com/ICommunityService/GetAppRichPresenceLocalization/v1/?appid=<appid>&language=english` whether there are any.
+Give the player a switch for each, and keep test copies away from Discord, or every test run shows on your profile
+(games/metro-2033-redux).
+
+157. **Compare the exes of sister games before you plan a port.** Metro: Last Light Redux looked like a second job as big as the
+first. Without Steam's wrapper its `metro.exe` equals that of Metro 2033 Redux in all seven sections, byte for byte, so every
+address, structure and hook holds, and a port is about levels, names and scenes. On disk the two files differ, because the wrapper
+encrypts the code: two different hashes prove nothing. Unpack both and compare section by section; that takes a few lines of
+Python and a minute (games/metro-2033-redux).
+
+158. **A comparison of two games finds differences, not what is wrong in both.** Tools had compared all 27 levels of Metro 2033
+Redux in thousands of values when two people played for a few minutes and found four faults. Loot went to whoever came first: the
+same in both games, so nothing differed. The other player's hands did nothing: first-person hands exist in one game only, so there
+was nothing to compare them with. The mouse stayed free after Alt-Tab: that can't happen to a bot with a virtual gamepad. Only the
+fourth, people moving out of step, was a difference, and it took a tool that samples both games 60 times a second; the others had
+looked at single moments. Write down what a player sees, touches and gets in the first five minutes, and look at each point on
+film from the other player's side (games/metro-2033-redux).
+
+159. **Let both players press the key at one thing in the same moment.** Between the key and the script that takes hold of its
+user lie one or more frames, and until then the thing still looks free. In Metro 2033 Redux the second player took it over, the
+script waited for an answer from the wrong game, and a mounted gun was dead for both. Now whoever comes first has it for a second.
+The test: 30 rounds at one thing, the two presses 0 to 110 ms apart, and in each round exactly one player has to get it
+(games/metro-2033-redux).
+
+160. **What a mod puts into the game's objects can end up in the game's save.** A save of Metro 2033 Redux holds the links between
+the blocks of every script. While the joiner used something, the mod's own links stood there, and the engine left those out of the
+save. Nothing was wrong to see until the next death: after the checkpoint every door, switch and gun that the joiner had used was
+dead for both. Put the engine's own values back while a save is written, and test each feature as a row: the joiner uses it,
+checkpoint, death, both use it again (games/metro-2033-redux).
+
+161. **A late joiner gets the past in one frame, and the order may turn round.** 4A keeps requests to attach and to detach in two
+queues, and works off all detaches of a frame before its attaches. The host had hung a man on a camera and taken him off two
+seconds later. A joiner got both in one frame and kept him hanging, 10 m from his place. Send a joiner the state instead of the
+history, or let an event remove the opposite one that is still waiting. In the test, join in the middle of a scene and compare
+what hangs on what (games/metro-2033-redux).
+
+162. **Down instead of dead: change the decision, not the hits, and leave the other deaths alone.** In Metro 2033 Redux one
+function decides that a hit was deadly, on the host only. There the player gets 0.01 health and lies down, and belongs to no team,
+so that monsters and soldiers let go by themselves. What kills without a hit stays deadly: bad air, water, pits, and scripts or
+monsters that hold the player's camera, because these go on as if the player were dead. Get everybody up before a checkpoint is
+written, before a level change and before a scene. Test the odd places too: at a mounted gun, on a ladder, both down at once (see
+lesson 140) (games/metro-2033-redux).
+
+163. **Count the level scripts by class, offline, before you mend levels one by one.** The 27 levels of Metro 2033 Redux hold
+159,609 script blocks. Each starts with the CRC32 of its class name, and the names are strings in the exe, so a small reader
+counts them in seconds without the game; check it against one running level. Following the links from every zone that waits for
+"the player" shows what it starts, from the end of a level to a hint. Of 3,347 such zones 1,400 already count either player,
+through a few rules by kind at the one place where the engine asks who has walked in. The rest is a worklist by kind, not by level
+(games/metro-2033-redux).
+
+164. **Decide for each kind of trigger whom the story waits for.** Level scripts of a single-player game know one player. In Metro 2033
+Redux "the player walks into this zone" means five different things for two people: either of them (people speak, enemies wake up, a
+scene begins), both (the way out, a lift, a train), each for themselves (light, colours, slow steps, drops on the visor), whoever
+stands in there (fire, falling rocks, lightning), and now and then the host alone (a script that somebody has to survive). What a
+zone leads to in the script graph tells its kind, so a few rules sorted the 3,347 zones of 27 levels, and 26 are left for the host
+alone. Let the mod log its verdict for every zone and read that list, level by level, before you play them (games/metro-2033-redux).
+
+165. **A wait for the other player has more than one end.** They come. They never come: after 20 seconds the story goes on and brings
+them along. Whoever came first walks away again. The other one stands two steps beside it. One of them opens the menu, and the clock
+has to stand still. The other one leaves the game. Each of these was a bug in Metro 2033 Redux at some time: a way out that somebody
+had stepped into and out of could never be used again, a train left with the partner on the platform, and a wall stayed open for a
+partner who was gone. Write them down as test cases when you write the wait (games/metro-2033-redux).
+
+166. **A script that puts "the player" somewhere can only have one place in mind.** A train with two wagons has a floor in each, and the
+script puts its player on the floor of the wagon they get into. With one of two people in each wagon both were on the floor that came
+last, and one of them fell through the train, in both games. Doors, signals and speech can be told to both games as they happen.
+What holds a body (floor, seat, vehicle, camera) each game has to decide for its own player, from where that one is
+(games/metro-2033-redux).
+
+167. **Look at the single-player game after an evening of co-op.** The Metro 2033 Redux mod had a save of its own for its
+checkpoints. The save that the game writes when a level begins still went to the single-player slot, and the difficulty of the
+co-op game stayed in the options for good. No test had looked, because all tests were about co-op. List what the game writes to disk
+and to its settings in a session, and compare it with the state before (games/metro-2033-redux).
+
+168. **Let the same shot count in single player and in co-op, and compare the numbers.** The trolley ride of Metro 2033 Redux is lost
+when the pursuers' bullets have hit the trolley 40 to 70 times. With two players each bullet counted three times: hits that came out
+of the network's queue skipped the engine's check for weak ones. Shots at the pursuers' vehicles did not count at all, because the
+queue only took hits on creatures and loose things. Neither looks like a bug, only like a hard level, and it took a person who died
+there six times in a row to ask. Read the counters that the level scripts keep, once in each mode, with nobody playing in between
+(games/metro-2033-redux).
+
+169. **"It always comes first" is not an order.** The host of Metro 2033 Redux tells the partner "the lift leaves with you" and
+"come here, into the lift". The second message was sent later but carried out earlier, because script actions waited for the next tick
+on the other side. Every test passed for a day. Over a line that loses packets the two came one tick apart once, and the partner was
+tied to a lift that was 60 metres away and fell out of the world. If one message needs another one to be done first, send it first. To
+test it, build a version that carries both out strictly in the order of their arrival: the rare case then happens every time
+(games/metro-2033-redux).
+
+170. **What a save leaves out has to be missing everywhere in it.** A checkpoint of Metro 2033 Redux must not hold the partner's body, so
+the mod skips that entity while the engine saves. The same file also holds a list of timed calls, and a sound that was still
+waiting for that body was saved as "call this on entity 1B1A". The loader looked the entity up, got nothing and crashed, at every
+load, because a checkpoint is what a death loads. A sound has to wait in just that moment, so hundreds of deaths in tests went well
+first. If you filter an entity out of a save, look for every other list in it that names entities: timers, queues, script
+references. Then make the rare case by hand: put such an entry there, save, load (games/metro-2033-redux).
+
+171. **A player who falls out of the world is alive and moves.** The walk through all 27 levels of Metro 2033 Redux asks
+whether both games run, whether there was an error and whether the partner can move. In one build the partner fell for ever
+from the first second of a level on, and the walk passed, because a falling body moves. Only the comparison with the numbers
+of the walk before showed a player 770 m deep. Write the distance between the players into every summary line, with a loud
+mark for the height. The cause is worth a look as well: the level's script puts both players on a trolley and takes them
+along 50 ms later. A new rule asked who was not on it yet, and it asked the partner's copy, which the network had not moved
+yet. When the game has just moved the players itself, the copies are the last to know. Then count only the passes that met
+the bad order: the fall took a partner who was in the level a few milliseconds before the script ran, and three of our first
+five passes with the fix had the other order, in which the broken build passes too. Let the test print the order it met, and
+slow one of the two copies down to get the rare one (games/metro-2033-redux).
+
+172. **A store's overlay can turn a proxy DLL into an endless loop.** Our mod for Metro 2033 Redux comes in as `dinput8.dll` and hands
+`DirectInput8Create` on to Windows. With the game from the Epic Games Store every start ended after five seconds with a full stack.
+Epic's overlay replaces `GetProcAddress` for the whole process, and for this name it gives out a function of its own, which calls the
+one that the game has imported. That is ours, and ours had asked `GetProcAddress` for the one of Windows: the two called each other
+for ever. A proxy should read the address out of the system DLL's export table itself. The overlay is only there when the store's
+launcher is installed, so a test on a clean machine does not find it (games/metro-2033-redux).
+
+173. **Compare the exes of two stores before you say "Steam only".** Section by section, Epic's `metro.exe` is the one of Steam without
+its DRM, so every fixed address holds, and the mod needed one more accepted image size. What differs is around the game: where the saves
+are (cloud or plain files, here with a checksum behind them), who knows the player's name, and that there are no lobbies. Look for
+every call of the store's API in your own code: each one needs an answer for the player who does not have that store
+(games/metro-2033-redux).
+
+174. **Test with a player who has nothing.** All our test copies of Metro 2033 Redux had an old single-player save. A copy with co-op
+saves only could not load one of them: the engine drops the load command as long as it knows of no save of its own. Everybody who
+bought the game to play it together would have met that on the second evening, and no test had. Keep one test profile that is empty,
+and begin with what such a player does first: new game, quit, start again, go on (games/metro-2033-redux).
+
+175. **A check must not find its own error message.** Our helper waits for a line in the log and prints it, or else "TIMEOUT waiting
+for /that line/". A new test searched this output for the line, and so it passed when nothing had happened. Break the thing on purpose
+once and see the check fail before you believe that it passes (games/metro-2033-redux).
+
+176. **Show the other game's world by the sender's clock, not by when a packet came.** 4A's engine gives each state the time it arrived
+at, less half the round trip, and shows what was 50 ms ago. Over Wi-Fi every packet that came unevenly made an uneven step, and
+between two packets bodies ran on by guess. The mod now puts the host's game clock into each packet and moves it into our clock by the
+delay that nearly all of the last 64 packets kept. A walking friend was more than 2 cm off their path 105 to 206 times a minute on a
+good line, now 16 to 41; on a bad one 528 to 949 times, now 48 to 89. The delay grew by 35 ms on the bad line and fell on the good one.
+Three traps: a long frame of your own game looks like a slow line and makes everything late for seconds, so count what your clock
+loses; a pause is not such a loss; and when both games stall at once there is nothing to correct (games/metro-2033-redux).
+
+177. **Two motions that belong together need one clock.** A man pumps the lever of a handcar. In the host's game the script starts his
+motion and the lever's loop in the same frame. In the partner's game each of them starts when its own message arrives, and they stay
+0.25 to 0.38 s apart for the whole ride, another value each time: the hands slipped up to 58 cm along the bar. Both motions had
+passed every test for "in step with the host", because each was close enough alone. Look for loops of things that somebody holds, tell
+them as a pair, and set the thing by the partner's own copy of the person (games/metro-2033-redux).
+
+178. **Let the partner load the next level while the host loads it, and connect afterwards.** The engine tells a client about a level
+change once the host's load is over, so every change cost the partner 5 to 12 s more. What takes the time is reading meshes, textures
+and sounds, and they stay in memory. So the partner's game loads the same level by itself, holds it still behind the loading screen, and
+throws it away when the usual join brings the host's world: 1.7 s from the host's key until both play. The loading itself was the smaller
+part, the ways out took longer: the host leaves meanwhile, crashes, takes four minutes, starts another level; the partner leaves, dies, has a menu
+open; the lobby closes; the news comes together with "I am ready". Write that list first, one test for each
+(games/metro-2033-redux).
+
+179. **A snapshot and a queue of events are two truths.** When a player leaves, the engine queues the order to remove their body. Who
+joins gets the world written at once. While the host's game is held the queue waits, so a player who came straight back found their own
+old body in the new world, the host gave the numbers of its things away again, and the newcomer's game took one of those things for
+itself and crashed. With two players we had removed the body at once, because nobody was left who needed to be told. With three somebody
+is, and the bug was back. Leave out of a snapshot whatever has an order waiting against it. Here the engine had a mark for that, set in
+the same call that queues the order (games/metro-2033-redux).
+
+180. **From two players to three: every "the partner" in the code is a question.** Which one? Any? All? What the state of one guest
+overwrites, what a guest says about themselves and nobody passes on, what is made anew for a late joiner and disturbs the other guest,
+waits that end when the first one is there. We gave each person one number for the whole session, and made each place that said "the
+partner" name one. It paid off for two players as well: two rare bugs (a jam in ENet's send window, a lost packet at a level change)
+showed up with three, and had been in the released version all along (games/metro-2033-redux).
+
+181. **Let several agents review alone, and let them look again after your fixes.** Four agents of two models got the same brief for the same
+diff and could not talk to each other. The first look found eight bugs, three of them named by two reviewers, the others by one:
+what only one of them says is as often right. The second look, at the fixes, found a new bug that a fix had brought in, and all four
+named it. The live tests had passed before both looks, because nobody had thought of testing a level change with the chat open, or a
+pause with a long frame in it. Turn each finding into a test that fails first (games/metro-2033-redux).
+
+182. **A store you have no account for can be played by a stand-in.** The Metro exe picks Steam, Epic or GOG by the library that it finds,
+and asks GOG's `Galaxy64.dll` for eleven functions by name. A stand-in of one small file that answers "nobody is signed in" was
+enough to test new game, saves, level change and joining in a copy of the GOG version. The order of the virtual functions stands in the
+store's public headers. Say in the release what this does not cover: the store's own library, a login, its overlay
+(games/metro-2033-redux).
+
+183. **An open point turns into "known, harmless" when notes are rewritten.** A walk through all levels with three players logged "no copy
+of <thing>, it is not here" in a guest's game. The note said "still to be looked at". Three summaries later it said "on purpose", and
+the next walks passed with it. It was a real loss: the message with the other guest's things had arrived in time, but it waited until
+our own player existed, and two guests who arrive in the same second get their bodies 24 ms apart. In 3 of 10 arrivals the third player
+saw the second without any gun for a whole level. Write down why a warning is harmless, or that nobody knows yet, and never drop that
+half. And with three players test guest against guest, with both arriving at once: ours had always come one after the other
+(games/metro-2033-redux).
+
+184. **On one PC, test who can join whom through the PC's own LAN address, not through 127.0.0.1.** Our release promised that a friend
+without Steam can join by address a game that was started from a Steam lobby. The tests had done exactly that, three copies on one PC, and
+passed. But while the host has a lobby it listens on 127.0.0.1 only, so that no firewall asks, and nobody on another PC could ever have
+come in. A reviewer who only read the code found it, after the release. With the PC's own address the same test fails at once. Write down
+for every mix of players on which address the host listens, and ask the system for it, not the code (games/metro-2033-redux).
+
+185. **What a game does to its player every second, it does to the copy of the other player, too.** Both games drained the lamp battery of
+every body, but only one's own player pumps it up again. After a quarter of an hour the partner's lamp was dark on your side for good, and
+the sign "charge it" came up on your screen for their battery. No test had ever kept one body for so long. Make a list of all that falls
+with time (battery, filter, air, oxygen, stamina) and ask for each: who fills it up on the copy? Then set it close to its end by hand
+instead of waiting for it (games/metro-2033-redux).
