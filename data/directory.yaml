@@ -7700,17 +7700,18 @@
   players: "2-4"
   networking: hosted-relay
   open_source: 'yes'
-  last_activity: 2026-10
+  last_activity: 2026-12
   qa: automated
-  notes: Each player runs the game from their own copy in a browser window; a small Node server overlays the mod as
-    plugins. Players control separate characters who can split up or fight together; world switches are shared by a
-    census built from the game's data. Online play through a Cloudflare quick tunnel and a keyed link, no port
-    forwarding. Optional AI partner. Every release passes a gate of about 50 suites driving two or more real game
-    clients. MIT, made with Claude.
+  notes: Each player runs the game from their own copy in a browser window. On Windows the mod is a single native exe;
+    on Linux and Steam Deck a script runs a small Node server. The game folder is never changed. Players control
+    separate characters who can split up or fight together, and world switches are shared by a census built from the
+    game's data. Friends join with a six-character room code through the mod's own relay, with Cloudflare links as a
+    backup and no port forwarding. Optional AI partner. Every release passes an automated gate (106 suites for 0.2.8),
+    including two- to four-player runs of the real game. MIT, coded by AI tools under the owner's direction.
   sources:
   - https://github.com/glynn568-glitch/fear-and-hunger-together
   - https://phosphopho.itch.io/fear-and-hunger-together
-  checked: '2026-10-20'
+  checked: '2026-12-30'
 - game: 'Call of Duty: Modern Warfare 2'
   year: 2009
   engine: IW 4.0 (Call of Duty)
