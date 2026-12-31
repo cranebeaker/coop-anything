@@ -146,7 +146,7 @@ Windows and other programs, which the game swallows.
   and the whole round ran again.
   The versions of Epic Games and GOG, in copies of the game, as host, as guest and for a new player, together with a copy of
   Steam's. Not tested: three people on three PCs, and GOG's version with GOG's own library.
-- 2026-12-31, the release `v0.6.1` (`93d9f5f`), which mends what four reviewers found in `v0.6.0` after it was out: all four runs passed. All 27
+- 2026-12-31, the release `v0.6.1` (`93d9f5f`), which mends the worst of what four reviewers found in `v0.6.0` after it was out: all four runs passed. All 27
   levels with two players, both games alive and no error line: 0 of 446 guns and 1 of 9,545 lamps different, 521 of 528 animated creatures
   within 5 cm, 9 of 1,274 in another body state. Three copies, two in a lobby and the third joined through the PC's own network
   address; a third game that hangs while a level loads; a friend who leaves the lobby after the start; together with `v0.6.0`.
