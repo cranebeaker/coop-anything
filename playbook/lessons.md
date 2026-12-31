@@ -761,3 +761,58 @@ and begin with what such a player does first: new game, quit, start again, go on
 175. **A check must not find its own error message.** Our helper waits for a line in the log and prints it, or else "TIMEOUT waiting
 for /that line/". A new test searched this output for the line, and so it passed when nothing had happened. Break the thing on purpose
 once and see the check fail before you believe that it passes (games/metro-2033-redux).
+
+176. **Show the other game's world by the sender's clock, not by when a packet came.** 4A's engine gives each state the time it arrived
+at, less half the round trip, and shows what was 50 ms ago. Over Wi-Fi every packet that came unevenly made an uneven step, and
+between two packets bodies ran on by guess. The mod now puts the host's game clock into each packet and moves it into our clock by the
+delay that nearly all of the last 64 packets kept. A walking friend was more than 2 cm off their path 105 to 206 times a minute on a
+good line, now 16 to 41; on a bad one 528 to 949 times, now 48 to 89. The delay grew by 35 ms on the bad line and fell on the good one.
+Three traps: a long frame of your own game looks like a slow line and makes everything late for seconds, so count what your clock
+loses; a pause is not such a loss; and when both games stall at once there is nothing to correct (games/metro-2033-redux).
+
+177. **Two motions that belong together need one clock.** A man pumps the lever of a handcar. In the host's game the script starts his
+motion and the lever's loop in the same frame. In the partner's game each of them starts when its own message arrives, and they stay
+0.25 to 0.38 s apart for the whole ride, another value each time: the hands slipped up to 58 cm along the bar. Both motions had
+passed every test for "in step with the host", because each was close enough alone. Look for loops of things that somebody holds, tell
+them as a pair, and set the thing by the partner's own copy of the person (games/metro-2033-redux).
+
+178. **Let the partner load the next level while the host loads it, and connect afterwards.** The engine tells a client about a level
+change once the host's load is over, so every change cost the partner 5 to 12 s more. What takes the time is reading meshes, textures
+and sounds, and they stay in memory. So the partner's game loads the same level by itself, holds it still behind the loading screen, and
+throws it away when the usual join brings the host's world: 1.7 s from the host's key until both play. The loading itself was the smaller
+part, the ways out took longer: the host leaves meanwhile, crashes, takes four minutes, starts another level; the partner leaves, dies, has a menu
+open; the lobby closes; the news comes together with "I am ready". Write that list first, one test for each
+(games/metro-2033-redux).
+
+179. **A snapshot and a queue of events are two truths.** When a player leaves, the engine queues the order to remove their body. Who
+joins gets the world written at once. While the host's game is held the queue waits, so a player who came straight back found their own
+old body in the new world, the host gave the numbers of its things away again, and the newcomer's game took one of those things for
+itself and crashed. With two players we had removed the body at once, because nobody was left who needed to be told. With three somebody
+is, and the bug was back. Leave out of a snapshot whatever has an order waiting against it. Here the engine had a mark for that, set in
+the same call that queues the order (games/metro-2033-redux).
+
+180. **From two players to three: every "the partner" in the code is a question.** Which one? Any? All? What the state of one guest
+overwrites, what a guest says about themselves and nobody passes on, what is made anew for a late joiner and disturbs the other guest,
+waits that end when the first one is there. We gave each person one number for the whole session, and made each place that said "the
+partner" name one. It paid off for two players as well: two rare bugs (a jam in ENet's send window, a lost packet at a level change)
+showed up with three, and had been in the released version all along (games/metro-2033-redux).
+
+181. **Let several agents review alone, and let them look again after your fixes.** Four agents of two models got the same brief for the same
+diff and could not talk to each other. The first look found eight bugs, three of them named by two reviewers, the others by one:
+what only one of them says is as often right. The second look, at the fixes, found a new bug that a fix had brought in, and all four
+named it. The live tests had passed before both looks, because nobody had thought of testing a level change with the chat open, or a
+pause with a long frame in it. Turn each finding into a test that fails first (games/metro-2033-redux).
+
+182. **A store you have no account for can be played by a stand-in.** The Metro exe picks Steam, Epic or GOG by the library that it finds,
+and asks GOG's `Galaxy64.dll` for eleven functions by name. A stand-in of one small file that answers "nobody is signed in" was
+enough to test new game, saves, level change and joining in a copy of the GOG version. The order of the virtual functions stands in the
+store's public headers. Say in the release what this does not cover: the store's own library, a login, its overlay
+(games/metro-2033-redux).
+
+183. **An open point turns into "known, harmless" when notes are rewritten.** A walk through all levels with three players logged "no copy
+of <thing>, it is not here" in a guest's game. The note said "still to be looked at". Three summaries later it said "on purpose", and
+the next walks passed with it. It was a real loss: the message with the other guest's things had arrived in time, but it waited until
+our own player existed, and two guests who arrive in the same second get their bodies 24 ms apart. In 3 of 10 arrivals the third player
+saw the second without any gun for a whole level. Write down why a warning is harmless, or that nobody knows yet, and never drop that
+half. And with three players test guest against guest, with both arriving at once: ours had always come one after the other
+(games/metro-2033-redux).

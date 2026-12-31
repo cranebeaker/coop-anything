@@ -3,35 +3,40 @@
 | | |
 |---|---|
 | Engine | 4A Engine |
-| Versions tested | Steam (app 286690) and Epic Games Store, Next-Gen update, Windows 11 x64. The tests run `metro.exe` without SteamStub, SHA-256 `097df1a2be592e652e5f082bb7ecbcf4043d159034f65d2ec6ed34b7efb96f31`; the file Steam installs is `7c35095f27beab83b31914029eca0da07991bba8630ec12ba97eec43ffc60c38`, Epic's is `506e96bef28d0f8f64e682ae0a7d64d8c7164e367154fc5ad4c8cc02871b8cf7` |
+| Versions tested | Steam (app 286690), Epic Games Store and GOG (with a stand-in for GOG's own library), Next-Gen update, Windows 11 x64. The tests run `metro.exe` without SteamStub, SHA-256 `097df1a2be592e652e5f082bb7ecbcf4043d159034f65d2ec6ed34b7efb96f31`; the file Steam installs is `7c35095f27beab83b31914029eca0da07991bba8630ec12ba97eec43ffc60c38`, Epic's and GOG's is `506e96bef28d0f8f64e682ae0a7d64d8c7164e367154fc5ad4c8cc02871b8cf7` |
 | Projects | [metro2033redux-coop](https://github.com/realblastex/metro2033redux-coop) (GPL-3.0 or later; MIT up to v0.2.0), directory entry "Metro 2033 Redux"; the axp fork of an early version and [metronet](https://github.com/int3re/METRO-2033-REDUX-COOP), a mod for the GOG version, have directory entries of their own |
-| QA level | automated (smoke test and scripted sessions with two copies, see QA) |
-| Last updated | 2026-12-30 |
+| QA level | automated (smoke test and scripted sessions with two and three copies, see QA) |
+| Last updated | 2026-12-31 |
 
 ## Where things stand
 
-An early build for two players that covers the whole story. Both games load in step, show the same scenes and the same enemies,
+An early build for two or three players that covers the whole story. All games load the next level at the same time, show the same scenes and the same enemies,
 and each player has their own guns, rounds, mask, money and loot. Either player leads: the story hears whoever comes first, and a
 level ends when both are at its end. When one dies, both go back to the last checkpoint. If the host picks REVIVE, that player goes
-down instead, and the other one can help them up. NEW GAME for two asks for a difficulty and play style, which hold for both, and
-co-op has saves of its own. It installs as one DLL (`dinput8.dll`) next to
+down instead, and another one can help them up. NEW GAME together asks for a difficulty and play style, which hold for all, and
+co-op has saves of its own. There is a text chat. It installs as one DLL (`dinput8.dll`) next to
 `metro.exe`. A lobby in the style of the game's menu uses Steam invites and Steam's relay, so nobody opens a port; a list of
-games on the local network and a direct address work too. Those two are the way for the game from Epic Games, also together with a
-friend who has it on Steam. GOG's version may work, but there is no support for it: we have no copy, and nobody has tried it.
+games on the local network and a direct address work too. Those two are the way for the game from Epic Games and from GOG, also
+together with friends who have it on Steam.
 
-Two people on two PCs played v0.1.0 over Steam on 2026-12-26, a few minutes of the prologue. Invite, join and loading worked. What
-they saw go wrong was changed for v0.2.0: only the first one got the loot, people moved out of step, the other player's hands did
-nothing, and the mouse stayed free after Alt-Tab. Everything else was tested with two copies of the game on one PC, Steam against a
-stand-in for it. Still open: a longer session, and a playthrough by two people. The newest build is
-[v0.5.1](https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.5.1).
+Two people on two PCs have played it over Steam twice: a few minutes of the prologue on 2026-12-26 (v0.1.0), and 21 minutes from the
+prologue to the exhibition on 2026-12-30 (a test build, v0.5.5), without an error or a lost connection. What they saw go wrong is
+fixed since: loot for the first one only, people out of step, hands that stood in the air at wheels and doors, places where nobody
+could crouch. Everything else was tested with two and three copies of the game on one PC, Steam against a stand-in for it. Still open:
+three people on three PCs, and a playthrough. The newest build is
+[v0.6.0](https://github.com/realblastex/metro2033redux-coop/releases/tag/v0.6.0).
 
-Discord and Steam show friends what is played, with nothing to set up. The co-op menu switches each of them off.
+Discord and Epic Games show friends what is played, with nothing to set up. Steam's friends list takes such a line only from a game's
+publisher; the text stands under "View game info" there. The co-op menu switches each of them off.
+
+The mod also mends the game for a single player: a borderless mode, a field of view, a mouse without smoothing, and the hotkeys of
+Windows and other programs, which the game swallows.
 
 ## Existing work
 
 - [metronet](https://github.com/int3re/METRO-2033-REDUX-COOP) (MIT, 0.5.6 of 2026-12-08): a co-op mod for the GOG version, for two or
   three players, on the same leftover netcode. It credits our early prototype. Its author reports a session of the prologue over Steam.
-  It does not support the Steam version. Ours runs on Steam's and Epic's, and was never tried on GOG's. We have read its pages, not tried it.
+  It does not support the Steam version. Ours runs on all three. We have read its pages, not tried it.
 - No further co-op campaign mod was found (see the "Metro 2033" gap entry: Metro: Terminus archived, Metro 2033 H Hour dead).
 - [MetroDeveloper](https://github.com/tsnest/MetroDeveloper): developer tools for Redux with a `multiplayer_fix` for the
   engine's leftover multiplayer. It predates the Next-Gen update and disables itself there, but its notes pointed at the
@@ -58,8 +63,8 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
   none of it was run).
 - Steam's exe is protected by SteamStub: take an unpacked copy for the analysis. A DLL can still come in as `dinput8.dll` and
   wait until the code is decrypted.
-- The Epic Games Store sells the same program without SteamStub: every other section of its `metro.exe` and all data files are equal byte
-  for byte. The exe picks its store (Steam, Epic, GOG's Galaxy) at the start by the DLL that it finds (derived). Outside Steam the saves are
+- The Epic Games Store and GOG sell the same program without SteamStub: every other section of its `metro.exe` equals Steam's byte for byte,
+  and the two files are the same. The exe picks its store (Steam, Epic, GOG's Galaxy) at the start by the DLL that it finds (derived). Outside Steam the saves are
   plain files in `Documents\4A Games\Metro 2033`: what Steam's cloud holds, with a CRC-32 behind it.
 - Addresses and structures, labelled verified, derived or unknown:
   [docs/FINDINGS.md](https://github.com/realblastex/metro2033redux-coop/blob/main/docs/FINDINGS.md).
@@ -98,6 +103,11 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
 | saves made while hosting can't be loaded | the format depends on the multiplayer flag, and the joiner's body is in them | clear the flag while the save is written, leave the body out | they load in single player too |
 | what the joiner has used is dead after a checkpoint | a save holds the links between script blocks, and the mod's own ones stood in their place | the engine's links are put back while a save is written | a checkpoint with either player at a mounted gun, then a death: the gun works for both again |
 | who joins late sees people hang where they were seconds before | the engine works off all "detach" of a frame before its "attach", and a joiner gets both in one frame | a detach takes the waiting attach of the same thing out of the queue | the last level: Miller and the car's gun are where the host has them, before 10 m off |
+| the other player and everybody else move in uneven steps, worst over Wi-Fi | the engine gives a state the time it came at, less half the round trip, and shows what was 50 ms ago | the host's game clock travels at the end of each packet, and a state is shown by that, moved by the delay that nearly all packets keep; long frames of the own game are taken out, pauses are not | steps more than 2 cm off: 16 to 41 a minute on a good line, before 105 to 206; 48 to 89 on a bad one, before 528 to 949 |
+| the man on the handcar pumps beside his lever | his motion and the lever's loop start when their own messages arrive, and stay 0.25 to 0.38 s apart | the host tells such pairs, and the lever follows the partner's own copy of the man | 0.00 s apart, hands 2 to 8 cm off as in the host's game, before up to 58 cm |
+| the partner waits 5 to 12 s longer at every level change | the engine tells a client about the next level only when the host's load is over | the host says the name first, the partner's game loads the level by itself behind the loading screen and joins as soon as the host is in | 1.7 s from the host's key until both play, before 2.4 s, with all files in memory |
+| a third player has no guns in a guest's game, stands with the head in a ceiling, or leaves one guest in the old level | everything that was "the partner" is one of two now: what guests tell about themselves goes to the host only, and what is made anew for a late joiner disturbs the other guest | one number per person for the whole session; the host passes on what guests say; a late joiner's things are made for that one alone; every wait is for all | three games through all 27 levels, see QA |
+| a guest who comes straight back crashes | the order to remove their old body waits in a queue while the host's game is held, and the world that they get still has that body in it, whose numbers are given away again | what carries the engine's own mark "on its way out" is left out of that world | leaves and comes back while the host is in the pause menu, and at a full game: one body each, no error |
 | nobody can join over the internet without an open port | ENet on plain UDP | the exe's imports `WSASendTo` and `WSARecvFrom` are replaced: packets for 240.0.0.n become Steam messages to player n of the lobby | whole sessions over the stand-in for Steam with 60 ms each way and 2 % loss |
 
 ## QA
@@ -108,7 +118,7 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
   games, equal places, no errors, the host's tasks on the joiner's map. With `-Death` it is 15: shots at the other player do nothing,
   and the joiner's death takes both back to the checkpoint. With `-Revive` it is 17: the joiner goes down and is helped up, goes down
   again, nobody comes, and both are back at the checkpoint. `-Steam` runs it through the lobby, an invite and the stand-in.
-- `lan_test.exe`, `steam_test.exe`, `presence_test.exe` and `limbs_test.exe` check the LAN list, the Steam layer, what Discord gets and
+- `lan_test.exe`, `steam_test.exe`, `presence_test.exe` and `limbs_test.exe` check the LAN list, the clock, the Steam layer, what Discord and Epic get and
   the arms of the other player's body without the game.
 - 2026-12-27, commit `f65f609`: all four runs of the smoke test passed (11 of 11 checks by address, 15 of 15 with `-Death`, 11 of 11
   from a chapter save, 11 of 11 with `-Steam`). All 27 levels, each with both games alive and no error line: 0 of 416 guns different, 0
@@ -128,29 +138,39 @@ Discord and Steam show friends what is played, with nothing to set up. The co-op
   together with `v0.5.0`, whichever of the two hosts.
   Epic's program, in a copy of the game, hosted and joined together with a copy of Steam's version: 15 of 15 checks with `-Death`, NEW GAME and LAST
   CHECKPOINT from the menu, a level change and a death. Not tested: a start by Epic's own launcher, and two copies of Epic's version.
+- 2026-12-31, the release `v0.6.0` (`1f74702`), with a third player, a text chat and all games loading together: all four runs
+  passed. All 27 levels with two players, both games alive and no error line: 0 of 426 guns and 3 of 9,545 lamps different, 519 of
+  526 animated creatures with every bone within 5 cm of the host's, and 8 of 1,274 creatures in a body state that the host's had
+  not had in the last half second. The same 27 levels with three copies: all three alive, no error line. The first of these rounds
+  had found that the third player can see the second without their guns when both arrive in the same second; that was repaired,
+  and the whole round ran again.
+  The versions of Epic Games and GOG, in copies of the game, as host, as guest and for a new player, together with a copy of
+  Steam's. Not tested: three people on three PCs, and GOG's version with GOG's own library.
 - A script that follows the story with both players has played all 27 levels, eight of them to their real end, the others for 5 to 10 minutes each.
 - Read-only tools compare the memory of both games, entity by entity: place, motion, body state, bones, guns with their rounds,
   lamps, items. They ran in all 27 levels, reached one after the other by the story's own level changes.
 - Special cases by script: the host dies (in a scene, next to enemies, right after a level change), its game is killed and started
-  again, the joiner dies in a grab or on a moving train, leaves and comes back, a third player is turned away.
+  again, the joiner dies in a grab or on a moving train, leaves and comes back, a player too many is turned away.
 
 ## How to play
 
-Both players download the zip from the [release](https://github.com/realblastex/metro2033redux-coop/releases/latest), extract it
-into the game folder and start the game as always. Both need the same version. F7 opens the co-op menu. Guide:
+All players download the zip from the [release](https://github.com/realblastex/metro2033redux-coop/releases/latest), extract it
+into the game folder and start the game as always. All need the same version. F7 opens the co-op menu. Guide:
 [docs/PLAYING.md](https://github.com/realblastex/metro2033redux-coop/blob/main/docs/PLAYING.md).
 
 ## Known issues
 
-- Two people have played it for a few minutes only. More than two players: not tried.
-- Nobody has played the whole story yet. The script mentioned above has six of the 27 levels behind it from start to end.
+- Two people have played it for 21 minutes. Three have played it as three copies on one PC only.
+- Nobody has played the whole story yet. The script mentioned above has eight of the 27 levels behind it from start to end.
+- With three players and REVIVE only one can be down at a time. A fourth player is turned away.
+- The other player's head hung down on a picture of the real session. The cause is not known, it never came again; the log notes it.
 - No slow motion in co-op. The other player's night vision goggles, map and lighter are not drawn.
 - REVIVE was not tested over a real Steam connection.
-- `v0.5.0` and `v0.5.1` do not connect to older versions.
-- Lobbies and invites need the game from Steam on both PCs. The game from Epic Games plays over the local network or by address.
+- `v0.6.0` does not connect to older versions.
+- Lobbies and invites need the game from Steam. The game from Epic Games or GOG plays over the local network or by address.
 - The mod uses fixed addresses of one `metro.exe` and stays off with any other.
 
 ## Next steps
 
-A longer session of two people and a playthrough, level by level. What was not measured yet is listed in section 14 of the project's
+A session of three people, a longer one of two, and a playthrough, level by level. What was not measured yet is listed in section 14 of the project's
 FINDINGS.
