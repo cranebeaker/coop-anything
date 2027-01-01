@@ -560,7 +560,7 @@ O13. **Движок исполняет чанк сразу при загрузк
 ### 2026-12-04: эксперимент по 17 осям — триггер краша сузился до корреляции
 
 Каждый вариант меняет ровно одно измеримое измерение; все 17 прогнаны в `D:\Mafia2DE_test`
-драйвером `drive2.py`. Полная таблица с хешами — `docs/handoff/RESEARCH_KNOWLEDGE.md` §F10a.
+драйвером `drive2.py`. Полная таблица с хешами — `docs/handoff/RESEARCH_KNOWLEDGE.md` §F10a (файл удалён из репозитория 2027-01-01, остаётся в истории git до `8f30fe9`).
 
 **Правило, под которое подходят все 17 строк:**
 
@@ -579,7 +579,7 @@ O13. **Движок исполняет чанк сразу при загрузк
 - `ramoff1000` (2 байта потока = только stored `fieldA` секции 8, длина та же) падает.
 
 ⚠️ **Это корреляция, а не объяснение.** Механизм остаётся **неизвестным** и вынесен в
-гипотезы H8–H11 (`docs/handoff/RESEARCH_KNOWLEDGE.md`). Ни одна из причин в этом файле
+гипотезы H8–H11 (`docs/handoff/RESEARCH_KNOWLEDGE.md`, файл удалён из репозитория 2027-01-01, остаётся в истории git до `8f30fe9`). Ни одна из причин в этом файле
 («движок проверяет длину», «движок сверяет `fieldA`») **не доказана**.
 
 Отрицательные результаты, закрытые тем же днём:
@@ -1571,3 +1571,346 @@ recommended, NOT changed under M5b.3c. GO for M5c from the anomaly's side, with
 the standing reminder that visibility/controllability of the second Player were
 never tested (activation +0x20 forbidden) and the old build9 S1 failure stays
 unexplained. Stopped for the owner's decision; no M5c/M5d, no commits/PRs.
+
+## 2026-12-27: M7 P0 — runtime baseline на изолированной копии (PARTIAL)
+
+Полный отчёт: `local/mafia2de/m0/hook_m0_20261206/M7_P0_BASELINE_20261227.md`.
+Прогон: `runs/p0_5d0581005fe003b340c9bb340f4eb7ac/` (Steam AppID 1030830, build 5172789,
+`D:\Mafia2DE_test\pc`, exe `52598e65…`, ingame.sds `f785015d…`, `dxgi.dll` P0 `afdf328f…`,
+изоляция `version.dll` `8428ac7b…`, один клиент, `--seconds 300`, 173.9 с).
+Профиль и установленные хэши не изменились; redirected-запись изолирована.
+
+- **PASS:** запуск и загрузка save (23 foreground-скриншота, ui 28/30, 2 шага пропущены
+  после natural exit); создание/обновление P1 (addr `0xc7e5ec68`, vtable `0x14184c060`,
+  handle `0x2410`, serial 36, cid `0x10`; M5c4 updateTotal=producerTotal=3184,
+  identityChanges=0; P2 `addr=0 valid=0`; CENSUS `total=1 kept=1 p0=P1`); базовые
+  структуры и manager/queue (см. отчёт §6: `savedObject 0xc81e8288`, `component 0x674ab140`,
+  `sub260 0x67b83420`, `MANAGER 0x77118a8 flags=0x0b q08=…0b cb11f8=0x67b01488`,
+  `ACTORVEC count 1→0→45→…→33`, `CAMERA i358 0→3`, `MISC q1ca1f08=0 u1c27de4=0.2`).
+- **Логи:** `p0_em_stats.log` 323 P0-строки, `ls=1..323` без потерь (4 отказа
+  `DUMP_REFUSED no_state_or_not_game_thread` на ticks 10/20/30/40 вне game-thread pcall,
+  затем 20 принятых тегов T0050..T0240); M5C4 23 строки без потерь; suffix 82464 B
+  `3bc54455…`, truncated=false. `p0_analysis.json` (335566 B) и `analyze_p0_log.py`.
+- **PARTIAL/BLOCKED:** загружен туториальный cover-save Chapter 1 Sicily
+  (`Hold [mouse] to aim`, `Press LEFT CTRL to leave cover`); runner без мыши/LEFT CTRL.
+  Движение: 241 `P0_SAMPLE` (ticks 2..242), `W` дал ~15.8 ед. (ticks 72→77,
+  `(-156.802,-313.328,-236.355)`→`(-170.2477,-304.2886,-234.1911)`), далее 4 малых
+  колебания 0.2–1.7 ед. (ticks 149–151/160–165/171–176/182–186, хронологически около
+  E/F/V/R, причинность не доказана); A/D/S/Q/pause без свободного перемещения.
+  Анимации — PARTIAL (поза/камера на скриншотах + `flags 0x259021↔0x59021`,
+  `action3d8 0x203↔0x200`, `action3dc 0↔0x200000`, без animation-graph). Взаимодействия —
+  BLOCKED (клавиши отправлены, подтверждения нет). Машина — BLOCKED (`GetInOutCar=NA`
+  во всех 241 sample; причина NA не различена).
+- **FAIL — завершение:** natural exit `0xC0000005` (3221225477) в 14:02:22.165 (169.53 с)
+  после WM_CLOSE (~164.8 с) + Enter (~167.8 с); Windows Application Error event 1000
+  record 25533, fault offset `0x154036e` = `0x14154036e`, `MOVSB.REP RDI,RSI` в
+  `FUN_141540360` (ветка `memcpy FUN_141540380`) во время teardown. Call stack in-process
+  НЕ снят (нет VEH/minidump) — unknown; атрибуция stock vs hooks не доказана.
+- **Найдена ошибка P0DumpCluster:** `0x140d01600` = `MOV RAX,[0x143138fa8]; RET`, т.е.
+  `0x143138fa8` — слот-указатель; P0Dump читал `base+0x3138fa8` без разыменования.
+  Значения CLUSTER (`q48…qf8`) и `ACTION addr=0xbbd53a7e582d765c` — соседняя статическая
+  память, не cluster/action. Верно: `cluster=*(base+0x3138fa8)`, `action table=*(cluster+0x88)`,
+  14 слотов ×0x20, state byte +0x70, short +0x74, changed `tbl+(k+4)*0x20`, inverse +0x82
+  (`FUN_140cd8460`). Runtime-значения cluster/action-table остаются UNKNOWN.
+  Статика: `m5_ghidra/p0_crash_stage1.log`, `p0_crash_stage2.log`, helper `m4_ghidra/DisasmAt.java`.
+- **E1 — контрольный эксперимент (baseline без хуков), выполнен:**
+  `runs/baseline_972dbf27cc69419782708db55f11e48b/` (stage `baseline`, 14:14:01→14:16:50,
+  169.58 с, PID 10032, `--seconds 300`); P0 `dxgi.dll` (389120 B `afdf328f…`) и `scripts/`
+  заархивированы в `installed_archive/972dbf27cc69419782708db55f11e48b/`, в `pc/` только
+  изоляционный `version.dll` (`8428ac7b…`); `ScriptHook.log` не менялся, suffix 0 B, marker
+  не создавался. Результат: `returncode=0xC0000005` (3221225477), natural exit, НЕ timeout;
+  ui 28/30 (2 пропущены после natural exit), 23 foreground-скриншота, та же хронология
+  (gameplay 95.22 с, pre_close 162.17 с, close ≈164.2, Enter ≈167.2, выход на 169.58 с);
+  профиль и хэши не изменились, redirected 1 файл (NVIDIA DXCache), `game_stderr` тот же
+  telemetry DNS. `crash_events.json` E1: `matched=0`, `events_in_window=[]`; повторный
+  запрос Event Log 1000 и WER Archive не нашли события/отчёта для E1 (для P0 event 25533
+  и WER-отчёт есть) — причина не установлена, fault offset E1 независимо не подтверждён.
+  **Вывод:** crash при выходе воспроизводится без `dxgi.dll`/`scripts/` с тем же кодом и
+  таймингом → не зависит от P0/M5c.4/Lua hooks; остаётся оговорка про загруженный
+  изоляционный `version.dll` и неподтверждённый fault offset E1. Терминация P0 — FAIL.
+  Текущее состояние `pc/`: без `dxgi.dll` и `scripts/`, `version.dll` на месте; архив P0
+  восстановим из `installed_archive/972dbf27cc69419782708db55f11e48b/`.
+- Предложенные следующие шаги (не выполнялись, нужно решение владельца): in-process
+  VEH/minidump для call stack; новая сборка P0Dump с исправленным `cluster=*(base+0x3138fa8)`
+  и диагностикой `GetInOutCar=NA`; отдельный save вне cover-туториала в redirected-профиле.
+- P1+ и второй игрок не запускались; offline `test_hook_runner.py` — 47 проверок passed
+  (`offline/hook_runner_tests33.json`). Коммитов/PR не делалось.
+
+## 2026-12-28: M7 P0 — WER crash stack, P0Dump2–4 и DLC-город (P1 движение)
+
+Полный отчёт: `local/mafia2de/m0/hook_m0_20261206/M7_P0_CRASH_ANALYSIS_20261228.md`;
+разбор дампа: `crash_dumps/wer_p0b_9eb21e7b_23744/analysis.txt`.
+Дополнение к P0-отчёту — §11 `M7_P0_BASELINE_20261227.md`. Игра/стенд не менялись:
+Steam AppID 1030830, build 5172789, `D:\Mafia2DE_test\pc`, exe `52598e65…`,
+ingame.sds `f785015d…`, изоляция `version.dll` `8428ac7b…`; оригинальный профиль,
+базовые saves (`b43b4b1e…`/`7cfb2f56…`/`bc6c379b…`) и protected hashes pristine.
+
+- **P0Dump2 (`native_build_p0b`, `cbfe172e…`):** попытка procdump64 на
+  `p0_f8382c37…` сорвалась (rc0, ui 4/30, marker до tick 19, dump не создан). Чистый
+  повтор `p0_9eb21e7b…`: rc `0xC0000005`, 20 принятых тегов T0050..T0240; WER-дамп
+  PID 23744 (65 136 378 B, sha256 `65e407998317e3e56f9048ad2703796441fe6763ef6bd11ad1ae4cd7f0b73476`).
+  Базовый WER-дамп PID 27776: 65 158 303 B, `88ce08eb…`, тот же fault offset.
+- **WER call stack (установлено):** exception `0xC0000005` (read) at `0x14154036e`
+  (RVA `0x154036e`), target `0xe5960000`, поток 28812; `rep movsb` в
+  `FUN_141540360+0xe`; регистры `RDI=0xe595fff8 RSI=0xe5960000 RCX=0xfffffffffff9e3a0
+  R8=-8 R10=0xe58fe3a8 R11=0xe58fe3a0 RBX=0x66364730 RSP=0x15f728`. Unwind 16 кадров:
+  `0x14154036e ← 0x140290c0c ← 0x140e4fd88 ← 0x140276a75 ← 0x14028038a ← 0x140e50a52 ←
+  0x140fe4d25 ← 0x140fe5d2b ← 0x1403a19bc ← 0x1403a1648 ← 0x1400da7c4 ← 0x14010e63c ←
+  0x14010e4bc ← 0x1400ab719 ← 0x1412cccea ← kernel32`; все кадры 0..14 — код exe, ни
+  одного в `dxgi.dll`/`version.dll`. Семантика контейнера/объекта — UNKNOWN (объекты не
+  попали в память дампа); гипотеза о vector-erase underflow помечена как derived.
+- **P0Dump3 (`native_build_p0c`, `ec3266e3…`, VEH+dbghelp):** run `p0_515889…`:
+  `CRASHCTL veh=1 module=0x7fff00580000 dbghelp=1 MiniDumpWriteDump=0x7fff560df980`;
+  rc `0xC0000005`, 165.9 с, ui 28/30, но `P0CRASH`/dump/WER-событие отсутствуют, лог
+  обрывается на T0230 (tick 2712). Причина UNKNOWN. В P0Dump4 VEH выключен по умолчанию
+  (`M2DE_P0_VEH=1` opt-in), `CRASHCTL ... mode=wer_default`.
+- **P0Dump4 (`native_build_p0d`, `a7f2e60d…`, 394240 B; `LuaFunctions.cpp` `67a07c41…`,
+  `M2DEScriptHook.cpp` `70e4bb05…`):** `build_manifest.json` обновлён
+  `runtime_used: true`; offline `offline/hook_runner_tests37.json` (`9ebf88de…`, passed).
+  Исправлен cluster: `CLUSTER addr=0xe362b678 slot=0x143138fa8 valid=1 q88=0xe3d400d0`,
+  `tbl=0xe3d400d0`. В T0160 calib9: `k02 i211`, `k05 i210`, `k09 s0/v11/i1`, `k11 i197`;
+  **байт `+0x82` не булев inverse-флаг** (старую формулировку не повторять); `ACTION_RAW`
+  покрывает `tbl+0x000..0x240` (36 строк × 16 B). Слоты `k14..0x11` не покрыты.
+- **Фикстура sav1 из sav100 (`p0_c194be49…`, P0Dump4):** игра отвергла (New Game
+  prologue), rc0, ui 25/27; sav100 — пустой city-save, не playable story save. Базовая
+  папка saves pristine.
+- **DLC-маршрут:** MAIN MENU → ADDITIONAL CONTENT → THE BETRAYAL OF JIMMY → слот 1 →
+  EASY → интро → живой Empire Bay (цель «Kill all enemies and get in the car.»), без
+  advisory. DLC-сейвы пишутся в `pc\dlcs\cnt_betrayal_of_jimmy\sds_en\76561198967838685\`
+  (`profile.dat`, `sav4.dat` — реальный city/mission save); после каждого прогона
+  архивируются в `backup_post_*` и удаляются.
+- **calib1–calib7:** UI-калибровка (boot/brightness, main menu, difficulty, story
+  cover-save, EXTRAS/OPTIONS, ADDITIONAL CONTENT, DLC slot/difficulty); run id — в
+  `offline/calibN_run_id.txt`, все rc0. calib4 (THE STORY MEDIUM) дал туториальный
+  cover-save с постоянной позицией `-156.8020,-313.3280,-236.3550`.
+- **calib8 (`c1d0a5af…`, idle DLC-город):** natural exit **rc 0**, ui 28/31, 132.5 с;
+  125 `P0_SAMPLE`, pos const `(588.1320,422.0230,-12.0475)`; M5C4 1039,
+  identityChanges=0; CENSUS players=1 liveTotal=1962; P2 `addr=0 valid=0`. DLC-сейвы
+  архивированы в `backup_post_calib8_c1d0a5af` и удалены.
+- **calib9 (`c93da4b1…`, WASD в DLC-городе):** движение, повороты и коллизия работают:
+  `W` 0.9×3 → `(599.6356,419.9934,-12.0832)` (~11.7 ед.), `A` → `(600.6365,424.4677,
+  -12.0832)`, `S` → `(593.8937,424.3262,-12.0832)`, `D` → `(592.4983,417.2430,-12.0832)`,
+  второй `W` упирается в зелёный грузовик на `(592.8058,417.2344,-12.0832)`.
+  `PLAYER_FLOAT f318/f31c` следуют направлениям (0.9848,-0.1736 → 0.1736,0.9848 →
+  -0.9848,0.1736 → -0.1736,-0.9848 → 0.9848,-0.1736), `f330/f334` — постоянный facing,
+  `f350/f354/f358` стали ненулевыми после движения, `f504` — игровые секунды. P1
+  `addr=0x67c14480`, `flags=0x00059021`, `ctrl=0x141a00000`, `u430` 10 (T0010/T0070) →
+  0 → 1 (T0100) → 0, `u284` 5322→60215, `action3d8` 0x00000203 ↔ 0x00000201 при
+  `action3dc=0x00200000` на T0100; P2 `addr=0 valid=0`; CENSUS liveTotal=1972; M5C4
+  updateTotal=producerTotal=1512, identityChanges=0, tableOverflow=0, badThis=0,
+  vtableMismatch=0. Скриншоты подтверждают позы ходьбы/бега, камеру, оружие Jimmy на
+  strafe, стрельбу/попадания врагов и упор в грузовик. Выход после `WM_CLOSE`+`Enter`:
+  **rc `0xC0000005`** (37/40 UI, 3 ожидания пропущены), `crash_events_matched=0`, WER-
+  дампа нет — стек calib9 UNKNOWN. DLC-сейвы (`profile.dat` 13029 B `c4079c7a…`,
+  `sav4.dat` 448553 B `d79fb590…`) архивированы в `backup_post_calib9_c93da4b1` и удалены.
+- **GetInOutCar:** `pl:GetInOutCar()` → `Missing_adaptor_arguments.`; обёртка
+  `0x1410b8460` требует self + 4 adaptor-аргумента (`FUN_1407b1a50(state,4)`); байткод
+  `M02SnowTruck.lua` (pc 50) и `M02JoesCar.lua` (pc 22/32): `human:GetInOutCar(car,
+  float, bool, bool)` → это **макро-действие посадки/высадки (setter)**, не read-only
+  getter. В calib-прогонах падал до мутации; в P0-тике вызывать нельзя, car-state
+  наблюдать пассивным чтением памяти.
+- **Статусы:** P0 завершение — **FAIL**; P1 движение/анимации/коллизия — **PARTIAL**
+  (сильные свидетельства, без animation-graph); взаимодействия (E/F/V/R/Q), мышь/прицел,
+  машина — **BLOCKED**; P2+ — **BLOCKED**. Дальше: добавить `ctrl`/мышь в runner
+  (offline-тесты сначала), calib10 (взаимодействия/прицел/грузовик), убрать
+  `GetInOutCar` из P0 и добавить пассивные car-поля, при необходимости снять стек
+  calib9-подобного выхода локальным `procdump64.exe` (без новых скачиваний). Коммитов/PR
+  не делалось.
+
+## Addendum 2026-12-28: calib10–calib13, восстановление base saves, route + aim/fire
+
+- **calib10 (`982a064810764dcb140439ad44a69b3d`) — mouse-look PASS.** Конфиг
+  `ui_steps_calib10.json` sha `5e085bc8aab5`; 135.88 с, rc0, UI `35/40` (5 skipped
+  after natural exit), timeout=false, `installed_hashes_unchanged=true`,
+  `original_profile_unchanged=true`, P0 suffix 58 767 B sha `f24f213a59b1…`.
+  `mouse_move` right/left/up/down вращают камеру/персонажа; P0 позиция постоянна
+  `(588.1320,422.0230,-12.0475)`, P1 `addr=0x67eb5ac0 valid=1`, P2 `addr=0 valid=0`,
+  `u430 10→0`, `action3d8=0x203`, `f330/f334` меняются и возвращаются. DLC-сейвы
+  архивированы в `backup_post_calib10_982a0648` и удалены.
+- **calib11 (`256847ad425960c5719ddbadaa9a6d7d`) — INVALID route.** Конфиг
+  `ui_steps_calib11.json` sha `bfa8994b3026`; 124.12 с, rc0, UI `32/37`. Из-за
+  раннего ESC (сбил brightness) маршрут вошёл в THE STORY (Medium) и дошёл до
+  maturity ACCEPT/loading; P0 suffix 3 258 B sha `46f57492…`; DLC-папка не
+  создана. **Побочный эффект:** THE STORY изменил base saves
+  `sds_en\gui\76561198967838685\profile.dat` (`748cf9720165`) и `sav100.dat`
+  (`ab95738ef80d`). Форензика сохранена в
+  `backup_post_calib11_256847ad_gui_mutation/` (`profile.dat` 13 029 B,
+  `sav1.dat` 457 337 B `7cfb2f5609e2`, `sav100.dat` 214 877 B); pristine base
+  saves восстановлены из `backup_pre_p0b/test_copy_saves_76561198967838685/`,
+  все три хеша снова совпадают. Вывод: при любом прогоне проверять base saves.
+- **calib12 (`495bafd09a5dee94335a3367059d7c0e`) — INVALID route.** Конфиг
+  `ui_steps_calib12.json` sha `80a2f2de1787` (`wait:28` первым); 129.14 с, rc0,
+  UI `29/34`. На t=28 игра всё ещё на d3t logo; Enter сдвинул на «Press any key»,
+  дальнейшие клавиши разъехались, снова THE STORY Medium и зависание на maturity
+  ACCEPT. P0 suffix 284 B sha `02b08c58…`; DLC-сейвов нет, base/pristine intact.
+  Это не gameplay-прогон.
+- **calib13 (`89ce8724cfb576fa6c9124e2178cabc6`) — robust route + aim/fire PASS.**
+  Конфиг `ui_steps_calib13.json` (36 шагов, wait_sum 184.5, sha `7c65bac79efb`);
+  158.12 с, rc0 (`0x00000000`), UI `31/36` (5 skipped), timeout=false,
+  `installed_hashes_unchanged=true`, `original_profile_unchanged=true`, P0 suffix
+  44 054 B sha
+  `2e105d56c5ed58bbdf6d85d22777e00462c5ddc2ac6c209781881e3b14ef4c46`,
+  `crash_events_matched=0`, дампа нет. 141 строка marker-лога, 119
+  `P0_SAMPLE`, старт/конец `(588.1320,422.0230,-12.0475)`. P1 `addr=0x9e0e678
+  valid=1`, P2 `addr=0 valid=0`. P0: T0090 `action3d8=0x203`, `u430=0`,
+  CAMERA `i358=0`; T0100 `action3d8=0x303`, `i358=1`, `f504=23.030920`; T0110
+  `action3d8=0x303`, `i358=1`, `f504=4.099002`, `f330/f334`
+  `0.984808,-0.173648 → 0.984750,-0.173973`, `f38c` `26.900002→26.614008`.
+  `ACTION_RAW` T0090→T0100 меняет байты указателей на `off=0x020/0x060`,
+  T0100→T0110 без изменений. Скриншоты: `ui_23_24_gameplay_baseline.png` —
+  Empire Bay HUD «Kill all enemies and get in the car.», оружие внизу;
+  `ui_24_25_aim_mid.png` — RMB поднимает пистолет/камеру через плечо и
+  crosshair; `ui_26_27_fire_mid.png` — LMB даёт muzzle flash/spark;
+  `ui_27_28_after_fire.png` — дым; `ui_28_29_before_close.png` — всё ещё aim
+  pose/crosshair. Прицел после отпускания RMB в calib13 остался активным
+  (наблюдение: toggle aim или удержание состояния; не проверено). DLC-сейвы
+  архивированы в `backup_post_calib13_89ce8724` (`profile.dat` 13 029 B
+  `d594b75b5531…`, `sav4.dat` 448 530 B `1b3757af582b…`), тестовая DLC-папка
+  удалена, защищённые/base/real хеши и отсутствие процессов проверены.
+- **Рабочий рецепт boot/DLC (calib13):** idle `wait:50` + focus/screenshot →
+  title «Press any key or button to continue.» → Enter → brightness → Enter →
+  main menu + 2K status dialog → Enter → main menu (THE STORY highlighted) →
+  `up`×5 + `down`×1 → ADDITIONAL CONTENT → Enter → THE BETRAYAL OF JIMMY → Enter
+  → SELECT SAVE SLOT 1 → Enter → DIFFICULTY EASY → Enter → loading → ~45 с
+  ожиданий → живой Empire Bay. **Никогда не слать ESC во время boot.** Вход в
+  THE STORY из тестовой копии мутирует base `gui` saves — проверять после
+  каждого прогона.
+- **Статусы после calib13:** P0 завершение — **PARTIAL** (calib10–13 подряд
+  rc0, но старый exit-crash `0xC0000005` не устранён и не воспроизведён);
+  P1 движение/анимации/коллизия — PARTIAL; mouse-look — **PASS**; aim/fire —
+  **PASS** (визуально + `action3d8`/CAMERA `i358`/`f504`); E/F/V/R/Q
+  взаимодействия — BLOCKED; машина — BLOCKED; P2+ — BLOCKED. Следующий шаг —
+  calib14: подход WASD к зелёному грузовику, `E` hold, скриншоты, пассивное
+  наблюдение car-state (`u430`, `action3d8`, `action3dc`, позиция), затем
+  архив DLC-сейвов и проверка хешей.
+
+### calib14–calib24 addendum (2026-12-30)
+
+- **calib24 (ручной прогон + пассивный watcher, run `65416106…`):** владелец сам играл DLC
+  «The Betrayal of Jimmy» (~470 с), watcher `offline/manual_watch.py` писал ActorVec/позиции/HP в
+  `offline/calib24_manual_watch.jsonl`, дампы saved 0x300 + entity 0x800 в `offline/memdumps/m_65416106_*`,
+  скрины в `offline/manual_shots/`. Runner rc `0xC0000005` (teardown), ui 30/31.
+  DLC-сейвы заархивированы в `backup_post_calib24_65416106` (`profile.dat` 13029, `sav4.dat` 448531),
+  base gui saves мутировали и восстановлены из `backup_pre_p0b`; 9 защитных хешей чистые.
+- **Найдены HP/смерть-оффсеты (entity = `*(savedObject+8)`):**
+  `entity+0x148` float — текущее HP (враги 210.0, игрок 720.0 на спавне DLC/500 после респавна; 0 = смерть);
+  `entity+0x14c` float — базовая планка HP (210 враг / 500 игрок), статична;
+  `entity+0x160` int32 — флаги, бит `0x100` (256) ставится при смерти (у врагов и игрока; в оригинальной
+  истории у живого игрока также `0x10000`); `entity+0x240` int32 — состояние 0/1/2 -> -1 после смерти;
+  `saved+0xa0` int32 — 0 -> 1 с задержкой 1–7 с после HP=0 у DLC-врагов (в сюжетных актёрах ненадёжно).
+  `saved+0x218` — мировые координаты, работает в обеих локациях.
+- **Хронология calib24:** враги стояли до ~189 с; после движения игрока пошли вперёд; убийства:
+  `48917e35` 196.45 (93.906 @194.41), `6017dfec` 210.63, `4891832c` 218.84, `6017dfef` 223.44.
+  Трупы остаются в ActorVec с hp=0; из ActorVec все четверо исчезли в 235.995–238.589 с, когда игрок
+  сел в машину и поехал — это despawn при смене этапа миссии, а не момент смерти; цель сменилась на
+  «Inform your client that you finished the job.» (score 2350). HP игрока: 720 -> 458.5 (219.35) ->
+  реген до 709.5 (227.51); за рулём упало до 87.47 (273.0) и 0 (277.61, e160=256) — смерть; на 283 с
+  «Load failed. Select RETRY…». После этого владелец загрузил оригинальный сюжет (THE STORY):
+  позиция -156.8,-313.3,-236.4, name_hash игрока `0x7b968501` (cid 0x10), бой у Town Hall
+  («Shoot the soldiers defending the Town Hall»), у врагов те же 210 HP / `+0x148` / `+0x160`.
+- **Watcher caveats:** дампы ключуются только по name_hash — переиспользованные инстансы с тем же
+  хешем/адресом пишутся в один `.bin` (`6017dfef` — 3 инстанса, 293 записи; `6017dfec` — 2, 186);
+  `enemy_removed` срабатывает на временную перестройку ActorVec (412.06 с); `ENEMY_HASHES` — только 4
+  DLC-хеша, в сюжете врагов больше. Смерть определять по `entity+0x148 == 0`.
+- Полный разбор: `local/mafia2de/m0/hook_m0_20261206/offline/calib24_findings.md`.
+
+## Addendum 2026-12-31: Story QA rig (THE STORY, EASY, гл. 1, Town Hall)
+
+Работа только на изолированной копии `D:\Mafia2DE_test`; оригинальный Steam-install и
+реальные сейвы не трогались. После каждого прогона — 9 защитных хешей через
+`offline/story_guard.py`; сюжетный прогон мутирует base gui saves
+(`pc\dlcs\cnt_betrayal_of_jimmy\sds_en\gui\76561198967838685`), они архивируются в
+`backup_post_<label>_gui_mutation` и восстанавливаются pristine из
+`backup_pre_p0b/test_copy_saves_76561198967838685`. Наблюдатели только читают память
+(`OpenProcess(PROCESS_VM_READ)` + `ReadProcessMemory`), ввод — только SendInput.
+
+- **Новые файлы:** `offline/story_watch.py` (пассивный watcher: player cid 0x10, human cid 0x0e,
+  роли hostile/civilian/ally из `offline/story_roles.json`, ключ `(name_hash, serial, ptr)`,
+  отдельные дампы saved 0x300 + entity 0x800 на lifecycle, смерть = `entity+0x148<=0` или
+  flags `0x100`), `offline/story_guard.py` (pre/post, архивы, 9 хешей),
+  `offline/combat_bot.py` (Story QA бот: бой → death-QA → reload-мониторинг),
+  `run_config/ui_steps_story_bot.json` (63 шага, wait_sum 540, sha отличается от v2-маршрута),
+  `research/M01Part2Square_decompiled.lua` (декомпил 1551 строка),
+  `research/m01_flow.md` (поток миссии + live-наблюдения).
+- **Story Stand v2 (`f5bcab40a36126bc46d0ac08fe20cf7c`):** без бота, 45 lifecycles
+  (1 player + 44 human), 9 смертей, `dump_failures=0`; скрины `ui_*` в runs p0_f5bcab40…
+  В v2 маршрут делал 6 циклов ESC+Enter (skip1…skip6); в боте оставлены skip1 и skip2.
+- **Первый бой (M01Part2Square.lua):** `Part2Init` ставит Vito в укрытие
+  (`posVitoSquareStart` -170.21,-305.27,-234.39), выдаёт оружие 15/50, `TakeCover`;
+  `CoverCheck` → hint `0152000005` («Hold RMB to aim.»), `LockControls(false)`;
+  `TownSquareAction` — таймаут 40 с + 14 с. `ON_SHOOT` (любой выстрел игрока) →
+  `ShotReaction`: `itSoldier11.health=1` (маркер), `itSoldier9:Deactivate()` (уходит из
+  ActorVec), затем `AlliedActions` (+1 с) и `ItSoldiersAction` (+1 с) убивают
+  itSoldier5, itSoldier6, itSoldier4, itSoldier11, itSoldier8 (5 зарегистрированных смертей);
+  `itSoldier2` умирает в `Shkrdlesh` (не в счётчике); после 5-й → `TownhallAnim` →
+  субтитр «They're falling back. Let's move.» (`corporal:DoTalk("01_99_04_2180")`).
+  `FakeShooting` (`detShootEnter`, зона ~3.3–3.8 м): 3 цикла (`shootTimes==3` →
+  `SetDemigod(false); vito.health=0`), между циклами `Activate(); Register(vito)`.
+- **story_bot_2 (`0786ceabb4cb6c96e6ecda33b2ab2453`) — бой PASS, reload не проверен:**
+  ready на 172.27 с (45 акторов, hp 720, 8 hostiles); выстрелы 174.34 и 177.59 по itSoldier8
+  (1-й не дал маркера, 2-й → `itSoldier11` 210→1 и `on_shoot_marker` через 0.101 с,
+  `itSoldier9` уже отсутствовал); смерти: 11 (+1.52 с), 5 (+7.13), 6 (+11.91),
+  4 (+12.63), 8 (+21.87) → `combat_end ok` 200.16 с, 8 субтитров; `itSoldier2` умер 187.65 с.
+  `leave_cover` moved 2.2 → `detVitoTownhallP2` → шёл к `detShootEnter` (маркер
+  -183.43,-283.71), циклы `FakeShooting` начались ~230–232 с, смерть Vito 234.56 с
+  (pos -183.69,-286.07,-231.47, hp 0, flags 0x100, state 2, ~2.36 м от маркера).
+  После смерти: «WARNING Load failed. Select RETRY to repeat load operation or CANCEL to
+  return to menu.», игрок заморожен (state -1), акторов 45→30, все hostiles мертвы;
+  авто-reload за ~70 с не случился, WM_CLOSE модалку не закрыл, runner завершён по таймауту
+  (63/63 UI, rc1). Баг бота: `navigate_to` не заметил смерть (34 `nav_stuck`, `nav_timeout`,
+  `nav_failed`).
+- **Исправления после bot2:** `navigate_to` проверяет `_dead_status(p)` (сразу до расчёта
+  движения) → `nav_player_death` + скрин `11_nav_player_death` + return `"dead"`;
+  `run_death_qa` ловит смерть до/во время waypoint'ов (`nav_already_dead` /
+  `nav_death_transition`) и идёт в `wait_for_death()` → `monitor_reload()`.
+- **story_bot_3 (`0719a25a19f4bba23f02deaa81fb3ebf`) — провал из-за гонки skip3:**
+  ready 171.46 с (16:12:41.285), выстрелы 173.52 / 176.77 / 180.02 (16:12:43.34 / 46.59 /
+  49.84). UI-шаг skip3 (ESC ~16:12:49.2, Enter ~16:12:50.2) попал в окно боя: ESC открыл
+  паузу, LMB-клик 3-го выстрела (16:12:49.842) попал в меню, Enter 16:12:50.2 → загрузка
+  «The Commission…» → MAIN MENU. Игра замерла (тики ScriptHook 55 → lastGameTickAgeMs рос),
+  watcher 25 сэмплов 168.69–181.34 с, затем тишина. У бота: `soldier11_hp=null` →
+  ложный `on_shoot_marker` (`soldier9_removed`) в 181.51 с, затем `cascade_incomplete`
+  в 207.58 с (`death_qa_skipped`). Скрины `ui_21_17_skip3.png` = Loading, `ui_22` = главное
+  меню; 63/63 UI, rc1, `story_guard post`: gui_mutated=true, restored=true, 9/9.
+- **Исправления после bot3 (перед story_bot_4):** в `ui_steps_story_bot.json` убран третий
+  ESC+Enter (шаги 20–21 заменены на wait 1 + wait 1 со скрином `17_after_skip2_wait`; сумма
+  wait та же 540, 63 шага); в `combat_bot.py`: `--ready-delay 8` (пауза после ready перед
+  прицеливанием, чтобы укрытие/фейд/сейв устоялись), `--max-no-marker 8` (до 8 выстрелов
+  без маркера вместо 3), `gameplay_lost` при исчезновении игрока/hostiles <2 после выстрелов
+  (результат `gameplay_lost` вместо ожидания `cascade_incomplete`), маркер
+  `soldier9_removed` принимается только при `gameplay_ok` (игрок жив, ≥4 hostiles,
+  actor_count ≥30) и после ≥1 выстрела. `py_compile` + self-tests (combat_bot, story_watch,
+  manual_watch) PASS.
+- **story_bot_4 (`83e4b912e9e7f4df13abc3eab68486df`) — бой PASS, детект смерти PASS, reload
+  не проверен:**
+  - `story_guard pre` clean 9/9; runner старт 16:27:08 (63/63 UI, wait_sum 540), после skip2
+    (16:29:37) UI-ввода нет. `ready` 171.82 с (16:29:40, 45 акторов, hp 720, 8 hostiles),
+    `ready_delay` 8 с, `aim_down` 180.8 с. Выстрел 1 (182.33 с, 16:29:50) — маркера нет
+    3.04 с (проглочен, пока укрытие/анимация устаиваются); выстрел 2 (185.58 с, 16:29:54) →
+    `itSoldier11` 210→1 через 0.101 с (`soldier9_present=false`). `hostile_hp_change` x7
+    (itSoldier8 210→…→164.8, itSoldier6 210→193.5). Смерти после маркера: 11 +1.52 с
+    (187.10), 5 +7.13 (192.71), 6 +11.91 (197.49), 4 +12.63 (198.21), 8 +21.87 (207.45);
+    `itSoldier2` умер 193.11 с (не в счётчике). `all_registered_deaths` / `combat_end ok`
+    208.03 с (16:30:16), 8 субтитров 16:30:17–23.
+  - Death QA: `death_qa_start` 215.71 с, `leave_cover` moved 2.435 м, `detVitoTownhallP2`
+    229.93 с (pos -183.2985,-288.253,-232.6546, dist 0.981, 11.46 с), 2 `nav_stuck` на
+    пути к `detShootEnter`; `nav_player_death` 241.38 с (16:30:50): pos
+    -183.7115,-285.88,-231.4357, dist 2.188 м, hp 0, max_hp 500, flags 256, state 2,
+    yaw 84.152° → `nav_death_transition` 241.86 с; игрок дальше заморожен (pos
+    -183.73,-285.69,-231.38, hp 0/flags 256/state 2), скрины `11_nav_player_death`,
+    `20/21/22_player_death`.
+  - `monitor_reload` 244.19 с (16:30:52): `30_reload_t00.png` (16:30:53) = «YOU HAVE BEEN
+    KILLED»; `t01`..`t33` (16:30:55+) = модалка «WARNING Load failed. Select RETRY … or
+    CANCEL …» (~131 КБ каждый). Enter на +2.02/+12.36/+23.15/+33.57 с — без эффекта,
+    `reload_timeout` 80.09 с (16:32:12), `death_qa_done` (death observed, reload timeout),
+    `bot_done` combat ok, `refocuses=0`, длительность 324.7 с. `actor_count` 36, hostiles
+    alive [], ключ игрока всё тот же `7b968501:36:0x9e2f438`, новых lifecycles нет.
+  - `ScriptHook_suffix.log` tick diag: `gameTicks` 149 (16:30:38) → 168 (16:30:49, age 88 мс)
+    → 169 и замирает (`lastGameTickAgeMs` 9642 на 16:30:59 → 363231 на 16:36:52). Движок
+    перестал тикать на смерти/модалке Load failed — поэтому Enter игнорируется. OS-crash
+    событий нет (`crash_events.json` — none in window); runner завершён по таймауту (rc1).
+  - `story_guard post --label story_bot_4`: ok=true, gui_mutated=true, gui_restored=true,
+    gui_pristine_after=true, dlc_test_existed=false, protected_after 9/9; отчёт
+    `offline/story_guard_post_story_bot_4.json`. Watcher: 45 lifecycles, 10 deaths,
+    `dump_failures={}`, 60 скринов, 951 сэмпл; дампы смерти всех 10 акторов вкл. игрока
+    (`m_83e4b912_death_7b968501_s36_p9e2f438.png`).
