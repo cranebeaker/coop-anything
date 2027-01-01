@@ -314,9 +314,17 @@ void M2DEScriptHook::DestroyKeyBind(const char* key)
 	}
 }
 
-BOOL APIENTRY DllMain(HMODULE, DWORD code, LPVOID) {
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD code, LPVOID) {
 	switch (code) {
 	case DLL_PROCESS_ATTACH:
+		// M7 P0Dump3: arm the in-process crash handler first; it only registers
+		// a VEH (no logging/file I/O under loader lock). dbghelp is preloaded
+		// later after loader-lock exit.
+		P0InstallCrashHandler(hModule);
+		// M5c.4 diagnostic patches are installed before any game code or worker
+		// thread can enter Player update/producer. This path performs no logging
+		// or file I/O under loader lock and has no live-install fallback.
+		M5C4InstallHooksEarly();
 		PluginSystem::instance()->LoadPlugins();
 		M2DEScriptHook::instance()->StartThreads();
 		break;

@@ -51,6 +51,8 @@ private:
 	static int32_t SpawnPreflight(lua_State*);
 	static int32_t SpawnSecond(lua_State*);
 	static int32_t EmCensus(lua_State*);
+	static int32_t M5C4Dump(lua_State*);
+	static int32_t P0Dump(lua_State*);
 public:
 	LuaFunctions();
 	virtual ~LuaFunctions() = default;
@@ -67,3 +69,17 @@ __declspec(dllexport) const char *lua_tostring_(lua_State *L, int32_t idx);
 __declspec(dllexport) uint32_t lua_isstring_(lua_State *L, int32_t idx);
 __declspec(dllexport) lua_State *lua_newthread_(lua_State *L);
 __declspec(dllexport) void logPointer(std::string name, void* pointer);
+
+// M5c.4 diagnostic-only early hooks. Install happens in DLL_PROCESS_ATTACH
+// before game threads exist; reporting is deferred to LoadPointers. A refusal
+// is final: there is intentionally no live patching fallback.
+int32_t M5C4InstallHooksEarly();
+void M5C4ReportEarlyHooks();
+
+// M7 P0Dump3 diagnostic-only crash capture: a vectored exception handler that
+// appends P0CRASH (registers/fault) to em_stats.log and writes a minidump via
+// dbghelp!MiniDumpWriteDump, without modifying game state. The handler is
+// installed in DLL_PROCESS_ATTACH (no file I/O under loader lock); dbghelp is
+// preloaded after loader-lock exit from LoadPointers.
+void P0InstallCrashHandler(void* module);
+void P0PreloadDbgHelp();
